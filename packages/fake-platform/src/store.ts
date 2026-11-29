@@ -1,11 +1,21 @@
 import type {
+  ActorKind,
+  ActRequest,
+  ActResult,
+  CatalogAction,
   JoinLink,
+  LookRequest,
+  LookResult,
   NewJoinLink,
+  NewSeat,
   NewWorld,
+  RecordEvent,
   RefusalCode,
+  Seat,
   World,
   WorldState,
 } from "@long-commons/contract";
+import { type ActionName, actions, catalog, isAction } from "./actions.ts";
 import { type Community, communities } from "./community.ts";
 
 /** A refusal the app turns into a reply. */
@@ -21,6 +31,27 @@ export class Refused extends Error {
 
 const NOT_FOUND = "There's no such world or seat in this study.";
 
+/** Whoever is acting: a person, a seat, or the cast. */
+interface Actor {
+  pseudonym: string;
+  kind: ActorKind;
+  username: string;
+}
+
+interface Post {
+  id: string;
+  by: Actor;
+  text: string;
+  at: number;
+  replyTo?: string;
+  likes: Set<string>;
+}
+
+interface SeatRow {
+  seat: Seat;
+  removed: boolean;
+}
+
 interface WorldRow {
   id: string;
   study: string;
@@ -29,6 +60,11 @@ interface WorldRow {
   paused: boolean;
   closed: boolean;
   participants: string[];
+  seats: Map<string, SeatRow>;
+  posts: Post[];
+  events: RecordEvent[];
+  /** What each seat's client ids already did, so a repeat happens once. */
+  done: Map<string, ActResult>;
 }
 
 interface LinkRow {
@@ -42,6 +78,7 @@ interface LinkRow {
 export class Store {
   private readonly worlds = new Map<string, WorldRow>();
   private readonly links = new Map<string, LinkRow>();
+  private readonly seatWorlds = new Map<string, string>();
   private readonly offsetMs: number;
   private counter = 0;
 
@@ -79,7 +116,7 @@ export class Store {
       id: world.id,
       state: this.state(world),
       people: world.participants.length,
-      seats: 0,
+      seats: [...world.seats.values()].filter((row) => !row.removed).length,
       now: new Date(this.worldNow(world)).toISOString(),
     };
   }
@@ -110,7 +147,23 @@ export class Store {
       paused: false,
       closed: false,
       participants: [],
+      seats: new Map(),
+      posts: [],
+      events: [],
+      done: new Map(),
     };
+    const opens = Date.parse(input.opensAt);
+    for (const line of community.history) {
+      const by = community.cast.find((member) => member.pseudonym === line.by);
+      if (!by) continue;
+      world.posts.push({
+        id: this.nextId("post"),
+        by: { ...by, kind: "cast" },
+        text: line.text,
+        at: opens - line.hoursBeforeOpen * 3_600_000,
+        likes: new Set(),
+      });
+    }
     this.worlds.set(world.id, world);
     return this.view(world);
   }
@@ -177,5 +230,202 @@ export class Store {
             first,
           );
     return { ...this.addParticipant(chosen.id), worldId: chosen.id };
+  }
+
+  makeSeat(study: string, worldId: string, input: NewSeat): Seat {
+    const world = this.world(study, worldId);
+    if (this.state(world) === "closed") {
+      throw new Refused(409, "world-closed", "The world has closed.");
+    }
+    const taken =
+      [...world.seats.values()].some((row) => row.seat.username === input.username) ||
+      world.community.cast.some((member) => member.username === input.username);
+    if (taken) {
+      throw new Refused(
+        422,
+        "invalid",
+        `Someone in this world is already called ${input.username}.`,
+      );
+    }
+    if (input.owner !== undefined && !world.participants.includes(input.owner)) {
+      throw new Refused(422, "invalid", "A seat's owner has to be a person in the same world.");
+    }
+    const seat: Seat = {
+      ...input,
+      id: this.nextId("seat"),
+      worldId,
+      pseudonym: this.nextId(input.kind === "resident" ? "r" : "s"),
+      paused: false,
+    };
+    world.seats.set(seat.id, { seat, removed: false });
+    this.seatWorlds.set(seat.id, worldId);
+    return seat;
+  }
+
+  /** A seat of this study that hasn't been removed, with its world. */
+  private seat(study: string, seatId: string): { world: WorldRow; row: SeatRow } {
+    const world = this.worlds.get(this.seatWorlds.get(seatId) ?? "");
+    const row = world?.seats.get(seatId);
+    if (!world || !row || row.removed || world.study !== study) {
+      throw new Refused(404, "not-found", NOT_FOUND);
+    }
+    return { world, row };
+  }
+
+  readCatalog(study: string, seatId: string): CatalogAction[] {
+    this.seat(study, seatId);
+    return catalog();
+  }
+
+  pauseSeat(study: string, seatId: string, paused: boolean): Seat {
+    const { row } = this.seat(study, seatId);
+    row.seat = { ...row.seat, paused };
+    return row.seat;
+  }
+
+  removeSeat(study: string, seatId: string): Seat {
+    const { row } = this.seat(study, seatId);
+    row.removed = true;
+    return row.seat;
+  }
+
+  /** A seat that may act now, or the refusal that says why not. */
+  private ready(study: string, seatId: string): { world: WorldRow; actor: Actor } {
+    const { world, row } = this.seat(study, seatId);
+    const state = this.state(world);
+    if (state === "planned") {
+      throw new Refused(409, "world-not-open", "The world hasn't opened yet.");
+    }
+    if (state === "paused") throw new Refused(409, "world-paused", "The world is paused.");
+    if (state === "closed") throw new Refused(409, "world-closed", "The world has closed.");
+    if (row.seat.paused) throw new Refused(409, "seat-paused", "This seat is paused.");
+    const { pseudonym, kind, username } = row.seat;
+    return { world, actor: { pseudonym, kind, username } };
+  }
+
+  act(study: string, seatId: string, request: ActRequest): ActResult {
+    const { world, actor } = this.ready(study, seatId);
+    const key = `${seatId}:${request.clientId}`;
+    const before = world.done.get(key);
+    if (before) return before;
+    const result = this.perform(world, actor, request.action, request.input, "act");
+    world.done.set(key, result);
+    return result;
+  }
+
+  look(study: string, seatId: string, request: LookRequest): LookResult {
+    const { world, actor } = this.ready(study, seatId);
+    return { result: this.perform(world, actor, request.action, request.input, "look").result };
+  }
+
+  /** What only a platform can do: have a person act. */
+  participantActs(
+    worldId: string,
+    pseudonym: string,
+    action: string,
+    input: Record<string, unknown>,
+  ): void {
+    const world = this.worlds.get(worldId);
+    if (!world?.participants.includes(pseudonym)) {
+      throw new Error(`${pseudonym} isn't in world ${worldId}.`);
+    }
+    const actor: Actor = { pseudonym, kind: "participant", username: pseudonym };
+    this.perform(world, actor, action, input, isAction(action) ? actions[action].kind : "act");
+  }
+
+  private perform(
+    world: WorldRow,
+    actor: Actor,
+    name: string,
+    rawInput: Record<string, unknown>,
+    kind: "act" | "look",
+  ): ActResult {
+    if (!isAction(name) || actions[name].kind !== kind) {
+      throw new Refused(422, "unknown-action", `There's nothing called ${name} to ${kind} here.`);
+    }
+    const now = this.worldNow(world);
+    const visible = world.posts.filter((post) => post.at <= now);
+    const find = (id: string): Post => {
+      const post = visible.find((candidate) => candidate.id === id);
+      if (!post) throw new Refused(422, "invalid", `There's no post ${id} here.`);
+      return post;
+    };
+    const parse = <N extends ActionName>(action: N) => {
+      const parsed = actions[action].input.safeParse(rawInput);
+      if (!parsed.success) {
+        throw new Refused(
+          422,
+          "invalid",
+          parsed.error.issues[0]?.message ?? "The input doesn't fit.",
+        );
+      }
+      return parsed.data as ReturnType<(typeof actions)[N]["input"]["parse"]>;
+    };
+    const show = (post: Post) => ({
+      id: post.id,
+      by: post.by.username,
+      text: post.text,
+      at: new Date(post.at).toISOString(),
+      likes: post.likes.size,
+      replies: visible.filter((reply) => reply.replyTo === post.id).length,
+    });
+    const record = (target: Post, result: unknown): ActResult => {
+      const event: RecordEvent = {
+        id: this.nextId("event"),
+        cursor: String(world.events.length + 1),
+        worldId: world.id,
+        at: new Date(now).toISOString(),
+        actor: { pseudonym: actor.pseudonym, kind: actor.kind },
+        action: name,
+        class: actions[name].class,
+        target: { type: "post", id: target.id },
+        payload: rawInput,
+        wiped: false,
+      };
+      world.events.push(event);
+      return { eventId: event.id, result };
+    };
+    const write = (text: string, replyTo?: string): ActResult => {
+      const post: Post = {
+        id: this.nextId("post"),
+        by: actor,
+        text,
+        at: now,
+        likes: new Set(),
+        ...(replyTo !== undefined ? { replyTo } : {}),
+      };
+      world.posts.push(post);
+      return record(post, { id: post.id });
+    };
+
+    switch (name) {
+      case "post":
+        return write(parse("post").text);
+      case "reply": {
+        const input = parse("reply");
+        return write(input.text, find(input.to).id);
+      }
+      case "like": {
+        const post = find(parse("like").on);
+        post.likes.add(actor.pseudonym);
+        return record(post, { likes: post.likes.size });
+      }
+      case "report":
+        return record(find(parse("report").on), { received: true });
+      case "read_feed": {
+        const limit = parse("read_feed").limit ?? 20;
+        const posts = visible
+          .filter((post) => post.replyTo === undefined)
+          .sort((a, b) => b.at - a.at)
+          .slice(0, limit)
+          .map(show);
+        return { eventId: "", result: { posts } };
+      }
+      case "read_thread": {
+        const post = find(parse("read_thread").post);
+        const replies = visible.filter((reply) => reply.replyTo === post.id).map(show);
+        return { eventId: "", result: { post: show(post), replies } };
+      }
+    }
   }
 }

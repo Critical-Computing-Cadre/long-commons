@@ -3,6 +3,7 @@ import { describe } from "vitest";
 import type { z } from "zod";
 import type { PlatformUnderTest } from "./harness.ts";
 import { aboutSection } from "./sections/about.ts";
+import { seatsSection } from "./sections/seats.ts";
 import { worldsSection } from "./sections/worlds.ts";
 
 export type MakePlatform = () => Promise<PlatformUnderTest> | PlatformUnderTest;
@@ -57,5 +58,6 @@ export function runContractSuite(make: MakePlatform): void {
   describe("the Long Commons contract", () => {
     aboutSection(make);
     worldsSection(make);
+    seatsSection(make);
   });
 }

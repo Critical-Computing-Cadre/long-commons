@@ -1,8 +1,11 @@
 import {
   type About,
+  ActRequest,
   BASE_PATH,
   CONTRACT_VERSION,
+  LookRequest,
   NewJoinLink,
+  NewSeat,
   NewWorld,
   type Refusal,
 } from "@long-commons/contract";
@@ -20,6 +23,12 @@ export interface FakePlatform {
   now(): Date;
   addParticipant(worldId: string): { pseudonym: string };
   followJoinLink(url: string): { pseudonym: string; worldId: string };
+  participantActs(
+    worldId: string,
+    pseudonym: string,
+    action: string,
+    input: Record<string, unknown>,
+  ): void;
 }
 
 type Env = { Variables: { study: string } };
@@ -93,6 +102,26 @@ export function createFakePlatform(opts: { start?: Date } = {}): FakePlatform {
     c.json(store.makeJoinLink(c.var.study, parse(NewJoinLink, await body(c)))),
   );
 
+  app.post("/worlds/:worldId/seats", async (c) =>
+    c.json(store.makeSeat(c.var.study, c.req.param("worldId"), parse(NewSeat, await body(c)))),
+  );
+  app.get("/seats/:seatId/catalog", (c) =>
+    c.json(store.readCatalog(c.var.study, c.req.param("seatId"))),
+  );
+  app.post("/seats/:seatId/act", async (c) =>
+    c.json(store.act(c.var.study, c.req.param("seatId"), parse(ActRequest, await body(c)))),
+  );
+  app.post("/seats/:seatId/look", async (c) =>
+    c.json(store.look(c.var.study, c.req.param("seatId"), parse(LookRequest, await body(c)))),
+  );
+  app.post("/seats/:seatId/pause", (c) =>
+    c.json(store.pauseSeat(c.var.study, c.req.param("seatId"), true)),
+  );
+  app.post("/seats/:seatId/resume", (c) =>
+    c.json(store.pauseSeat(c.var.study, c.req.param("seatId"), false)),
+  );
+  app.delete("/seats/:seatId", (c) => c.json(store.removeSeat(c.var.study, c.req.param("seatId"))));
+
   return {
     app,
     grantFor(study) {
@@ -103,5 +132,7 @@ export function createFakePlatform(opts: { start?: Date } = {}): FakePlatform {
     now: () => store.now(),
     addParticipant: (worldId) => store.addParticipant(worldId),
     followJoinLink: (url) => store.followJoinLink(url),
+    participantActs: (worldId, pseudonym, action, input) =>
+      store.participantActs(worldId, pseudonym, action, input),
   };
 }
