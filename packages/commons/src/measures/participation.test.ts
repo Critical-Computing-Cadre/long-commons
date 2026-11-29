@@ -7,6 +7,7 @@ const world: WorldRecord = {
   key: "few-s1",
   arm: "few",
   copy: 1,
+  mode: "simulated",
   simulated: true,
   values: {},
   residents: 1,

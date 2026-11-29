@@ -6,16 +6,20 @@ import { createFakePlatform } from "@long-commons/fake-platform";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { forumResident, forumStandIn } from "./minds/forum-script.ts";
 import { modelMind } from "./minds/model.ts";
+import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import { formatTable, table } from "./plan/table.ts";
 import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
+import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 
 interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   env: Record<string, string | undefined>;
+  /** Stops a live run after the turn in hand. Ctrl-c, from a terminal. */
+  signal?: AbortSignal;
 }
 
 const USAGE = `Commands:
@@ -25,6 +29,9 @@ const USAGE = `Commands:
       [--minds script|model]      Who plays the members. script is the default, for the fake platform only
       [--platform-url <url>]      Where the platform is, unless the plan's platform is fake.
                                   The grant comes from COMMONS_GRANT
+  live <plan> --out <dir>         Run the plan's live worlds in real time, and print the link
+      [--minds script|model]      people arrive through. Ctrl-c stops the run and leaves the
+      [--platform-url <url>]      worlds open
   measure <dir>                   Print a run's measures again from its folder`;
 
 /** A reason to stop that is the researcher's to fix, not a bug. */
@@ -36,7 +43,9 @@ function warnings(frozen: FrozenPlan): string[] {
   if (frozen.plan.copies.human > 0) {
     found.push("human worlds aren't built yet, so simulate leaves them out.");
   }
-  if (frozen.plan.copies.simulated === 0) found.push("there are no simulated worlds to run.");
+  if (frozen.plan.copies.simulated === 0 && frozen.plan.copies.live === 0) {
+    found.push("there are no simulated or live worlds to run.");
+  }
   return found;
 }
 
@@ -48,7 +57,7 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   await mkdir(join(dir, "measures"), { recursive: true });
   await writeFile(join(dir, "measures", "participation.csv"), toCsv(rows));
 
-  const print = (title: string, kind: "stand-in" | "resident") => {
+  const print = (title: string, kind: "stand-in" | "resident" | "participant") => {
     const cells = [
       ["arm", "worlds", "members", "per member", "sd"],
       ...compareArms(rows, kind).map((arm) => [
@@ -72,9 +81,52 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
       );
     }
   };
-  print("What each stand-in wrote (posts and replies), by arm:", "stand-in");
-  io.out("");
+  if (store.worlds.some((world) => world.mode === "simulated")) {
+    print("What each stand-in wrote (posts and replies), by arm:", "stand-in");
+    io.out("");
+  }
+  if (rows.some((row) => row.kind === "participant")) {
+    print("What each person wrote (posts and replies), by arm:", "participant");
+    io.out("");
+  }
   print("What each resident wrote (posts and replies), by arm:", "resident");
+}
+
+/** A client for the plan's platform: the fake one in memory, or a real one at --platform-url. */
+function connect(
+  frozen: FrozenPlan,
+  flags: { "platform-url"?: string },
+  io: Io,
+  mindsFlag: string,
+  command: "simulate" | "live",
+): CommonsClient {
+  const { community } = frozen.plan;
+  if (community.platform === "fake") {
+    // For simulated worlds, a day before the plan starts, so the fake's backdated history is in
+    // the past. Live worlds run on the machine's own clock.
+    const platform = createFakePlatform(
+      command === "live" ? {} : { start: new Date(Date.parse(frozen.plan.start) - 86_400_000) },
+    );
+    return createCommonsClient({
+      baseUrl: "http://fake.platform",
+      grant: platform.grantFor(community.study),
+      fetch: (request) => platform.app.fetch(request),
+    });
+  }
+  const baseUrl = flags["platform-url"];
+  if (!baseUrl) {
+    throw new Stop(
+      `The plan's platform is ${community.platform}, so ${command} needs --platform-url <url>.`,
+    );
+  }
+  const grant = io.env.COMMONS_GRANT;
+  if (!grant) throw new Stop("Set COMMONS_GRANT to the commons grant for this study.");
+  if (mindsFlag === "script" && command === "simulate") {
+    throw new Stop(
+      "Scripted minds only know the fake platform's forum. Use --minds model for a real platform.",
+    );
+  }
+  return createCommonsClient({ baseUrl, grant });
 }
 
 async function simulate(
@@ -96,33 +148,7 @@ async function simulate(
     throw new Stop(`--out ${out} can't be made into a folder.`);
   });
 
-  let client: CommonsClient;
-  if (community.platform === "fake") {
-    // A day before the plan starts, so the fake's backdated history is in the past.
-    const platform = createFakePlatform({
-      start: new Date(Date.parse(frozen.plan.start) - 86_400_000),
-    });
-    client = createCommonsClient({
-      baseUrl: "http://fake.platform",
-      grant: platform.grantFor(community.study),
-      fetch: (request) => platform.app.fetch(request),
-    });
-  } else {
-    const baseUrl = flags["platform-url"];
-    if (!baseUrl) {
-      throw new Stop(
-        `The plan's platform is ${community.platform}, so simulate needs --platform-url <url>.`,
-      );
-    }
-    const grant = io.env.COMMONS_GRANT;
-    if (!grant) throw new Stop("Set COMMONS_GRANT to the commons grant for this study.");
-    if (mindsFlag === "script") {
-      throw new Stop(
-        "Scripted minds only know the fake platform's forum. Use --minds model for a real platform.",
-      );
-    }
-    client = createCommonsClient({ baseUrl, grant });
-  }
+  const client = connect(frozen, flags, io, mindsFlag, "simulate");
 
   let minds: Minds;
   if (mindsFlag === "script") {
@@ -139,6 +165,8 @@ async function simulate(
   }
 
   const worlds = table(frozen).filter((world) => world.simulated).length;
+  if (worlds === 0)
+    throw new Stop("This plan has no simulated worlds. Its live worlds run with the live command.");
   io.out(`${frozen.plan.line}, version ${frozen.version}: ${worlds} simulated worlds`);
   for (const warning of warnings(frozen)) io.out(`warning: ${warning}`);
 
@@ -164,6 +192,77 @@ async function simulate(
   }
   await measure(store, out, io);
   return code;
+}
+
+async function live(
+  planPath: string,
+  flags: { out?: string; minds?: string; "platform-url"?: string },
+  io: Io,
+): Promise<number> {
+  if (!flags.out) throw new Stop("live needs --out <dir>, a folder to write the run to.");
+  const mindsFlag = flags.minds ?? "script";
+  if (mindsFlag !== "script" && mindsFlag !== "model") {
+    throw new Stop("--minds is script or model.");
+  }
+  const frozen = await loadPlan(planPath);
+  const worlds = table(frozen).filter((world) => world.mode === "live").length;
+  if (worlds === 0 || !frozen.plan.live) {
+    throw new Stop("This plan has no live worlds. Give copies a live count, and add a live block.");
+  }
+  const store = new Store(frozen);
+  const out = flags.out;
+  await mkdir(out, { recursive: true }).catch(() => {
+    throw new Stop(`--out ${out} can't be made into a folder.`);
+  });
+  const client = connect(frozen, flags, io, mindsFlag, "live");
+  let resident = plainScript();
+  if (mindsFlag === "model") {
+    if (!frozen.residents.model)
+      throw new Stop("--minds model needs a model in the residents file.");
+    resident = modelMind(modelFor(frozen.residents.model, io.env), store);
+  }
+
+  const { minutes } = frozen.plan.live;
+  io.out(
+    `${frozen.plan.line}, version ${frozen.version}: ${worlds} live worlds, ${minutes} minutes`,
+  );
+  let result: Awaited<ReturnType<typeof runLive>>;
+  try {
+    result = await runLive({
+      frozen,
+      client,
+      store,
+      minds: { resident },
+      log: io.err,
+      ...(io.signal ? { signal: io.signal } : {}),
+      onReady: ({ joinLink, opensAt, closesAt }) => {
+        io.out(`The worlds open at ${opensAt} and close at ${closesAt}.`);
+        io.out(`Anyone who follows this link is a person in the study: ${joinLink}`);
+      },
+    });
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    const where = flags["platform-url"] ? ` at ${flags["platform-url"]}` : "";
+    if (store.worlds.length === 0) {
+      throw new Stop(`The run couldn't start on ${frozen.plan.community.platform}${where}: ${why}`);
+    }
+    // Some worlds were made before it failed. They're still on the platform.
+    await writeRun(store, out);
+    const made = store.worlds.map((world) => `${world.key} (${world.worldId})`).join(", ");
+    throw new Stop(
+      `The run stopped while setting up: ${why}\nThese worlds were made and are still on the platform: ${made}\nWhat was collected is in ${out}.`,
+    );
+  }
+  await writeRun(store, out);
+  io.out(`Run written to ${out}`);
+  io.out("");
+  if (result.stillOpen.length > 0) {
+    io.out(
+      `Stopped early. These worlds are still open on the platform, and nothing is giving their residents turns: ${result.stillOpen.join(", ")}`,
+    );
+  }
+  await measure(store, out, io);
+  return result.stillOpen.length > 0 ? 1 : 0;
 }
 
 /** The command line. Returns the exit code. */
@@ -195,6 +294,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return 0;
       case "simulate":
         return await simulate(target, values, io);
+      case "live":
+        return await live(target, values, io);
       case "measure": {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);
@@ -220,7 +321,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
 }
 
 if (import.meta.main) {
+  const stop = new AbortController();
+  process.once("SIGINT", () => stop.abort());
   process.exitCode = await main(process.argv.slice(2), {
+    signal: stop.signal,
     out: (line) => console.log(line),
     err: (line) => console.error(line),
     env: process.env,
