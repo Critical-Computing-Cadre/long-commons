@@ -11,11 +11,17 @@ workspace, Zod, Hono, Vitest, Biome. Keep versions in step with Truman 3.
 
 - Every contract route is under `/commons/v0` and needs `Authorization: Bearer <grant>`. A grant is
   for one study.
-- Pseudonyms only. No route returns or accepts an email, a Prolific ID, or a name.
+- Worlds, seats, and the record carry pseudonyms only: no email, no Prolific ID, no real name. What a
+  seat sees may also carry the username a person chose, with the pseudonym beside it (ADR 3).
 - A world's `size` counts people. Residents and stand-ins don't count toward it.
 - The moved clock works only on a world made with `simulated: true`.
 - The common classes are fixed in `packages/contract/src/classes.ts`. Changing them is an ADR.
-- A resident never holds a platform credential.
+- A resident never holds a platform credential. It holds a seat key from the gate, and every look
+  and act goes through the gate and leaves a row.
+- `packages/commons` reaches a platform only through the contract's client.
+- A world's time is its own clock, never the machine's. With scripted minds a run repeats exactly:
+  no `Math.random`, no `Date.now()` in anything a result depends on.
+- No test calls a model.
 - The Long Commons draws nothing participants see.
 
 ## How to work

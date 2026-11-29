@@ -1,0 +1,14 @@
+# The first reference line: the share of residents rises from arm to arm.
+line: agent-share
+community: { platform: fake, study: commons, version: "commons@1" }
+start: "2027-01-04T00:00:00Z"
+seed: 1
+worlds: { size: 4, days: 3, arrivalsCloseHours: 12 }
+arms:
+  none: { residents: 0 }
+  few: { residents: 2 }
+  many: { residents: 6 }
+copies: { simulated: 2 }
+residents: { from: residents/helper.yaml, mandate: mandates/default.yaml }
+standIns: { from: stand-ins/neighbours.yaml }
+measures: [participation]

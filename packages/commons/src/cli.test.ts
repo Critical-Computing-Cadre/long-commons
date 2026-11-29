@@ -1,0 +1,188 @@
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { main } from "./cli.ts";
+import { copyOfExample, EXAMPLE_PLAN, edit } from "./testing.ts";
+
+async function run(argv: string[], env: Record<string, string | undefined> = {}) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(argv, { out: (s) => out.push(s), err: (s) => err.push(s), env });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+test("validate says ok for the example", async () => {
+  const { code, out } = await run(["validate", EXAMPLE_PLAN]);
+  expect(code).toBe(0);
+  expect(out).toMatch(/^ok: agent-share, version [0-9a-f]{12}, 6 worlds/);
+  expect(out).not.toContain("warning");
+});
+
+test("validate lists every problem of a bad plan, and exits 1", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace("size: 4", "size: 0").replace("seed: 1", "seed: x"),
+  );
+  const { code, err } = await run(["validate", join(dir, "plan.yaml")]);
+  expect(code).toBe(1);
+  expect(err).toContain("worlds.size");
+  expect(err).toContain("seed");
+  await rm(dir, { recursive: true });
+});
+
+test("validate warns that human worlds aren't built", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace("{ simulated: 2 }", "{ simulated: 2, human: 1 }"),
+  );
+  const { code, out } = await run(["validate", join(dir, "plan.yaml")]);
+  expect(code).toBe(0);
+  expect(out).toMatch(/warning: .*human/);
+  await rm(dir, { recursive: true });
+});
+
+test("table prints six worlds", async () => {
+  const { code, out } = await run(["table", EXAMPLE_PLAN]);
+  expect(code).toBe(0);
+  expect(out.split("\n")).toHaveLength(7);
+  expect(out).toContain("many-s2");
+});
+
+test("the agent-share line runs, and measure prints the same comparison from the folder", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-cli-"));
+  const { code, out } = await run(["simulate", EXAMPLE_PLAN, "--out", dir]);
+  expect(code).toBe(0);
+  expect((await readdir(dir)).sort()).toEqual([
+    "calls.jsonl",
+    "cursors.json",
+    "gate.jsonl",
+    "measures",
+    "members.jsonl",
+    "plan.json",
+    "record",
+    "worlds.jsonl",
+  ]);
+  expect(await readdir(join(dir, "record"))).toHaveLength(6);
+
+  for (const arm of ["none", "few", "many"]) {
+    expect(out.split("\n").filter((line) => line.startsWith(`${arm} `)).length).toBe(2);
+  }
+  const csv = (await readFile(join(dir, "measures/participation.csv"), "utf8")).trim().split("\n");
+  const header = (csv[0] ?? "").split(",");
+  const rows = csv.slice(1).map((line) => {
+    const cells = line.split(",");
+    return Object.fromEntries(header.map((name, i) => [name, cells[i] ?? ""]));
+  });
+  const residentWrites = (arm: string) =>
+    rows
+      .filter((row) => row.arm === arm && row.kind === "resident")
+      .reduce((sum, row) => sum + Number(row.writes) + Number(row.replies), 0);
+  expect(rows.filter((row) => row.kind === "stand-in")).toHaveLength(6);
+  expect(residentWrites("none")).toBe(0);
+  expect(residentWrites("few")).toBeGreaterThan(0);
+  expect(residentWrites("many")).toBeGreaterThan(residentWrites("few"));
+
+  const again = await run(["measure", dir]);
+  expect(again.code).toBe(0);
+  const comparison = (text: string) => text.slice(text.indexOf("What each stand-in"));
+  expect(comparison(again.out)).toBe(comparison(out));
+  await rm(dir, { recursive: true });
+});
+
+test("simulate against a url with no grant says what's missing", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) => text.replace("platform: fake", "platform: truman3"));
+  const noUrl = await run(["simulate", join(dir, "plan.yaml"), "--out", join(dir, "run")]);
+  expect(noUrl.code).toBe(1);
+  expect(noUrl.err).toContain("--platform-url");
+  const noGrant = await run([
+    "simulate",
+    join(dir, "plan.yaml"),
+    "--out",
+    join(dir, "run"),
+    "--platform-url",
+    "http://localhost:3000",
+    "--minds",
+    "model",
+  ]);
+  expect(noGrant.code).toBe(1);
+  expect(noGrant.err).toContain("COMMONS_GRANT");
+  await rm(dir, { recursive: true });
+});
+
+test("scripted minds only work on the fake platform", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) => text.replace("platform: fake", "platform: truman3"));
+  const { code, err } = await run(
+    ["simulate", join(dir, "plan.yaml"), "--out", join(dir, "run"), "--platform-url", "http://x"],
+    { COMMONS_GRANT: "g" },
+  );
+  expect(code).toBe(1);
+  expect(err).toContain("--minds model");
+  await rm(dir, { recursive: true });
+});
+
+test("simulate needs somewhere to write", async () => {
+  const { code, err } = await run(["simulate", EXAMPLE_PLAN]);
+  expect(code).toBe(1);
+  expect(err).toContain("--out");
+});
+
+test("an unknown command, or none, prints the commands and exits 1", async () => {
+  for (const argv of [[], ["launch"]]) {
+    const { code, err } = await run(argv);
+    expect(code).toBe(1);
+    expect(err).toContain("validate <plan>");
+  }
+});
+
+test("measure on a folder that isn't a run says so", async () => {
+  const { code, err } = await run(["measure", "/nowhere/run"]);
+  expect(code).toBe(1);
+  expect(err).toContain("/nowhere/run");
+});
+
+test("a run that stops still writes its folder, says so, and exits 1", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) => text.replace("commons@1", "commons@99"));
+  const { code, out, err } = await run([
+    "simulate",
+    join(dir, "plan.yaml"),
+    "--out",
+    join(dir, "run"),
+  ]);
+  expect(code).toBe(1);
+  expect(err).toContain("none-s1");
+  expect(out).toContain("stopped early");
+  expect(await readdir(join(dir, "run"))).toContain("plan.json");
+  await rm(dir, { recursive: true });
+});
+
+test("a platform that can't be reached is a plain message, not a crash", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) => text.replace("platform: fake", "platform: truman3"));
+  const { code, err } = await run(
+    [
+      "simulate",
+      join(dir, "plan.yaml"),
+      "--out",
+      join(dir, "run"),
+      "--platform-url",
+      "http://127.0.0.1:1",
+      "--minds",
+      "model",
+    ],
+    { COMMONS_GRANT: "g", ANTHROPIC_API_KEY: "k" },
+  );
+  expect(code).toBe(1);
+  expect(err).toContain("http://127.0.0.1:1");
+  await rm(dir, { recursive: true });
+});
+
+test("somewhere that can't be written to is found out before the run, not after", async () => {
+  const { code, err, out } = await run(["simulate", EXAMPLE_PLAN, "--out", EXAMPLE_PLAN]);
+  expect(code).toBe(1);
+  expect(err).toContain("--out");
+  expect(out).not.toContain("simulated worlds");
+});
