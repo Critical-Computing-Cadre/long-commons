@@ -1,0 +1,27 @@
+import type { PlatformUnderTest } from "@long-commons/contract-tests";
+import { createFakePlatform } from "./app.ts";
+import { commons } from "./community.ts";
+
+/** A fresh fake platform, as the contract's tests want it. */
+export function fakeHarness(): PlatformUnderTest {
+  const platform = createFakePlatform();
+  return {
+    fetch: (request) => platform.app.fetch(request),
+    baseUrl: "http://fake.platform",
+    grant: platform.grantFor(commons.study),
+    otherStudyGrant: platform.grantFor("another-study"),
+    studyVersion: commons.version,
+    arm: "none",
+    now: () => platform.now(),
+    addParticipant: async (worldId) => platform.addParticipant(worldId),
+    followJoinLink: async (url) => platform.followJoinLink(url),
+    participantActs: async () => {
+      throw new Error("Not built yet.");
+    },
+    withdraw: async () => {
+      throw new Error("Not built yet.");
+    },
+    writeAction: { name: "post", input: { text: "hello" } },
+    feedAction: { name: "read_feed", input: {} },
+  };
+}
