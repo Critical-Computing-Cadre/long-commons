@@ -3,6 +3,8 @@ export * from "./gate/policy.ts";
 export * from "./measures/participation.ts";
 export * from "./minds/forum-script.ts";
 export * from "./minds/mind.ts";
+export * from "./minds/model.ts";
+export * from "./minds/providers.ts";
 export * from "./plan/load.ts";
 export * from "./plan/schema.ts";
 export * from "./plan/table.ts";

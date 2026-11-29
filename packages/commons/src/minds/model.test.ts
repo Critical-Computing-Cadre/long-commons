@@ -1,0 +1,150 @@
+import type { CatalogAction } from "@long-commons/contract";
+import { expect, test } from "vitest";
+import type { GateResult } from "../gate/gate.ts";
+import { loadPlan } from "../plan/load.ts";
+import { RunStore } from "../store.ts";
+import { EXAMPLE_PLAN } from "../testing.ts";
+import { rng, type Turn } from "./mind.ts";
+import { type Model, modelMind } from "./model.ts";
+
+const catalog: CatalogAction[] = [
+  { name: "post", kind: "act", class: "write", description: "Start a post.", input: {} },
+  { name: "report", kind: "act", class: "report", description: "Report a post.", input: {} },
+  { name: "read_feed", kind: "look", class: "look", description: "Read the feed.", input: {} },
+];
+
+async function setUp(answers: string[], over: Partial<Turn> = {}) {
+  const store = new RunStore(await loadPlan(EXAMPLE_PLAN));
+  const calls: { kind: string; action: string; input: unknown }[] = [];
+  const asked: Parameters<Model["complete"]>[0][] = [];
+  const model: Model = {
+    name: "stub",
+    complete: async (request) => {
+      asked.push(structuredClone(request));
+      return { text: answers.shift() ?? '{"done": true}', inputTokens: 100, outputTokens: 10 };
+    },
+  };
+  const answer = (kind: "look" | "act", action: string, input: Record<string, unknown>) => {
+    calls.push({ kind, action, input });
+    const result: GateResult =
+      action === "report"
+        ? {
+            ok: false,
+            refusedBy: "mandate",
+            clause: "no-reports",
+            code: null,
+            message: "Your mandate doesn't allow this (clause: no-reports).",
+          }
+        : { ok: true, result: kind === "look" ? { posts: [{ id: "post_1" }] } : {}, eventId: null };
+    return Promise.resolve(result);
+  };
+  const turn: Turn = {
+    seat: { id: "seat_1", username: "helper-1", kind: "resident" },
+    worldId: "w1",
+    persona: "A patient neighbour.",
+    goals: ["Answer a question when you can."],
+    now: new Date("2027-01-04T09:00:00Z"),
+    acts: 2,
+    first: true,
+    catalog,
+    rng: rng("x"),
+    look: (action, input) => answer("look", action, input),
+    act: (action, input) => answer("act", action, input),
+    ...over,
+  };
+  return { store, calls, asked, turn, mind: modelMind(model, store) };
+}
+
+const say = (value: unknown) => JSON.stringify(value);
+
+test("it looks, then acts, then stops", async () => {
+  const { mind, turn, calls, store, asked } = await setUp([
+    say({ action: "read_feed", input: {} }),
+    say({ action: "post", input: { text: "Hello." } }),
+    say({ done: true }),
+  ]);
+  await mind.takeTurn(turn);
+  expect(calls).toEqual([
+    { kind: "look", action: "read_feed", input: {} },
+    { kind: "act", action: "post", input: { text: "Hello." } },
+  ]);
+  expect(store.calls).toHaveLength(3);
+  expect(store.calls[0]).toMatchObject({
+    worldId: "w1",
+    seatId: "seat_1",
+    at: "2027-01-04T09:00:00.000Z",
+    model: "stub",
+    inputTokens: 100,
+    outputTokens: 10,
+  });
+  expect(asked[0]?.system).toContain("A patient neighbour.");
+  expect(asked[0]?.system).toContain("Answer a question when you can.");
+  expect(asked[0]?.system).toContain("read_feed");
+  // What it saw comes back as the next message.
+  expect(asked[1]?.messages.at(-1)?.content).toContain("post_1");
+});
+
+test("each stored call holds the messages as they were sent, not as they grew", async () => {
+  const { mind, turn, store } = await setUp([say({ action: "read_feed", input: {} })]);
+  await mind.takeTurn(turn);
+  expect(store.calls[0]?.messages).toHaveLength(1);
+  expect(store.calls[1]?.messages).toHaveLength(3);
+});
+
+test("a refusal is told to the model", async () => {
+  const { mind, turn, asked } = await setUp([
+    say({ action: "report", input: { on: "post_1", reason: "spam" } }),
+  ]);
+  await mind.takeTurn(turn);
+  expect(asked[1]?.messages.at(-1)).toMatchObject({
+    role: "user",
+    content: expect.stringContaining("no-reports"),
+  });
+});
+
+test("an answer that isn't JSON ends the turn and is recorded", async () => {
+  const { mind, turn, calls, store } = await setUp(["I'd rather not say."]);
+  await mind.takeTurn(turn);
+  expect(calls).toEqual([]);
+  expect(store.calls).toHaveLength(1);
+  expect(store.calls[0]?.output).toBe("I'd rather not say.");
+});
+
+test("JSON wrapped in prose still works", async () => {
+  const { mind, turn, calls } = await setUp([
+    `Sure! Here's my move:\n\`\`\`json\n${say({ action: "post", input: { text: "Hi {all}." } })}\n\`\`\``,
+  ]);
+  await mind.takeTurn(turn);
+  expect(calls).toEqual([{ kind: "act", action: "post", input: { text: "Hi {all}." } }]);
+});
+
+test("an action that isn't in the catalog is told to the model, and the turn goes on", async () => {
+  const { mind, turn, calls, asked } = await setUp([
+    say({ action: "delete_everything", input: {} }),
+    say({ action: "post", input: { text: "Hello." } }),
+  ]);
+  await mind.takeTurn(turn);
+  expect(asked[1]?.messages.at(-1)?.content).toContain("delete_everything");
+  expect(calls.map((call) => call.action)).toEqual(["post"]);
+});
+
+test("an input that isn't an object is treated as empty", async () => {
+  const { mind, turn, calls } = await setUp([say({ action: "read_feed", input: "all" })]);
+  await mind.takeTurn(turn);
+  expect(calls[0]).toEqual({ kind: "look", action: "read_feed", input: {} });
+});
+
+test("it never tries more acts than the turn allows, and stops asking once they're used", async () => {
+  const post = say({ action: "post", input: { text: "Again." } });
+  const { mind, turn, calls, store } = await setUp([post, post, post, post, post]);
+  await mind.takeTurn(turn);
+  expect(calls).toHaveLength(2);
+  expect(store.calls).toHaveLength(2);
+});
+
+test("a model that only ever looks is stopped", async () => {
+  const look = say({ action: "read_feed", input: {} });
+  const { mind, turn, store } = await setUp(Array(20).fill(look));
+  await mind.takeTurn(turn);
+  expect(store.calls).toHaveLength(turn.acts + 4);
+});

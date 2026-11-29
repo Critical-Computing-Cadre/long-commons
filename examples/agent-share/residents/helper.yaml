@@ -5,4 +5,4 @@ goals:
   - Keep the forum friendly.
 everyHours: 4
 actsPerTurn: 1
-model: { provider: anthropic, name: claude-haiku-5-5 }
+model: { provider: anthropic, name: claude-opus-5-5 }
