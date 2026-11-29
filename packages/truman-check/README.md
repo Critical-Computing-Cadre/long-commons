@@ -5,8 +5,8 @@ the way a researcher and a participant would reach it. Nothing in this package r
 Truman, and nothing here runs unless the environment says where a Truman is: `pnpm test` shows it
 as one skipped test.
 
-It lives in this repository because Truman 3 is public and this one isn't yet, so Truman can't
-import the tests. When the contract is published, Truman should run them itself.
+It lives in this repository because the contract's tests aren't a published package yet, so Truman
+can't import them. When they are, Truman should run them itself.
 
 ## What it does to Truman
 
@@ -50,6 +50,14 @@ A run makes close to 600 calls, and Truman allows a grant 600 a minute. Wait a m
 or most of the second one fails with "Too many calls".
 
 ## Where Truman 3 stands
+
+**2026-11-29, later,** against `main` with `commons-seats` merged (Truman's pull request 208),
+contract 0.2: **41 pass, 0 fail, 8 skipped.** The three failures below are fixed, and asked too
+often Truman now answers `too-many-calls`.
+
+Skipped: the eight tests of the moved clock. Truman's `about` says that door is closed.
+
+### Earlier
 
 **2026-11-29,** against branch `commons-seats` as its working tree stood that morning (between
 commits `fc22add` and `b63d0ad`), contract 0.2: **38 pass, 3 fail, 8 skipped.**

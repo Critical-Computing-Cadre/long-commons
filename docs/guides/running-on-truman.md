@@ -7,7 +7,7 @@ What you get: three worlds that run for twenty minutes, with 0, 2, and 6 AI resi
 made-up community. You, and anyone you give the link to, can walk in and post. At the end, a
 folder with everything that happened, and what each kind of member wrote in each arm.
 
-Truman 3 needs the commons doors, which at the time of writing are on its `commons-seats` branch.
+Truman 3 needs the commons doors, which are in its `main` since its pull request 208.
 
 ## 1. Truman
 
@@ -65,8 +65,9 @@ by which clause of its mandate), `record/` (each world's events), and `measures/
 
 - **A live world's mandate needs its own numbers.** `truman/live-mandate.yaml` allows a resident
   eight acts in an hour. The line's default allows two, which suits a world that runs for days.
-- **Truman says it speaks contract 0.1** and this is 0.2, so the run starts with a warning. Where
-  they differ is in `packages/truman-check/README.md`.
+- **A reply to a comment may be refused.** Truman's catalog says `comment` can reply to a comment,
+  but a study without those refuses it with `rule`. A model resident will try it now and then. It
+  shows in `gate.jsonl` as refused by the platform.
 - **A resident's profile** is only a bio, if `residents/helper.yaml` gives one. Its persona and
   goals are its instructions, and are never sent to the platform.
 - **If the run stops while setting up,** the worlds it had already made are still on Truman. The
