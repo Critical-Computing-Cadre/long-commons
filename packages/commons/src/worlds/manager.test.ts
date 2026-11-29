@@ -1,0 +1,197 @@
+import { beforeAll, expect, test } from "vitest";
+import { forumResident, forumStandIn } from "../minds/forum-script.ts";
+import { type FrozenPlan, loadPlan } from "../plan/load.ts";
+import { RunStore } from "../store.ts";
+import { EXAMPLE_PLAN, fakeClient } from "../testing.ts";
+import { RunStopped, runLine } from "./manager.ts";
+
+const minds = () => ({ resident: forumResident(), standIn: forumStandIn() });
+
+let frozen: FrozenPlan;
+let store: RunStore;
+let states: string[];
+
+beforeAll(async () => {
+  frozen = await loadPlan(EXAMPLE_PLAN);
+  store = new RunStore(frozen);
+  const { client } = fakeClient();
+  await runLine({ frozen, client, minds: minds(), store });
+  states = await Promise.all(
+    store.worlds.map(async (w) => (await client.readWorld(w.worldId)).state),
+  );
+});
+
+test("it makes every simulated world of the table, and closes each", () => {
+  expect(store.worlds.map((world) => world.key)).toEqual([
+    "none-s1",
+    "none-s2",
+    "few-s1",
+    "few-s2",
+    "many-s1",
+    "many-s2",
+  ]);
+  expect(states).toEqual(Array(6).fill("closed"));
+  expect(new Set(store.worlds.map((world) => world.worldId)).size).toBe(6);
+  for (const world of store.worlds) {
+    const members = store.members.filter((member) => member.worldId === world.worldId);
+    expect(members.filter((member) => member.kind === "stand-in")).toHaveLength(4);
+    expect(members.filter((member) => member.kind === "resident")).toHaveLength(world.residents);
+    expect(world).toMatchObject({ line: "agent-share", planVersion: frozen.version });
+  }
+});
+
+test("members have the names, personas, and mandates the plan gives them", () => {
+  const many = store.worlds.find((world) => world.key === "many-s1");
+  const members = store.members.filter((member) => member.worldId === many?.worldId);
+  expect(members.map((member) => member.username)).toEqual([
+    "helper-1",
+    "helper-2",
+    "helper-3",
+    "helper-4",
+    "helper-5",
+    "helper-6",
+    "marta",
+    "devon",
+    "priya",
+    "tomas",
+  ]);
+  expect(members[0]).toMatchObject({ kind: "resident", index: 0, mandate: "default@1" });
+  expect(members[6]).toMatchObject({ kind: "stand-in", index: 0, persona: "marta", mandate: null });
+});
+
+test("the record is copied, and nothing in it is after the world closed", () => {
+  for (const world of store.worlds) {
+    const events = store.events(world.worldId);
+    expect(events.length).toBeGreaterThan(10);
+    const latest = Math.max(...events.map((event) => Date.parse(event.at)));
+    expect(latest).toBeLessThanOrEqual(Date.parse(world.closesAt));
+    expect(latest).toBeGreaterThan(Date.parse(world.opensAt) + 60 * 3_600_000);
+  }
+});
+
+test("every act in the record by a seat has an allowed row at the gate", () => {
+  const allowed = new Set(store.gate.filter((row) => row.allowed).map((row) => row.eventId));
+  let acts = 0;
+  for (const world of store.worlds) {
+    for (const event of store.events(world.worldId)) {
+      if (event.actor.kind !== "resident" && event.actor.kind !== "stand-in") continue;
+      if (event.class === "join") continue;
+      acts += 1;
+      expect(allowed.has(event.id)).toBe(true);
+    }
+  }
+  expect(acts).toBeGreaterThan(100);
+});
+
+test("stand-ins visit once a day, at the world's time", () => {
+  const world = store.worlds[0];
+  const marta = store.members.find((m) => m.worldId === world?.worldId && m.username === "marta");
+  const hours = new Set(
+    store.gate.filter((row) => row.seatId === marta?.seatId).map((row) => row.at.slice(0, 13)),
+  );
+  expect([...hours]).toEqual(["2027-01-04T09", "2027-01-05T09", "2027-01-06T09"]);
+});
+
+test("a resident's report is refused by no-reports in every world that has residents", () => {
+  for (const world of store.worlds) {
+    const refused = store.gate.filter(
+      (row) => row.worldId === world.worldId && row.clause === "no-reports",
+    );
+    expect(refused).toHaveLength(world.residents);
+    expect(store.events(world.worldId).some((event) => event.class === "report")).toBe(false);
+  }
+});
+
+test("more residents write more, and stand-ins are there in every arm", () => {
+  const writes = (key: string, kind: string) => {
+    const world = store.worlds.find((w) => w.key === key);
+    return store
+      .events(world?.worldId ?? "")
+      .filter((e) => e.actor.kind === kind && (e.class === "write" || e.class === "reply")).length;
+  };
+  expect(writes("none-s1", "resident")).toBe(0);
+  expect(writes("few-s1", "resident")).toBeGreaterThan(0);
+  expect(writes("many-s1", "resident")).toBeGreaterThan(writes("few-s1", "resident"));
+  expect(writes("none-s1", "stand-in")).toBeGreaterThan(0);
+});
+
+test("running it twice gives the same record, apart from what a platform makes up", async () => {
+  const again = new RunStore(frozen);
+  await runLine({ frozen, client: fakeClient().client, minds: minds(), store: again });
+  const shape = (s: RunStore) =>
+    s.worlds.map((world) =>
+      s.events(world.worldId).map((e) => [e.at, e.actor.kind, e.class, e.action, e.payload]),
+    );
+  expect(shape(again)).toEqual(shape(store));
+  expect(again.gate.map((row) => [row.at, row.action, row.allowed, row.clause])).toEqual(
+    store.gate.map((row) => [row.at, row.action, row.allowed, row.clause]),
+  );
+});
+
+test("a platform with no clock stops the run before any world is made", async () => {
+  const { client } = fakeClient();
+  const about = await client.about();
+  let made = 0;
+  const noClock = {
+    ...client,
+    about: async () => ({ ...about, doors: { ...about.doors, clock: false } }),
+    makeWorld: (world: Parameters<typeof client.makeWorld>[0]) => {
+      made += 1;
+      return client.makeWorld(world);
+    },
+  };
+  const fresh = new RunStore(frozen);
+  await expect(runLine({ frozen, client: noClock, minds: minds(), store: fresh })).rejects.toThrow(
+    /clock/,
+  );
+  expect(made).toBe(0);
+  expect(fresh.worlds).toEqual([]);
+});
+
+test("a platform on another version of the contract stops the run", async () => {
+  const { client } = fakeClient();
+  const about = await client.about();
+  const old = { ...client, about: async () => ({ ...about, contract: "9.0" }) };
+  await expect(
+    runLine({ frozen, client: old, minds: minds(), store: new RunStore(frozen) }),
+  ).rejects.toThrow(/contract/);
+});
+
+test("a study version the platform doesn't have stops the run and names the world", async () => {
+  const other = structuredClone(frozen);
+  other.plan.community.version = "commons@99";
+  const error = await runLine({
+    frozen: other,
+    client: fakeClient().client,
+    minds: minds(),
+    store: new RunStore(other),
+  }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(RunStopped);
+  expect((error as RunStopped).worldKey).toBe("none-s1");
+});
+
+test("a network error in the second world stops the run, names it, and keeps the first", async () => {
+  let worlds = 0;
+  let clockCalls = 0;
+  const { client } = fakeClient((send) => (request) => {
+    const path = new URL(request.url).pathname;
+    if (request.method === "POST" && path.endsWith("/worlds")) worlds += 1;
+    if (worlds === 2 && path.endsWith("/clock") && ++clockCalls > 10) {
+      throw new Error("socket hang up");
+    }
+    return send(request);
+  });
+  const fresh = new RunStore(frozen);
+  const error = await runLine({ frozen, client, minds: minds(), store: fresh }).catch(
+    (e: unknown) => e,
+  );
+  expect(error).toBeInstanceOf(RunStopped);
+  expect((error as RunStopped).worldKey).toBe("none-s2");
+  expect((error as RunStopped).message).toContain("socket hang up");
+  expect(fresh.worlds.map((world) => world.key)).toEqual(["none-s1", "none-s2"]);
+  expect(fresh.events(fresh.worlds[0]?.worldId ?? "")).toHaveLength(
+    store.events(store.worlds[0]?.worldId ?? "").length,
+  );
+  // What the second world did before the error is kept too.
+  expect(fresh.events(fresh.worlds[1]?.worldId ?? "").length).toBeGreaterThan(0);
+});

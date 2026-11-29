@@ -1,7 +1,12 @@
 import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CommonsClient, createCommonsClient, type World } from "@long-commons/contract";
+import {
+  type CommonsClient,
+  createCommonsClient,
+  type Fetch,
+  type World,
+} from "@long-commons/contract";
 import { commons, createFakePlatform, type FakePlatform } from "@long-commons/fake-platform";
 
 /** For tests: the example line that ships with the repository. */
@@ -44,4 +49,18 @@ export async function fakeWorld(): Promise<{
     simulated: true,
   });
   return { platform, client, grant, world };
+}
+
+/** For tests: a fresh fake platform and a client for the example line's study. */
+export function fakeClient(wrap: (send: Fetch) => Fetch = (send) => send): {
+  platform: FakePlatform;
+  client: CommonsClient;
+} {
+  const platform = createFakePlatform({ start: new Date("2027-01-03T00:00:00Z") });
+  const client = createCommonsClient({
+    baseUrl: "http://fake.platform",
+    grant: platform.grantFor(commons.study),
+    fetch: wrap((request) => platform.app.fetch(request)),
+  });
+  return { platform, client };
 }
