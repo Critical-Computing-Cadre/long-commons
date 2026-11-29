@@ -64,3 +64,48 @@ test("the printed table has a heading and a line for each world", async () => {
   expect(lines[0]).toContain("residents");
   expect(lines[3]).toContain("few-s1");
 });
+
+async function withLive(change: (text: string) => string = (text) => text) {
+  const { copyOfExample, edit } = await import("../testing.ts");
+  const { join } = await import("node:path");
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) =>
+    change(
+      text.replace(
+        "copies: { simulated: 2 }",
+        "copies: { simulated: 1, live: 1 }\nlive: { minutes: 30, arrivalsCloseMinutes: 10, turnEveryMinutes: 5 }",
+      ),
+    ),
+  );
+  return join(dir, "plan.yaml");
+}
+
+test("live copies come after the simulated ones, with no stand-ins and no times yet", async () => {
+  const rows = table(await loadPlan(await withLive()));
+  expect(rows.map((row) => [row.key, row.mode])).toEqual([
+    ["none-s1", "simulated"],
+    ["none-l1", "live"],
+    ["few-s1", "simulated"],
+    ["few-l1", "live"],
+    ["many-s1", "simulated"],
+    ["many-l1", "live"],
+  ]);
+  const live = rows.filter((row) => row.mode === "live");
+  expect(live.every((row) => !row.simulated && row.standIns === 0 && row.opensAt === "")).toBe(
+    true,
+  );
+  expect(formatTable(rows)).toContain("when run");
+});
+
+test("live copies need a live block", async () => {
+  const path = await withLive((text) => text.replace(/\nlive: .*/, ""));
+  await expect(loadPlan(path)).rejects.toThrow(/live/);
+});
+
+test("a residents file can give the bio its neighbours see", async () => {
+  const { copyOfExample, edit } = await import("../testing.ts");
+  const { join } = await import("node:path");
+  const dir = await copyOfExample();
+  await edit(join(dir, "residents/helper.yaml"), (text) => `${text}\nbio: Here to help.\n`);
+  expect((await loadPlan(join(dir, "plan.yaml"))).residents.bio).toBe("Here to help.");
+});

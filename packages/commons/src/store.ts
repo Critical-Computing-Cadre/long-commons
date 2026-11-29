@@ -71,6 +71,8 @@ export class RunStore {
   calls: ModelCall[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
+  /** In each world, the people who have withdrawn. */
+  private readonly withdrawn = new Map<string, Set<string>>();
 
   constructor(frozen: FrozenPlan) {
     this.frozen = frozen;
@@ -86,14 +88,47 @@ export class RunStore {
     return this.cursors.get(worldId);
   }
 
-  /** Adds what was read. An event seen before replaces the old copy. */
+  /**
+   * Adds what was read. An event seen before replaces the old copy. When a person has withdrawn,
+   * everything else of theirs is dropped from this copy, now and whenever more arrives, and the
+   * event that says so is kept. Model calls in that world that quoted them are emptied.
+   */
   addEvents(worldId: string, events: RecordEvent[], cursor: string): void {
     let record = this.records.get(worldId);
     if (!record) {
       record = new Map();
       this.records.set(worldId, record);
     }
+    let gone = this.withdrawn.get(worldId);
+    if (!gone) {
+      gone = new Set();
+      this.withdrawn.set(worldId, gone);
+    }
+    // Only a person withdraws. A seat or a cast member with the same pseudonym is someone else.
+    const isPerson = (event: RecordEvent) => event.actor.kind === "participant";
+    const leaving = events.filter((event) => isPerson(event) && event.class === "withdraw");
+    for (const { actor } of leaving) gone.add(actor.pseudonym);
     for (const event of events) record.set(event.id, event);
+    // Whenever their events arrive, before the withdrawal or after it, none is kept.
+    for (const [id, kept] of record) {
+      if (isPerson(kept) && gone.has(kept.actor.pseudonym) && kept.class !== "withdraw") {
+        record.delete(id);
+      }
+    }
+    // A model that was shown what they wrote has it in its prompt, so those calls are emptied.
+    // Looks name a person by pseudonym beside their username (ADR 3), which is how they're found.
+    for (const { actor } of leaving) {
+      this.calls = this.calls.map((call) =>
+        call.worldId === worldId && JSON.stringify(call).includes(actor.pseudonym)
+          ? {
+              ...call,
+              system: "Emptied: this call quoted someone who later withdrew.",
+              messages: [],
+              output: "",
+            }
+          : call,
+      );
+    }
     this.cursors.set(worldId, cursor);
   }
 

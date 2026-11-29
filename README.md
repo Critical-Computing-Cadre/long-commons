@@ -13,11 +13,12 @@ through a small contract.
 
 ## Where it is
 
-Phase 1a. A line of simulated worlds runs from one command, on the fake platform: a plan file, a
-table of worlds, a gate that checks each resident's mandate, members played by a script or a model,
-and one measure compared across arms. It doesn't run a study with people yet, and no real platform
-offers the contract yet. The design is in
-[docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
+Phase 1b, part 1. A line runs from one command, two ways: as simulated worlds on a moved clock
+(on the fake platform), and as short real-time worlds that people can walk into (on any platform
+that offers worlds, seats, and the record). A plan file, a table of worlds, a gate that checks each
+resident's mandate, members played by a script or a model, and one measure compared across arms.
+It doesn't run a study with people yet. Truman 3 is building the contract's first three doors. The
+design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
 
 ## What's here
 
@@ -61,6 +62,14 @@ about 100 visits a world, each a few model calls.
 A **mandate** is a resident's limits, one Cedar policy for each clause
 (`examples/agent-share/mandates/default.yaml`). The gate checks it before anything reaches the
 platform, and a refusal names the clause. See `runs/first/gate.jsonl`.
+
+**Live worlds** run in real time, for minutes, with residents and whoever follows the join link.
+A plan asks for them with `copies.live` and a `live` block
+([ADR 8](docs/adr/0008-real-time-worlds.md)):
+
+```sh
+pnpm commons live <plan> --out runs/live
+```
 
 To add the contract to your own platform, read
 [Implementing the contract](docs/guides/implementing-the-contract.md).

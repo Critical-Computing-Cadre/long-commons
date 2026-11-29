@@ -112,3 +112,94 @@ test("writing twice to one folder leaves nothing from the first", async () => {
   expect((await readRun(dir)).gate).toHaveLength(1);
   await rm(dir, { recursive: true });
 });
+
+test("a withdrawal in the record removes that person's earlier events from the copy", async () => {
+  const store = await filled();
+  const person = (id: string, pseudonym: string, over: Partial<RecordEvent> = {}) =>
+    event(id, { actor: { pseudonym, kind: "participant" }, ...over });
+  store.addEvents("w9", [person("a1", "p1"), person("a2", "p2"), person("a3", "p1")], "3");
+  const gone = person("a4", "p1", { action: "member.withdrawn", class: "withdraw", payload: {} });
+  store.addEvents("w9", [gone], "4");
+  expect(store.events("w9").map((e) => e.id)).toEqual(["a2", "a4"]);
+
+  const dir = await mkdtemp(join(tmpdir(), "commons-run-"));
+  await writeRun(store, dir);
+  expect((await readRun(dir)).events("w9").map((e) => e.id)).toEqual(["a2", "a4"]);
+  await rm(dir, { recursive: true });
+});
+
+test("a withdrawal and what it removes can arrive in one page", async () => {
+  const store = await filled();
+  const by = { actor: { pseudonym: "p1", kind: "participant" as const } };
+  store.addEvents(
+    "w9",
+    [event("a1", by), event("a2", { ...by, action: "member.withdrawn", class: "withdraw" })],
+    "2",
+  );
+  expect(store.events("w9").map((e) => e.id)).toEqual(["a2"]);
+});
+
+const person = (id: string, pseudonym: string, over: Partial<RecordEvent> = {}) =>
+  event(id, { actor: { pseudonym, kind: "participant" }, ...over });
+const withdrawal = (id: string, pseudonym: string) =>
+  person(id, pseudonym, { action: "member.withdrawn", class: "withdraw", payload: {} });
+
+test("an event of a withdrawn person that arrives after the withdrawal is never kept", async () => {
+  const store = await filled();
+  store.addEvents("w9", [person("a1", "p1"), withdrawal("a2", "p1")], "2");
+  store.addEvents("w9", [person("a3", "p1"), person("a4", "p2")], "4");
+  expect(store.events("w9").map((e) => e.id)).toEqual(["a2", "a4"]);
+
+  const dir = await mkdtemp(join(tmpdir(), "commons-run-"));
+  await writeRun(store, dir);
+  const back = await readRun(dir);
+  back.addEvents("w9", [person("a5", "p1")], "5");
+  expect(back.events("w9").map((e) => e.id)).toEqual(["a2", "a4"]);
+  await rm(dir, { recursive: true });
+});
+
+test("only a person withdraws: an event that names a seat's pseudonym removes nothing", async () => {
+  const store = await filled();
+  const seat = { actor: { pseudonym: "r_1", kind: "resident" as const } };
+  store.addEvents("w9", [event("a1", seat), person("a2", "r_1")], "2");
+  store.addEvents(
+    "w9",
+    [event("a3", { ...seat, action: "member.withdrawn", class: "withdraw" })],
+    "3",
+  );
+  expect(store.events("w9").map((e) => e.id)).toEqual(["a1", "a2", "a3"]);
+  // A person with the same pseudonym withdrawing takes only the person's events.
+  store.addEvents("w9", [withdrawal("a4", "r_1")], "4");
+  expect(store.events("w9").map((e) => e.id)).toEqual(["a1", "a3", "a4"]);
+});
+
+test("a withdrawal empties the model calls in that world that quoted the person", async () => {
+  const store = await filled();
+  const call = (worldId: string, said: string) => ({
+    worldId,
+    seatId: "seat_1",
+    at: "2027-01-04T01:00:00.000Z",
+    model: "m",
+    answeredBy: "m",
+    stopReason: "end_turn",
+    system: "You are a neighbour.",
+    messages: [{ role: "user" as const, content: said }],
+    output: `{"reply":"to ${said}"}`,
+    inputTokens: 10,
+    outputTokens: 5,
+  });
+  store.calls.push(
+    call("w9", "feed: guest-1 (p1) wrote: my address is 4 Elm St"),
+    call("w9", "feed: guest-2 (p2) wrote: hello"),
+    call("w8", "feed: someone (p1) wrote: another world"),
+  );
+  store.addEvents("w9", [withdrawal("a1", "p1")], "1");
+  const [quoted, other, elsewhere] = store.calls.slice(-3);
+  expect(JSON.stringify(quoted)).not.toContain("Elm St");
+  expect(quoted).toMatchObject({ worldId: "w9", inputTokens: 10, outputTokens: 5 });
+  expect(quoted?.messages).toEqual([]);
+  expect(quoted?.output).toBe("");
+  expect(quoted?.system).toContain("withdrew");
+  expect(other?.messages[0]?.content).toContain("hello");
+  expect(elsewhere?.messages[0]?.content).toContain("another world");
+});

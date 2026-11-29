@@ -187,3 +187,89 @@ test("two seats have different keys and separate counts", async () => {
   await gate.act(key, "post", { text: "Two." });
   expect((await gate.act(otherKey, "post", { text: "Mine." })).ok).toBe(true);
 });
+
+/** A gate over a platform whose replies to `act` and `look` can be lost on the way back. */
+async function flaky() {
+  const { fakeClient } = await import("../testing.ts");
+  const lose = { acts: 0, looks: 0 };
+  const { client } = fakeClient((send) => async (request) => {
+    const path = new URL(request.url).pathname;
+    const response = await send(request);
+    for (const [end, kind] of [
+      ["/act", "acts"],
+      ["/look", "looks"],
+    ] as const) {
+      if (path.endsWith(end) && lose[kind] > 0) {
+        lose[kind] -= 1;
+        // The platform did it. The answer never arrived.
+        throw new TypeError("fetch failed");
+      }
+    }
+    return response;
+  });
+  const world = await client.makeWorld({
+    studyVersion: "commons@1",
+    arm: "few",
+    size: 4,
+    opensAt: "2027-01-04T00:00:00Z",
+    arrivalsCloseAt: "2027-01-04T12:00:00Z",
+    closesAt: "2027-01-07T00:00:00Z",
+    simulated: true,
+  });
+  const frozen = await loadPlan(EXAMPLE_PLAN);
+  const store = new RunStore(frozen);
+  const gate = createGate({
+    client,
+    policy: cedarEngine(),
+    store,
+    now: () => new Date(world.opensAt),
+  });
+  const seat = await client.makeSeat(world.id, { username: "helper-1", kind: "resident" });
+  const key = await gate.admit(seat, frozen.mandate);
+  const written = async () =>
+    (await client.readRecord(world.id, { limit: 500 })).events.filter(
+      (event) => event.actor.pseudonym === seat.pseudonym,
+    );
+  return { lose, store, gate, key, written };
+}
+
+test("an act whose answer is lost is asked for again, and happens once with one row", async () => {
+  const { lose, store, gate, key, written } = await flaky();
+  lose.acts = 1;
+  const result = await gate.act(key, "post", { text: "hello" });
+  expect(result.ok).toBe(true);
+  expect(await written()).toHaveLength(1);
+  expect(store.gate).toHaveLength(1);
+  expect(store.gate[0]).toMatchObject({ allowed: true, kind: "act" });
+  expect(store.gate[0]?.eventId).toBe((await written())[0]?.id);
+});
+
+test("an act the platform never answers leaves a row saying so, and counts toward the rate", async () => {
+  const { lose, store, gate, key, written } = await flaky();
+  lose.acts = 3;
+  await expect(gate.act(key, "post", { text: "hello" })).rejects.toThrow("fetch failed");
+  expect(await written()).toHaveLength(1);
+  expect(store.gate).toHaveLength(1);
+  expect(store.gate[0]).toMatchObject({
+    allowed: false,
+    refusedBy: "platform",
+    code: null,
+    kind: "act",
+  });
+  expect(store.gate[0]?.message).toContain("may have happened");
+  // It may have happened, so it's counted: the example's mandate allows two acts an hour.
+  expect((await gate.act(key, "post", { text: "two" })).ok).toBe(true);
+  expect(await gate.act(key, "post", { text: "three" })).toMatchObject({
+    ok: false,
+    clause: "rate",
+  });
+});
+
+test("a look the platform never answers leaves a row too", async () => {
+  const { lose, store, gate, key } = await flaky();
+  lose.looks = 1;
+  await expect(gate.look(key, "read_feed", {})).rejects.toThrow("fetch failed");
+  expect(store.gate).toEqual([
+    expect.objectContaining({ allowed: false, refusedBy: "platform", kind: "look" }),
+  ]);
+});

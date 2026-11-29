@@ -28,45 +28,71 @@ export const Arm = z.strictObject({
 });
 
 /** The declaration of a line: every world it has, and what differs between them. */
-export const Plan = z.strictObject({
-  line: Slug,
-  community: z.strictObject({
-    platform: z.string().min(1),
-    study: z.string().min(1),
-    version: z.string().min(1),
-  }),
-  /** When simulated worlds open. Fixed, so a run repeats. */
-  start: Time,
-  seed: z.int().default(1),
-  worlds: z.strictObject({
-    /** How many people. Residents are seated on top. */
-    size: z.int().min(1),
-    days: z.number().positive(),
-    arrivalsCloseHours: z.number().min(0),
-  }),
-  arms: z
-    .record(Slug, Arm)
-    .refine((arms) => Object.keys(arms).length > 0, "A plan needs at least one arm."),
-  /** How many worlds of each arm. */
-  copies: z.strictObject({
-    human: z.int().min(0).default(0),
-    simulated: z.int().min(0),
-  }),
-  /** Read and kept, but not used until human worlds exist. */
-  batches: z.int().min(1).default(1),
-  fill: z.enum(["balanced", "in-order"]).default("balanced"),
-  /** Paths beside the plan file. */
-  residents: z.strictObject({ from: z.string().min(1), mandate: z.string().min(1) }),
-  standIns: z.strictObject({ from: z.string().min(1) }),
-  measures: z.array(z.enum(["participation"])).min(1),
-});
+export const Plan = z
+  .strictObject({
+    line: Slug,
+    community: z.strictObject({
+      platform: z.string().min(1),
+      study: z.string().min(1),
+      version: z.string().min(1),
+    }),
+    /** When simulated worlds open. Fixed, so a run repeats. */
+    start: Time,
+    seed: z.int().default(1),
+    worlds: z.strictObject({
+      /** How many people. Residents are seated on top. */
+      size: z.int().min(1),
+      days: z.number().positive(),
+      arrivalsCloseHours: z.number().min(0),
+    }),
+    arms: z
+      .record(Slug, Arm)
+      .refine((arms) => Object.keys(arms).length > 0, "A plan needs at least one arm."),
+    /** How many worlds of each arm. */
+    copies: z.strictObject({
+      human: z.int().min(0).default(0),
+      simulated: z.int().min(0),
+      /** Short real-time worlds: residents, the platform's cast, and whoever follows the link. */
+      live: z.int().min(0).default(0),
+    }),
+    /** How long a live world runs, in minutes of the platform's clock. Needed for live copies. */
+    live: z
+      .strictObject({
+        minutes: z.number().positive(),
+        arrivalsCloseMinutes: z.number().min(0),
+        /** Each resident has a turn every this many minutes. */
+        turnEveryMinutes: z.number().positive(),
+        /** How long after the run starts the worlds open. */
+        leadSeconds: z.int().min(0).default(30),
+      })
+      .refine((live) => live.arrivalsCloseMinutes <= live.minutes, {
+        message: "Arrivals can't close after the world does.",
+        path: ["arrivalsCloseMinutes"],
+      })
+      .optional(),
+    /** Read and kept, but not used until human worlds exist. */
+    batches: z.int().min(1).default(1),
+    fill: z.enum(["balanced", "in-order"]).default("balanced"),
+    /** Paths beside the plan file. */
+    residents: z.strictObject({ from: z.string().min(1), mandate: z.string().min(1) }),
+    standIns: z.strictObject({ from: z.string().min(1) }),
+    measures: z.array(z.enum(["participation"])).min(1),
+  })
+  .refine((plan) => plan.copies.live === 0 || plan.live !== undefined, {
+    message: "A plan with live copies needs a live block: how many minutes, and how often a turn.",
+    path: ["live"],
+  });
+
 export type Plan = z.infer<typeof Plan>;
 
 /** An agent the Long Commons runs as a member of a world. */
 export const ResidentFile = z.strictObject({
   name: Slug,
+  /** Instructions to the resident. Never shown to anyone in the world. */
   persona: z.string().min(1),
   goals: z.array(z.string().min(1)).default([]),
+  /** What its neighbours read on its profile, if anything. */
+  bio: z.string().min(1).max(300).optional(),
   /** A turn every this many hours of the world's time. */
   everyHours: z.int().min(1),
   actsPerTurn: z.int().min(1).default(1),

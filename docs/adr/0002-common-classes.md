@@ -12,20 +12,20 @@ simulated worlds, or worlds can't be compared.
 Every action in a catalog, and every event in the record, carries one class from a fixed list. The
 platform keeps its own name beside it.
 
-| Class      | What counts                                                   |
-| ---------- | ------------------------------------------------------------- |
-| `write`    | Starting something others can see: a post, a new thread       |
-| `reply`    | Answering something: a comment, a reply in a thread           |
-| `react`    | A like, an emoji, an upvote on someone's content              |
-| `report`   | Flagging something to moderators                              |
-| `vote`     | Voting in a poll or a ballot. Not an upvote, which is `react` |
-| `message`  | A message in a channel or to a person                         |
-| `look`     | Any read: a feed, a thread, a profile                         |
-| `answer`   | Answering a question the study asked                          |
-| `join`     | Arriving in a world                                           |
-| `leave`    | Leaving, while keeping what was written                       |
-| `withdraw` | Withdrawing from the study. What they wrote is wiped          |
-| `moderate` | Removing, warning, or banning                                 |
+| Class      | What counts                                                       |
+| ---------- | ----------------------------------------------------------------- |
+| `write`    | Starting something others can see: a post, a new thread           |
+| `reply`    | Answering something: a comment, a reply in a thread               |
+| `react`    | A like, an emoji, an upvote on someone's content                  |
+| `report`   | Flagging something to moderators                                  |
+| `vote`     | Voting in a poll or a ballot. Not an upvote, which is `react`     |
+| `message`  | A message in a channel or to a person                             |
+| `look`     | Any read: a feed, a thread, a profile                             |
+| `answer`   | Answering a question the study asked                              |
+| `join`     | Arriving in a world                                               |
+| `leave`    | Leaving, while keeping what was written                           |
+| `withdraw` | Withdrawing from the study. Their earlier events leave the record |
+| `moderate` | Removing, warning, or banning                                     |
 
 ## Alternatives considered
 

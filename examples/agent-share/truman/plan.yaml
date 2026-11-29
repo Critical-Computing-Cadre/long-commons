@@ -1,0 +1,16 @@
+# The agent-share line on Truman 3, as three short real-time worlds. See
+# docs/guides/running-on-truman.md.
+line: agent-share
+community: { platform: truman3, study: agent-share, version: "agent-share@1" }
+start: "2027-01-04T00:00:00Z"
+seed: 1
+worlds: { size: 3, days: 1, arrivalsCloseHours: 12 }
+arms:
+  none: { residents: 0 }
+  few: { residents: 2 }
+  many: { residents: 6 }
+copies: { simulated: 0, live: 1 }
+live: { minutes: 20, arrivalsCloseMinutes: 10, turnEveryMinutes: 4 }
+residents: { from: ../residents/helper.yaml, mandate: live-mandate.yaml }
+standIns: { from: ../stand-ins/neighbours.yaml }
+measures: [participation]

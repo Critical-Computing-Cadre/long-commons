@@ -25,7 +25,7 @@ export class RunStopped extends Error {
 
 const HOUR = 3_600_000;
 
-interface Member {
+export interface Member {
   record: MemberRecord;
   key: string;
   persona: string;
@@ -48,17 +48,7 @@ export async function runLine(opts: {
   const { frozen, client, minds, store } = opts;
   const log = opts.log ?? (() => {});
 
-  const about = await client.about();
-  if (about.contract.split(".")[0] !== CONTRACT_VERSION.split(".")[0]) {
-    throw new Error(
-      `${about.platform} speaks version ${about.contract} of the contract, and this is version ${CONTRACT_VERSION}.`,
-    );
-  }
-  for (const door of ["worlds", "seats", "record", "clock"] as const) {
-    if (!about.doors[door]) {
-      throw new Error(`${about.platform} doesn't offer ${door}, which a simulated line needs.`);
-    }
-  }
+  await checkPlatform(client, ["worlds", "seats", "record", "clock"], "a simulated line", log);
 
   const clocks = new Map<string, Date>();
   const gate = createGate({
@@ -72,17 +62,7 @@ export async function runLine(opts: {
     },
   });
 
-  async function readRecord(worldId: string): Promise<void> {
-    for (;;) {
-      const after = store.cursor(worldId);
-      const page = await client.readRecord(worldId, {
-        limit: 500,
-        ...(after !== undefined ? { after } : {}),
-      });
-      if (page.next === null) return;
-      store.addEvents(worldId, page.events, page.next);
-    }
-  }
+  const read = (worldId: string) => readRecord(client, store, worldId);
 
   for (const row of table(frozen).filter((world) => world.simulated)) {
     let worldId: string | undefined;
@@ -106,7 +86,7 @@ export async function runLine(opts: {
       });
       clocks.set(worldId, new Date(row.opensAt));
       log(`${row.key}: made`);
-      const members = await seat(worldId, row, frozen, client, gate, store);
+      const members = await seatMembers(worldId, row, frozen, client, gate, store);
       const opens = Date.parse(row.opensAt);
       const hours = Math.round((Date.parse(row.closesAt) - opens) / HOUR);
 
@@ -114,7 +94,7 @@ export async function runLine(opts: {
         const now = new Date(opens + hour * HOUR);
         if (hour > 0) await client.moveClock(worldId, now.toISOString());
         clocks.set(worldId, now);
-        await readRecord(worldId);
+        await read(worldId);
         for (const member of members.filter((each) => each.due(hour, now))) {
           const { record, key } = member;
           const mind = record.kind === "resident" ? minds.resident : minds.standIn;
@@ -139,19 +119,64 @@ export async function runLine(opts: {
 
       await client.moveClock(worldId, row.closesAt);
       clocks.set(worldId, new Date(row.closesAt));
-      await readRecord(worldId);
+      await read(worldId);
       await client.closeWorld(worldId);
       log(`${row.key}: closed, ${store.events(worldId).length} events`);
     } catch (error) {
       // Keep whatever the world did before it stopped.
-      if (worldId !== undefined) await readRecord(worldId).catch(() => {});
+      if (worldId !== undefined) await read(worldId).catch(() => {});
       throw new RunStopped(row.key, error);
     }
   }
 }
 
+/** Checks a platform speaks this contract and has the doors a run needs, before anything is made. */
+export async function checkPlatform(
+  client: CommonsClient,
+  doors: ("worlds" | "seats" | "record" | "clock")[],
+  what: string,
+  log: (line: string) => void,
+): Promise<void> {
+  const about = await client.about();
+  const [major, minor] = about.contract.split(".");
+  const [ours, oursMinor] = CONTRACT_VERSION.split(".");
+  if (major !== ours) {
+    throw new Error(
+      `${about.platform} speaks version ${about.contract} of the contract, and this is version ${CONTRACT_VERSION}.`,
+    );
+  }
+  if (minor !== oursMinor) {
+    log(
+      `warning: ${about.platform} speaks version ${about.contract} of the contract, and this is ${CONTRACT_VERSION}. They may differ in small ways.`,
+    );
+  }
+  for (const door of doors) {
+    if (about.doors[door]) continue;
+    const hint =
+      door === "clock" ? " Its real-time worlds can be run with the live command instead." : "";
+    throw new Error(`${about.platform} doesn't offer ${door}, which ${what} needs.${hint}`);
+  }
+}
+
+/** Copies what's new in a world's record into the run. */
+export async function readRecord(
+  client: CommonsClient,
+  store: RunStore,
+  worldId: string,
+): Promise<void> {
+  for (;;) {
+    const after = store.cursor(worldId);
+    const page = await client.readRecord(worldId, {
+      limit: 500,
+      ...(after !== undefined ? { after } : {}),
+    });
+    if (page.next === null) return;
+    store.addEvents(worldId, page.events, page.next);
+  }
+}
+
 /** Seats a world's residents, then its stand-ins, and lets each in at the gate. */
-async function seat(
+export async function seatMembers(
   worldId: string,
   row: WorldRow,
   frozen: FrozenPlan,
@@ -166,7 +191,8 @@ async function seat(
     const made = await client.makeSeat(worldId, {
       username: `${residents.name}-${index + 1}`,
       kind: "resident",
-      profile: { about: residents.persona, goals: residents.goals },
+      // Only what any member's profile has. The persona and goals are the resident's instructions.
+      profile: residents.bio ? { bio: residents.bio } : {},
     });
     const record: MemberRecord = {
       worldId,

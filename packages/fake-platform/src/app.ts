@@ -46,8 +46,18 @@ function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
 }
 
 /** A small forum in memory that offers the Long Commons contract. For tests and for building. */
-export function createFakePlatform(opts: { start?: Date } = {}): FakePlatform {
-  const store = new Store(opts.start);
+export function createFakePlatform(
+  opts: {
+    /** The platform's present starts here and runs on at the machine's pace. */
+    start?: Date;
+    /** Or the platform's present is whatever this says, for tests that move it. */
+    clock?: () => Date;
+    /** False for a platform like one that hasn't built the moved clock. */
+    clockDoor?: boolean;
+  } = {},
+): FakePlatform {
+  const clockDoor = opts.clockDoor ?? true;
+  const store = new Store({ ...opts, simulatedWorlds: clockDoor });
   const grants = new Set<string>();
   const app = new Hono<Env>().basePath(BASE_PATH);
 
@@ -80,7 +90,7 @@ export function createFakePlatform(opts: { start?: Date } = {}): FakePlatform {
         worlds: true,
         seats: true,
         record: true,
-        clock: true,
+        clock: clockDoor,
         civic: false,
         scheduled: false,
       },
@@ -135,11 +145,14 @@ export function createFakePlatform(opts: { start?: Date } = {}): FakePlatform {
     );
   });
 
-  app.post("/worlds/:worldId/clock", async (c) =>
-    c.json(
-      store.moveClock(c.var.study, c.req.param("worldId"), parse(MoveClock, await body(c)).to),
-    ),
-  );
+  // A platform without the clock door has no such route at all.
+  if (clockDoor) {
+    app.post("/worlds/:worldId/clock", async (c) =>
+      c.json(
+        store.moveClock(c.var.study, c.req.param("worldId"), parse(MoveClock, await body(c)).to),
+      ),
+    );
+  }
 
   return {
     app,

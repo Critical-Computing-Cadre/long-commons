@@ -7,6 +7,7 @@ const world: WorldRecord = {
   key: "few-s1",
   arm: "few",
   copy: 1,
+  mode: "simulated",
   simulated: true,
   values: {},
   residents: 1,
@@ -192,4 +193,22 @@ test("an arm with no members of a kind still gets a line, with nothing in it", (
     { arm: "none", worlds: 2, members: 0, perMember: 0, sd: 0 },
     { arm: "few", worlds: 1, members: 2, perMember: 3, sd: 0 },
   ]);
+});
+
+test("someone who withdrew isn't counted once the copy has dropped their events", async () => {
+  const { RunStore } = await import("../store.ts");
+  const { loadPlan } = await import("../plan/load.ts");
+  const { EXAMPLE_PLAN } = await import("../testing.ts");
+  const store = new RunStore(await loadPlan(EXAMPLE_PLAN));
+  store.addEvents(
+    "w1",
+    [
+      event("p1", "participant", "write"),
+      event("p2", "participant", "write"),
+      event("p1", "participant", "withdraw", { action: "member.withdrawn" }),
+    ],
+    "3",
+  );
+  const people = row(participation(world, members, store.events("w1")), "participant");
+  expect(people).toMatchObject({ members: 1, writes: 1 });
 });

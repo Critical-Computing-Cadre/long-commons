@@ -186,3 +186,90 @@ test("somewhere that can't be written to is found out before the run, not after"
   expect(err).toContain("--out");
   expect(out).not.toContain("simulated worlds");
 });
+
+/** The example with one short live world an arm, and a mandate that suits minutes. */
+async function liveExample(liveBlock: string): Promise<string> {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace("copies: { simulated: 2 }", `copies: { simulated: 0, live: 1 }\n${liveBlock}`),
+  );
+  await edit(join(dir, "mandates/default.yaml"), (text) => text.replace(">= 2", ">= 30"));
+  return dir;
+}
+
+test("live runs short real-time worlds, prints the join link, and writes the run", async () => {
+  // Two seconds of real time: the one test that waits on the machine's clock.
+  const dir = await liveExample(
+    "live: { minutes: 0.04, arrivalsCloseMinutes: 0.02, turnEveryMinutes: 0.01, leadSeconds: 0 }",
+  );
+  const out = await mkdtemp(join(tmpdir(), "commons-live-"));
+  const result = await run(["live", join(dir, "plan.yaml"), "--out", out]);
+  expect(result.code).toBe(0);
+  expect(result.out).toMatch(/3 live worlds/);
+  expect(result.out).toMatch(/follows this link is a person in the study: https:\/\/\S+/);
+  expect(result.out).toContain("What each resident wrote");
+  expect(result.out).not.toContain("stand-in");
+  expect(result.err).toContain("few-l1: closed");
+  const gate = await readFile(join(out, "gate.jsonl"), "utf8");
+  expect(gate.split("\n").filter((line) => line.includes('"kind":"act"')).length).toBeGreaterThan(
+    0,
+  );
+  await rm(dir, { recursive: true });
+  await rm(out, { recursive: true });
+}, 15_000);
+
+test("live says so when the plan has no live worlds", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-live-"));
+  const { code, err } = await run(["live", EXAMPLE_PLAN, "--out", out]);
+  expect(code).toBe(1);
+  expect(err).toContain("no live worlds");
+  expect(await readdir(out)).toEqual([]);
+  await rm(out, { recursive: true });
+});
+
+test("simulate says so when the plan has only live worlds", async () => {
+  const dir = await liveExample(
+    "live: { minutes: 20, arrivalsCloseMinutes: 10, turnEveryMinutes: 4 }",
+  );
+  const out = await mkdtemp(join(tmpdir(), "commons-live-"));
+  const { code, err } = await run(["simulate", join(dir, "plan.yaml"), "--out", out]);
+  expect(code).toBe(1);
+  expect(err).toContain("live command");
+  await rm(dir, { recursive: true });
+  await rm(out, { recursive: true });
+});
+
+test("live on a real platform needs its address and a grant", async () => {
+  const dir = await liveExample(
+    "live: { minutes: 20, arrivalsCloseMinutes: 10, turnEveryMinutes: 4 }",
+  );
+  await edit(join(dir, "plan.yaml"), (text) => text.replace("platform: fake", "platform: truman3"));
+  const out = await mkdtemp(join(tmpdir(), "commons-live-"));
+  const plan = join(dir, "plan.yaml");
+  expect((await run(["live", plan, "--out", out])).err).toContain("--platform-url");
+  const noGrant = await run(["live", plan, "--out", out, "--platform-url", "http://127.0.0.1:9"]);
+  expect(noGrant.err).toContain("COMMONS_GRANT");
+  const unreachable = await run(
+    ["live", plan, "--out", out, "--platform-url", "http://127.0.0.1:9"],
+    { COMMONS_GRANT: "g" },
+  );
+  expect(unreachable.code).toBe(1);
+  expect(unreachable.err).toContain("couldn't start on truman3 at http://127.0.0.1:9");
+  await rm(dir, { recursive: true });
+  await rm(out, { recursive: true });
+});
+
+test("measure still prints the stand-ins for a run written before worlds had a mode", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-cli-"));
+  await run(["simulate", EXAMPLE_PLAN, "--out", dir]);
+  const { writeFile } = await import("node:fs/promises");
+  const worlds = (await readFile(join(dir, "worlds.jsonl"), "utf8")).replaceAll(
+    '"mode":"simulated",',
+    "",
+  );
+  expect(worlds).not.toContain("mode");
+  await writeFile(join(dir, "worlds.jsonl"), worlds);
+  const { out } = await run(["measure", dir]);
+  expect(out).toContain("What each stand-in wrote");
+  await rm(dir, { recursive: true });
+});

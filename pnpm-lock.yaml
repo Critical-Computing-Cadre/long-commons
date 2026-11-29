@@ -276,6 +276,25 @@ importers:
         specifier: 5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(yaml@2.9.1))
 
+  packages/truman-check:
+    dependencies:
+      '@long-commons/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@long-commons/contract-tests':
+        specifier: workspace:*
+        version: link:../contract-tests
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(yaml@2.9.1))
+
 packages:
 
   '@anthropic-ai/sdk@1.14.0':

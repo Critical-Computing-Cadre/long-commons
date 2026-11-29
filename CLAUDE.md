@@ -21,7 +21,10 @@ workspace, Zod, Hono, Vitest, Biome. Keep versions in step with Truman 3.
 - `packages/commons` reaches a platform only through the contract's client.
 - A world's time is its own clock, never the machine's. With scripted minds a run repeats exactly:
   no `Math.random`, no `Date.now()` in anything a result depends on.
-- No test calls a model.
+- A stand-in is only ever seated in a simulated world. A live world has residents and people.
+- A live world's time is the platform's `world.now`. The machine's clock only picks when worlds
+  open, and waits.
+- No test calls a model. No test needs Truman 3 running.
 - The Long Commons draws nothing participants see.
 
 ## How to work

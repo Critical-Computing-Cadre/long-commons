@@ -2,23 +2,30 @@ import type { FrozenPlan } from "./load.ts";
 
 /** One world of a plan, before it exists on a platform. */
 export interface WorldRow {
-  /** `<arm>-<s|h><copy>`, such as `few-s2`. Unique in a plan. */
+  /** `<arm>-<s|l|h><copy>`, such as `few-s2`. Unique in a plan. */
   key: string;
   arm: string;
   copy: number;
+  /** Simulated on a moved clock, live for a short while in real time, or a full human world. */
+  mode: WorldMode;
+  /** The same as `mode === "simulated"`. */
   simulated: boolean;
   values: Record<string, string>;
   residents: number;
-  /** A simulated world's people are stand-ins. A human world has none. */
+  /** A simulated world's people are stand-ins. Any other world has none. */
   standIns: number;
+  /** A live world's times are empty until it's run: it opens a little after the run starts. */
   opensAt: string;
   arrivalsCloseAt: string;
   closesAt: string;
 }
 
-const HOUR = 3_600_000;
+export type WorldMode = "simulated" | "live" | "human";
 
-/** Every world of a plan: arms in the file's order, simulated copies before human ones. */
+const HOUR = 3_600_000;
+const LETTER = { simulated: "s", live: "l", human: "h" } as const;
+
+/** Every world of a plan: arms in the file's order, and in each arm simulated, then live, then human. */
 export function table(frozen: FrozenPlan): WorldRow[] {
   const { plan } = frozen;
   const opens = Date.parse(plan.start);
@@ -29,18 +36,18 @@ export function table(frozen: FrozenPlan): WorldRow[] {
   };
   const rows: WorldRow[] = [];
   for (const [arm, { residents, values }] of Object.entries(plan.arms)) {
-    for (const simulated of [true, false]) {
-      const copies = simulated ? plan.copies.simulated : plan.copies.human;
-      for (let copy = 1; copy <= copies; copy++) {
+    for (const mode of ["simulated", "live", "human"] as const) {
+      for (let copy = 1; copy <= plan.copies[mode]; copy++) {
         rows.push({
-          key: `${arm}-${simulated ? "s" : "h"}${copy}`,
+          key: `${arm}-${LETTER[mode]}${copy}`,
           arm,
           copy,
-          simulated,
+          mode,
+          simulated: mode === "simulated",
           values: { ...values },
           residents,
-          standIns: simulated ? plan.worlds.size : 0,
-          ...times,
+          standIns: mode === "simulated" ? plan.worlds.size : 0,
+          ...(mode === "live" ? { opensAt: "", arrivalsCloseAt: "", closesAt: "" } : times),
         });
       }
     }
@@ -55,14 +62,14 @@ export function formatTable(rows: WorldRow[]): string {
     ...rows.map((row) => [
       row.key,
       row.arm,
-      row.simulated ? "simulated" : "human",
+      row.mode,
       String(row.simulated ? row.standIns : "-"),
       String(row.residents),
       Object.entries(row.values)
         .map(([name, value]) => `${name}=${value}`)
         .join(" ") || "-",
-      row.opensAt,
-      row.closesAt,
+      row.opensAt || "when run",
+      row.closesAt || "when run",
     ]),
   ];
   const widths = (cells[0] ?? []).map((_, column) =>

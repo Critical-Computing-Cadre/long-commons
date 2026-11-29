@@ -42,6 +42,8 @@ interface Admitted {
 }
 
 const HOUR = 3_600_000;
+/** How many times an act is sent before giving up on an answer. */
+const ACT_ATTEMPTS = 3;
 
 export function createGate(opts: {
   client: CommonsClient;
@@ -129,18 +131,39 @@ export function createGate(opts: {
         return { ok: true, result, eventId: null };
       }
       admitted.calls += 1;
-      const { result, eventId } = await client.act(seat.id, {
+      const request = {
         action: name,
         input,
         clientId: `${seat.id}-${String(admitted.calls).padStart(6, "0")}`,
-      });
+      };
+      // The same client id happens once, so an act whose answer was lost can be asked for again.
+      let answer: Awaited<ReturnType<CommonsClient["act"]>> | undefined;
+      for (let attempt = 1; answer === undefined; attempt++) {
+        try {
+          answer = await client.act(seat.id, request);
+        } catch (error) {
+          if (error instanceof CommonsRefusal || attempt >= ACT_ATTEMPTS) {
+            // With no answer, it may have happened. Count it, so the rate errs toward fewer acts.
+            if (!(error instanceof CommonsRefusal)) admitted.acts.push(now.getTime());
+            throw error;
+          }
+        }
+      }
       admitted.acts.push(now.getTime());
-      store.gate.push({ ...row, allowed: true, eventId });
-      return { ok: true, result, eventId };
+      store.gate.push({ ...row, allowed: true, eventId: answer.eventId });
+      return { ok: true, result: answer.result, eventId: answer.eventId };
     } catch (error) {
       if (error instanceof CommonsRefusal) {
         return refuse("platform", error.message, null, error.code);
       }
+      // Every look and act leaves a row, including one the platform never answered.
+      const why = error instanceof Error ? error.message : String(error);
+      refuse(
+        "platform",
+        kind === "act"
+          ? `The platform didn't answer (${why}). The act may have happened.`
+          : `The platform didn't answer (${why}).`,
+      );
       throw error;
     }
   }

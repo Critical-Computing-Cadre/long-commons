@@ -71,6 +71,8 @@ interface WorldRow {
   clock: number | null;
   /** How far through the cast's schedule this world is. */
   castDone: number;
+  /** The last cursor this world gave out. It only grows, so it outlives events being deleted. */
+  seq: number;
   /** People who withdrew. They still count toward the world's size. */
   withdrawn: Set<string>;
 }
@@ -87,21 +89,29 @@ export class Store {
   private readonly worlds = new Map<string, WorldRow>();
   private readonly links = new Map<string, LinkRow>();
   private readonly seatWorlds = new Map<string, string>();
-  private readonly offsetMs: number;
+  private readonly clock: () => Date;
+  private readonly simulatedWorlds: boolean;
   private counter = 0;
 
-  constructor(start?: Date) {
-    this.offsetMs = start ? start.getTime() - Date.now() : 0;
+  constructor(opts: { start?: Date; clock?: () => Date; simulatedWorlds?: boolean } = {}) {
+    const offsetMs = opts.start ? opts.start.getTime() - Date.now() : 0;
+    this.clock = opts.clock ?? (() => new Date(Date.now() + offsetMs));
+    this.simulatedWorlds = opts.simulatedWorlds ?? true;
   }
 
   /** The platform's present, for worlds with real people in them. */
   now(): Date {
-    return new Date(Date.now() + this.offsetMs);
+    return this.clock();
   }
 
   private nextId(prefix: string): string {
     this.counter += 1;
     return `${prefix}_${this.counter}`;
+  }
+
+  private nextCursor(world: WorldRow): string {
+    world.seq += 1;
+    return String(world.seq);
   }
 
   /** A simulated world's present is wherever its clock was moved to. */
@@ -129,7 +139,7 @@ export class Store {
       world.posts.push(post);
       world.events.push({
         id: this.nextId("event"),
-        cursor: String(world.events.length + 1),
+        cursor: this.nextCursor(world),
         worldId: world.id,
         at: new Date(at).toISOString(),
         actor: { pseudonym: by.pseudonym, kind: "cast" },
@@ -182,6 +192,9 @@ export class Store {
     if (!community.arms.includes(input.arm)) {
       throw new Refused(422, "invalid", `${input.studyVersion} has no arm called ${input.arm}.`);
     }
+    if (input.simulated && !this.simulatedWorlds) {
+      throw new Refused(422, "invalid", "This platform has no clock door, so no simulated worlds.");
+    }
     const world: WorldRow = {
       id: this.nextId("world"),
       study,
@@ -196,6 +209,7 @@ export class Store {
       done: new Map(),
       clock: input.simulated ? Date.parse(input.opensAt) : null,
       castDone: 0,
+      seq: 0,
       withdrawn: new Set(),
     };
     const opens = Date.parse(input.opensAt);
@@ -295,6 +309,13 @@ export class Store {
         422,
         "invalid",
         `Someone in this world is already called ${input.username}.`,
+      );
+    }
+    if (input.kind === "stand-in" && world.clock === null) {
+      throw new Refused(
+        422,
+        "invalid",
+        "A stand-in plays a person, so it can only be seated in a simulated world.",
       );
     }
     if (input.owner !== undefined && !this.isMember(world, input.owner)) {
@@ -432,7 +453,7 @@ export class Store {
     const record = (target: Post, result: unknown): ActResult => {
       const event: RecordEvent = {
         id: this.nextId("event"),
-        cursor: String(world.events.length + 1),
+        cursor: this.nextCursor(world),
         worldId: world.id,
         at: new Date(now).toISOString(),
         actor: { pseudonym: actor.pseudonym, kind: actor.kind },
@@ -498,7 +519,7 @@ export class Store {
   ): void {
     world.events.push({
       id: this.nextId("event"),
-      cursor: String(world.events.length + 1),
+      cursor: this.nextCursor(world),
       worldId: world.id,
       at: new Date(this.worldNow(world)).toISOString(),
       actor,
@@ -513,22 +534,25 @@ export class Store {
     const world = this.world(study, worldId);
     this.catchUp(world);
     const after = query.after === undefined ? 0 : Number(query.after);
-    if (!Number.isInteger(after) || after < 0 || after > world.events.length) {
+    if (!Number.isInteger(after) || after < 0 || after > world.seq) {
       throw new Refused(422, "invalid", "That cursor didn't come from this world's record.");
     }
-    const events = world.events.slice(after, after + query.limit);
+    const events = world.events
+      .filter((event) => Number(event.cursor) > after)
+      .slice(0, query.limit);
     return { events, next: events.at(-1)?.cursor ?? null };
   }
 
-  /** What only a platform can do: withdraw a person. Their words go, and the count stays. */
+  /**
+   * What only a platform can do: withdraw a person. Everything they did leaves the record, and one
+   * event stays to say so, so whoever kept a copy knows to drop theirs.
+   */
   withdraw(worldId: string, pseudonym: string): void {
     const world = this.worlds.get(worldId);
     if (!world || !this.isMember(world, pseudonym)) {
       throw new Error(`${pseudonym} isn't in world ${worldId}.`);
     }
-    world.events = world.events.map((event) =>
-      event.actor.pseudonym === pseudonym ? { ...event, payload: {}, wiped: true } : event,
-    );
+    world.events = world.events.filter((event) => event.actor.pseudonym !== pseudonym);
     world.posts = world.posts.filter((post) => post.by.pseudonym !== pseudonym);
     for (const post of world.posts) post.likes.delete(pseudonym);
     this.emit(world, { pseudonym, kind: "participant" }, "member.withdrawn", "withdraw");
