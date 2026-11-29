@@ -112,3 +112,29 @@ test("writing twice to one folder leaves nothing from the first", async () => {
   expect((await readRun(dir)).gate).toHaveLength(1);
   await rm(dir, { recursive: true });
 });
+
+test("a withdrawal in the record removes that person's earlier events from the copy", async () => {
+  const store = await filled();
+  const person = (id: string, pseudonym: string, over: Partial<RecordEvent> = {}) =>
+    event(id, { actor: { pseudonym, kind: "participant" }, ...over });
+  store.addEvents("w9", [person("a1", "p1"), person("a2", "p2"), person("a3", "p1")], "3");
+  const gone = person("a4", "p1", { action: "member.withdrawn", class: "withdraw", payload: {} });
+  store.addEvents("w9", [gone], "4");
+  expect(store.events("w9").map((e) => e.id)).toEqual(["a2", "a4"]);
+
+  const dir = await mkdtemp(join(tmpdir(), "commons-run-"));
+  await writeRun(store, dir);
+  expect((await readRun(dir)).events("w9").map((e) => e.id)).toEqual(["a2", "a4"]);
+  await rm(dir, { recursive: true });
+});
+
+test("a withdrawal and what it removes can arrive in one page", async () => {
+  const store = await filled();
+  const by = { actor: { pseudonym: "p1", kind: "participant" as const } };
+  store.addEvents(
+    "w9",
+    [event("a1", by), event("a2", { ...by, action: "member.withdrawn", class: "withdraw" })],
+    "2",
+  );
+  expect(store.events("w9").map((e) => e.id)).toEqual(["a2"]);
+});

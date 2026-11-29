@@ -86,7 +86,10 @@ export class RunStore {
     return this.cursors.get(worldId);
   }
 
-  /** Adds what was read. An event seen before replaces the old copy. */
+  /**
+   * Adds what was read. An event seen before replaces the old copy. When a person has withdrawn,
+   * everything else of theirs is dropped from this copy, and the event that says so is kept.
+   */
   addEvents(worldId: string, events: RecordEvent[], cursor: string): void {
     let record = this.records.get(worldId);
     if (!record) {
@@ -94,6 +97,12 @@ export class RunStore {
       this.records.set(worldId, record);
     }
     for (const event of events) record.set(event.id, event);
+    for (const { actor } of events.filter((event) => event.class === "withdraw")) {
+      for (const [id, kept] of record) {
+        if (kept.actor.pseudonym === actor.pseudonym && kept.class !== "withdraw")
+          record.delete(id);
+      }
+    }
     this.cursors.set(worldId, cursor);
   }
 

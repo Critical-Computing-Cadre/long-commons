@@ -64,8 +64,12 @@ export function participation(
   const seats = members.filter((member) => member.worldId === world.worldId);
   for (const member of seats) of(member.kind).row.members += 1;
 
+  // Someone who withdrew is no longer a member. Their other events have left the record already.
+  const withdrew = new Set(
+    events.filter((event) => event.class === "withdraw").map((event) => event.actor.pseudonym),
+  );
   for (const event of events) {
-    if (Date.parse(event.at) < opens) continue;
+    if (Date.parse(event.at) < opens || withdrew.has(event.actor.pseudonym)) continue;
     const entry = of(event.actor.kind);
     entry.seen.add(event.actor.pseudonym);
     if (event.class === "write" || event.class === "reply" || event.class === "react") {
