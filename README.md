@@ -24,6 +24,22 @@ yet. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1
 | `packages/contract-tests` | A test suite any platform runs against itself                                     |
 | `packages/fake-platform`  | A small forum in memory that passes the suite                                     |
 
+## Try it
+
+```sh
+git clone https://github.com/Critical-Computing-Cadre/long-commons.git
+cd long-commons
+pnpm install
+pnpm test
+```
+
+That runs the contract's tests against the fake platform, and a walkthrough
+(`packages/fake-platform/src/walkthrough.test.ts`) that makes three worlds differing only in how
+many AI residents they have, moves their clocks a day, and counts what each kind of member wrote.
+
+To add the contract to your own platform, read
+[Implementing the contract](docs/guides/implementing-the-contract.md).
+
 ## Checks
 
 Node 24 or newer, and pnpm.

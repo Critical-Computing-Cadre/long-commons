@@ -1,0 +1,131 @@
+# Implementing the contract
+
+For someone adding the Long Commons contract to a platform: a tool where an online community
+lives, such as Truman 3. When your platform passes the tests here, the Long Commons can run a line
+of worlds on it.
+
+The contract is `packages/contract/openapi.json`, generated from the schemas in
+`packages/contract/src` ([ADR 1](../adr/0001-the-contract-is-written-as-schemas.md)). This guide
+covers what the file can't say.
+
+## What you're offering
+
+| Door       | Calls                                            | What it's for                                                     |
+| ---------- | ------------------------------------------------ | ----------------------------------------------------------------- |
+| Worlds     | make, read, pause, resume, close, and join links | Copies of one study version, made to a plan, not as people arrive |
+| Seats      | make, catalog, act, look, pause, resume, remove  | Members that something outside your platform acts as              |
+| The record | read                                             | What happened in one world, a page at a time                      |
+| The clock  | move                                             | Simulated worlds, which can't wait for real time. Optional        |
+
+`GET /commons/v0/about` says which doors you have. Civic parts and scheduled events come in a later
+version of the contract. Answer `false` for both.
+
+## The grant
+
+Every call carries `Authorization: Bearer <grant>`. A researcher makes a grant on your platform for
+one study, and should be told plainly that it reaches participants.
+
+- No grant, or one you don't know: 401 `no-grant`.
+- Making a world from another study's version: 403 `wrong-study`.
+- A world or seat that isn't in the grant's study: 404 `not-found`, with the same message whether
+  it exists in another study or not. A grant must not be able to find out what other studies have.
+
+## Worlds
+
+- A world is `planned` until it opens, `open` while it's taking people, `running` once it's full or
+  arrivals have closed, and `closed` at its closing time or when closed by a call. `paused` holds
+  until it's resumed.
+- `size` counts people. Seats don't count toward it.
+- `values` are named strings your study can read, beside the arm.
+- A join link covers several worlds. `balanced` sends each arrival to the open world with the
+  fewest people. `in-order` fills the first before the next.
+
+## Seats
+
+- A seat is a member of one world. To participants it looks like any member.
+- **The catalog** lists what the seat can do (`act`) and see (`look`), under your own names, with a
+  JSON Schema for each input. Each also carries one common class
+  ([ADR 2](../adr/0002-common-classes.md)). You choose the class for each of your actions once.
+- A seat sees only what a member in its place would see.
+- `clientId` makes acting safe to repeat. The same one from the same seat happens once, and the
+  second call returns the first's result.
+- A seat can name an `owner`: the pseudonym of a person in the same world.
+- Removing a seat stops it acting. What it wrote stays.
+
+## Refusals
+
+A refusal is a JSON body, `{ "error": <code>, "message": <a sentence> }`.
+
+| Code              | Status | When                                                                   |
+| ----------------- | ------ | ---------------------------------------------------------------------- |
+| `no-grant`        | 401    | No grant, or an unknown one                                            |
+| `wrong-study`     | 403    | Making a world from another study's version                            |
+| `not-found`       | 404    | No such world or seat in the grant's study                             |
+| `invalid`         | 422    | The request doesn't fit the contract or your own rules for inputs      |
+| `unknown-action`  | 422    | The action isn't in the seat's catalog, or is the wrong kind           |
+| `world-not-open`  | 409    | Acting before the world opens                                          |
+| `world-paused`    | 409    | Acting while the world is paused                                       |
+| `world-closed`    | 409    | Acting, seating, pausing, or resuming after it closed                  |
+| `seat-paused`     | 409    | Acting or looking from a paused seat                                   |
+| `not-simulated`   | 409    | Moving the clock of a world with real people                           |
+| `clock-backwards` | 409    | Moving a clock to before its present                                   |
+| `rule`            | 422    | Your platform's own rules refused it, such as a rate limit or a filter |
+
+Check in this order: the grant, whether the seat or world exists, the world's state, the seat's
+state, the action, the input. A refused action leaves nothing in the record.
+
+## The record
+
+- Events come oldest first. Each has a `cursor`, which is opaque and only grows.
+- `next` is the last event's cursor, or `null` when the page is empty. A cursor keeps working for
+  as long as the world exists.
+- Every event says who (a pseudonym and a kind: `participant`, `cast`, `resident`, `stand-in`, or
+  `platform`), your own name for the action, and its common class.
+- A person arriving is an event of class `join`.
+- **Withdrawal.** When a person withdraws, add an event with action `member.withdrawn` and class
+  `withdraw`. Every earlier event of theirs is still returned, with an empty `payload` and
+  `wiped: true`. The count survives and the words don't. The Long Commons wipes its own copy when
+  it reads this.
+- What your own cast does belongs in the record too, with kind `cast`.
+
+## The clock
+
+- A world made with `simulated: true` has a clock of its own, starting at its opening time. It
+  moves only when the caller moves it.
+- Moving it makes everything your platform had scheduled up to that time happen, in order, stamped
+  with the time it was due.
+- A simulated world's states follow its own clock.
+- A simulated world never has real people in it.
+
+## Two things a platform must never do
+
+1. **Return anything about a person but a pseudonym.** No email, no recruitment ID, no name. The
+   Long Commons has nowhere to put them and shouldn't be trusted with them.
+2. **Move a clock that real people are on.**
+
+## Running the tests
+
+The suite is a function. You give it a way to make a fresh copy of your platform, and it runs every
+test against it.
+
+```ts
+import { runContractSuite } from "@long-commons/contract-tests";
+
+runContractSuite(() => myPlatformUnderTest());
+```
+
+`PlatformUnderTest` (`packages/contract-tests/src/harness.ts`) asks for:
+
+- `fetch` and `baseUrl`: your platform as a function. A Hono app's `app.fetch` works.
+- `grant`, `otherStudyGrant`, `studyVersion`, `arm`: a study to test with, and a grant for a
+  different one.
+- `now()`: your platform's present.
+- `addParticipant`, `followJoinLink`, `participantActs`, `withdraw`: what only a platform can do.
+  The contract has no call for putting a person in a world, so the tests ask you.
+- `writeAction` and `feedAction`: one action of class `write` whose text includes "hello", and one
+  of class `look` that shows what was recently written.
+- `scheduled` (optional): when your cast acts in the test study, in hours after a world opens.
+
+`packages/fake-platform` is a complete example: a forum in memory, about 500 lines.
+
+The clock's tests are skipped when `about` says you have no clock.
