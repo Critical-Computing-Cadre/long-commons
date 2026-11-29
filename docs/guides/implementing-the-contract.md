@@ -50,6 +50,8 @@ one study, and should be told plainly that it reaches participants.
 
 ## Seats
 
+- Refuse a stand-in (422 `invalid`) in a world that isn't simulated. A stand-in plays a person, and
+  never sits beside real ones.
 - A seat is a member of one world. To participants it looks like any member.
 - **The catalog** lists what the seat can do (`act`) and see (`look`), under your own names, with a
   JSON Schema for each input. Each also carries one common class
@@ -93,13 +95,16 @@ state, the action, the input. A refused action leaves nothing in the record.
   `platform`), your own name for the action, and its common class.
 - A person arriving is an event of class `join`. You may record a seat being made the same way,
   with the seat's kind.
-- `payload` is your own. The tests don't look inside it, except that it's empty once wiped.
-- **Withdrawal.** When a person withdraws, add an event with action `member.withdrawn` and class
-  `withdraw`. Every earlier event of theirs is still returned, with an empty `payload` and
-  `wiped: true`. The count survives and the words don't. The Long Commons wipes its own copy when
-  it reads this.
+- `payload` is your own. The tests don't look inside it.
+- **Withdrawal.** When a person withdraws, take every earlier event of theirs out of the record,
+  and add one event with action `member.withdrawn` and class `withdraw`, naming them by the
+  pseudonym their events carried. A cursor given before the withdrawal still works. The Long
+  Commons drops its own copy of their events when it reads that one.
+- `wiped: true` is for something removed for another reason, such as a moderator taking a post
+  down. Its event stays, with an empty `payload`.
+- **Your scripted cast** may be in the record and needn't be. What a cast member writes because
+  of something that happened in the world should be.
 - Someone who has withdrawn can't act again, and can't be named as a seat's owner.
-- What your own cast does belongs in the record too, with kind `cast`.
 
 ## The clock
 

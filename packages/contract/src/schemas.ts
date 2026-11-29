@@ -123,7 +123,10 @@ export const RecordEvent = z.strictObject({
   class: CommonClass,
   target: z.strictObject({ type: z.string(), id: z.string() }).optional(),
   payload: Json,
-  /** True once the person who did this has withdrawn. The payload is then empty. */
+  /**
+   * True once what this made has been removed. The payload is then empty. A person who withdraws
+   * is different: their events leave the record, and one event of class "withdraw" stays.
+   */
   wiped: z.boolean(),
 });
 export type RecordEvent = z.infer<typeof RecordEvent>;

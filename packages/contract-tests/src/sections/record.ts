@@ -109,7 +109,7 @@ export function recordSection(make: MakePlatform): void {
       expect(await feed()).toContain(pseudonym);
     });
 
-    test("a withdrawal wipes their words and keeps the count", async () => {
+    test("a withdrawal takes their events out and leaves one that says so", async () => {
       const { p, client, w, seat, since, latest, readAll } = await seated();
       const feed = async () =>
         JSON.stringify(
@@ -120,20 +120,20 @@ export function recordSection(make: MakePlatform): void {
       const { pseudonym } = await p.addParticipant(w.id);
       await p.participantActs(w.id, pseudonym, p.writeAction.name, p.writeAction.input);
       expect(await feed()).toBeGreaterThan(feedBefore);
+      expect((await since()).some((e) => e.actor.pseudonym === pseudonym)).toBe(true);
       const cursor = await latest();
       await p.withdraw(w.id, pseudonym);
 
-      const again = await since();
-      const theirs = again.filter((e) => e.actor.pseudonym === pseudonym && e.class === "write");
-      expect(theirs).toHaveLength(1);
-      expect(theirs[0]).toMatchObject({ wiped: true, payload: {} });
-      expect(again.filter((e) => e.class === "withdraw")).toEqual([
+      // Everything they did is gone, and one event says they withdrew.
+      const theirs = (await since()).filter((e) => e.actor.pseudonym === pseudonym);
+      expect(theirs).toEqual([
         expect.objectContaining({
           action: "member.withdrawn",
+          class: "withdraw",
           actor: { pseudonym, kind: "participant" },
         }),
       ]);
-      // The old cursor still works, and shows only what's new.
+      // A cursor from before still works, and shows only what's new.
       const after = (await readAll(w.id, cursor)).events;
       expect(after.map((e) => e.class)).toContain("withdraw");
       expect(after.some((e) => e.class === "write")).toBe(false);

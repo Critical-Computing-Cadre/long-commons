@@ -24,7 +24,7 @@ platform keeps its own name beside it.
 | `answer`   | Answering a question the study asked                          |
 | `join`     | Arriving in a world                                           |
 | `leave`    | Leaving, while keeping what was written                       |
-| `withdraw` | Withdrawing from the study. What they wrote is wiped          |
+| `withdraw` | Withdrawing from the study. Their earlier events leave the record |
 | `moderate` | Removing, warning, or banning                                 |
 
 ## Alternatives considered

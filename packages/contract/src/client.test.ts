@@ -9,7 +9,7 @@ test("it sends the grant and the path", async () => {
     fetch: (r) => {
       seen.push(r);
       return Response.json({
-        contract: "0.1",
+        contract: "0.2",
         platform: "stub",
         doors: {
           worlds: true,

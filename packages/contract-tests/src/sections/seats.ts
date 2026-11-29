@@ -61,8 +61,16 @@ export function seatsSection(make: MakePlatform): void {
       const { client, openNow } = await setUp(make);
       const w = await client.makeWorld(openNow({ size: 1 }));
       await client.makeSeat(w.id, { username: "helper", kind: "resident" });
-      await client.makeSeat(w.id, { username: "someone", kind: "stand-in" });
+      await client.makeSeat(w.id, { username: "someone", kind: "resident" });
       expect(await client.readWorld(w.id)).toMatchObject({ people: 0, seats: 2, state: "open" });
+    });
+
+    test("a stand-in is refused in a world that isn't simulated", async () => {
+      const { client, w } = await seated();
+      await expect(
+        client.makeSeat(w.id, { username: "someone", kind: "stand-in" }),
+      ).rejects.toMatchObject({ status: 422, code: "invalid" });
+      expect((await client.readWorld(w.id)).seats).toBe(1);
     });
 
     test("every action in the catalog has a class and a schema", async () => {
@@ -206,7 +214,7 @@ export function seatsSection(make: MakePlatform): void {
     test("two seats in one world can't share a username", async () => {
       const { client, w, openNow } = await seated();
       await expect(
-        client.makeSeat(w.id, { username: "helper", kind: "stand-in" }),
+        client.makeSeat(w.id, { username: "helper", kind: "resident" }),
       ).rejects.toMatchObject({ status: 422, code: "invalid" });
       const other = await client.makeWorld(openNow());
       await client.makeSeat(other.id, { username: "helper", kind: "resident" });
@@ -214,7 +222,7 @@ export function seatsSection(make: MakePlatform): void {
 
     test("a removed seat can't act, and what it wrote stays", async () => {
       const { client, w, seat, write, hellos } = await seated();
-      const watcher = await client.makeSeat(w.id, { username: "watcher", kind: "stand-in" });
+      const watcher = await client.makeSeat(w.id, { username: "watcher", kind: "resident" });
       await write("client-0012");
       const once = await hellos(watcher.id);
       expect(once).toBeGreaterThan(0);

@@ -3,8 +3,8 @@ import { createFakePlatform } from "./app.ts";
 import { commons } from "./community.ts";
 
 /** A fresh fake platform, as the contract's tests want it. */
-export function fakeHarness(): PlatformUnderTest {
-  const platform = createFakePlatform();
+export function fakeHarness(opts: { clockDoor?: boolean } = {}): PlatformUnderTest {
+  const platform = createFakePlatform(opts);
   return {
     fetch: (request) => platform.app.fetch(request),
     baseUrl: "http://fake.platform",

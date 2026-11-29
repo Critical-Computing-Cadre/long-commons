@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Long Commons platform contract",
-    "version": "0.1",
+    "version": "0.2",
     "description": "What a platform offers the Long Commons: worlds on request, seats for outside members, the record, and a clock for simulated worlds."
   },
   "security": [
