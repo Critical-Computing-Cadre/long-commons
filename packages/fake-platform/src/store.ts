@@ -67,6 +67,10 @@ interface WorldRow {
   events: RecordEvent[];
   /** What each seat's client ids already did, so a repeat happens once. */
   done: Map<string, ActResult>;
+  /** Set for a simulated world, and moved only by the caller. */
+  clock: number | null;
+  /** How far through the cast's schedule this world is. */
+  castDone: number;
 }
 
 interface LinkRow {
@@ -98,8 +102,42 @@ export class Store {
     return `${prefix}_${this.counter}`;
   }
 
-  private worldNow(_world: WorldRow): number {
-    return this.now().getTime();
+  /** A simulated world's present is wherever its clock was moved to. */
+  private worldNow(world: WorldRow): number {
+    return world.clock ?? this.now().getTime();
+  }
+
+  /** Has the cast do whatever its schedule says is due by now. */
+  private catchUp(world: WorldRow): void {
+    const opens = Date.parse(world.input.opensAt);
+    const until = Math.min(this.worldNow(world), Date.parse(world.input.closesAt));
+    for (;;) {
+      const next = world.community.schedule[world.castDone];
+      const by = world.community.cast.find((member) => member.pseudonym === next?.by);
+      const at = opens + (next?.hoursAfterOpen ?? 0) * 3_600_000;
+      if (!next || !by || at > until) return;
+      world.castDone += 1;
+      const post: Post = {
+        id: this.nextId("post"),
+        by: { ...by, kind: "cast" },
+        text: next.text,
+        at,
+        likes: new Set(),
+      };
+      world.posts.push(post);
+      world.events.push({
+        id: this.nextId("event"),
+        cursor: String(world.events.length + 1),
+        worldId: world.id,
+        at: new Date(at).toISOString(),
+        actor: { pseudonym: by.pseudonym, kind: "cast" },
+        action: "post",
+        class: "write",
+        target: { type: "post", id: post.id },
+        payload: { text: next.text },
+        wiped: false,
+      });
+    }
   }
 
   private state(world: WorldRow): WorldState {
@@ -113,6 +151,7 @@ export class Store {
   }
 
   private view(world: WorldRow): World {
+    this.catchUp(world);
     return {
       ...world.input,
       id: world.id,
@@ -153,6 +192,8 @@ export class Store {
       posts: [],
       events: [],
       done: new Map(),
+      clock: input.simulated ? Date.parse(input.opensAt) : null,
+      castDone: 0,
     };
     const opens = Date.parse(input.opensAt);
     for (const line of community.history) {
@@ -209,6 +250,9 @@ export class Store {
   addParticipant(worldId: string): { pseudonym: string } {
     const world = this.worlds.get(worldId);
     if (!world) throw new Error(`No world ${worldId}.`);
+    if (world.clock !== null) {
+      throw new Error(`World ${worldId} is simulated, and never has real people in it.`);
+    }
     const state = this.state(world);
     if (state !== "open") throw new Error(`World ${worldId} is ${state}, and isn't taking people.`);
     const pseudonym = this.nextId("p");
@@ -346,6 +390,7 @@ export class Store {
     if (!isAction(name) || actions[name].kind !== kind) {
       throw new Refused(422, "unknown-action", `There's nothing called ${name} to ${kind} here.`);
     }
+    this.catchUp(world);
     const now = this.worldNow(world);
     const visible = world.posts.filter((post) => post.at <= now);
     const find = (id: string): Post => {
@@ -454,6 +499,7 @@ export class Store {
 
   readRecord(study: string, worldId: string, query: { after?: string; limit: number }): RecordPage {
     const world = this.world(study, worldId);
+    this.catchUp(world);
     const after = query.after === undefined ? 0 : Number(query.after);
     if (!Number.isInteger(after) || after < 0 || after > world.events.length) {
       throw new Refused(422, "invalid", "That cursor didn't come from this world's record.");
@@ -474,5 +520,17 @@ export class Store {
     world.posts = world.posts.filter((post) => post.by.pseudonym !== pseudonym);
     for (const post of world.posts) post.likes.delete(pseudonym);
     this.emit(world, { pseudonym, kind: "participant" }, "member.withdrawn", "withdraw");
+  }
+
+  moveClock(study: string, worldId: string, to: string): World {
+    const world = this.world(study, worldId);
+    if (world.clock === null) {
+      throw new Refused(409, "not-simulated", "Only a simulated world's clock can be moved.");
+    }
+    if (Date.parse(to) < world.clock) {
+      throw new Refused(409, "clock-backwards", "A world's clock can't go backwards.");
+    }
+    world.clock = Date.parse(to);
+    return this.view(world);
   }
 }

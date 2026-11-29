@@ -4,6 +4,7 @@ import {
   BASE_PATH,
   CONTRACT_VERSION,
   LookRequest,
+  MoveClock,
   NewJoinLink,
   NewSeat,
   NewWorld,
@@ -133,6 +134,12 @@ export function createFakePlatform(opts: { start?: Date } = {}): FakePlatform {
       }),
     );
   });
+
+  app.post("/worlds/:worldId/clock", async (c) =>
+    c.json(
+      store.moveClock(c.var.study, c.req.param("worldId"), parse(MoveClock, await body(c)).to),
+    ),
+  );
 
   return {
     app,

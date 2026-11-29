@@ -20,5 +20,6 @@ export function fakeHarness(): PlatformUnderTest {
     withdraw: async (worldId, pseudonym) => platform.withdraw(worldId, pseudonym),
     writeAction: { name: "post", input: { text: "hello" } },
     feedAction: { name: "read_feed", input: {} },
+    scheduled: { hoursAfterOpen: commons.schedule.map((item) => item.hoursAfterOpen) },
   };
 }
