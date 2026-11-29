@@ -1,0 +1,152 @@
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { CommonClass, RecordEvent, RefusalCode, SeatKind } from "@long-commons/contract";
+import type { FrozenPlan } from "./plan/load.ts";
+import type { WorldRow } from "./plan/table.ts";
+
+/** A world of the table, once a platform has made it. */
+export interface WorldRecord extends WorldRow {
+  worldId: string;
+  line: string;
+  planVersion: string;
+}
+
+/** A seat the Long Commons holds in a world. */
+export interface MemberRecord {
+  worldId: string;
+  seatId: string;
+  pseudonym: string;
+  username: string;
+  kind: SeatKind;
+  /** Its place among the seats of its kind in this world, from 0. */
+  index: number;
+  /** The name of the persona it plays. */
+  persona: string;
+  /** `<name>@<version>`, or null for a stand-in. */
+  mandate: string | null;
+}
+
+/** One call at the gate, allowed or refused. */
+export interface GateRow {
+  worldId: string;
+  seatId: string;
+  /** The world's time. */
+  at: string;
+  action: string;
+  class: CommonClass | null;
+  kind: "act" | "look" | null;
+  allowed: boolean;
+  refusedBy: "mandate" | "gate" | "platform" | null;
+  clause: string | null;
+  code: RefusalCode | null;
+  message: string | null;
+  mandate: string | null;
+  eventId: string | null;
+}
+
+/** One call to a model, as it was sent and answered. */
+export interface ModelCall {
+  worldId: string;
+  seatId: string;
+  at: string;
+  model: string;
+  system: string;
+  messages: { role: "user" | "assistant"; content: string }[];
+  output: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** Everything one run of a line produces, held in memory. */
+export class RunStore {
+  readonly frozen: FrozenPlan;
+  worlds: WorldRecord[] = [];
+  members: MemberRecord[] = [];
+  gate: GateRow[] = [];
+  calls: ModelCall[] = [];
+  private readonly records = new Map<string, Map<string, RecordEvent>>();
+  private readonly cursors = new Map<string, string>();
+
+  constructor(frozen: FrozenPlan) {
+    this.frozen = frozen;
+  }
+
+  /** This copy of a world's record, in the order it was first read. */
+  events(worldId: string): RecordEvent[] {
+    return [...(this.records.get(worldId)?.values() ?? [])];
+  }
+
+  /** Where to read a world's record on from. */
+  cursor(worldId: string): string | undefined {
+    return this.cursors.get(worldId);
+  }
+
+  /** Adds what was read. An event seen before replaces the old copy, which is how a wipe arrives. */
+  addEvents(worldId: string, events: RecordEvent[], cursor: string): void {
+    let record = this.records.get(worldId);
+    if (!record) {
+      record = new Map();
+      this.records.set(worldId, record);
+    }
+    for (const event of events) record.set(event.id, event);
+    this.cursors.set(worldId, cursor);
+  }
+
+  worldIds(): string[] {
+    return [...this.records.keys()];
+  }
+}
+
+const lines = (rows: unknown[]) => rows.map((row) => `${JSON.stringify(row)}\n`).join("");
+
+async function readLines<T>(path: string): Promise<T[]> {
+  const text = await readFile(path, "utf8");
+  return text
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as T);
+}
+
+/** Writes a run to a folder, replacing whatever run was there. */
+export async function writeRun(store: RunStore, dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  await rm(join(dir, "record"), { recursive: true, force: true });
+  await mkdir(join(dir, "record"));
+  await writeFile(join(dir, "plan.json"), `${JSON.stringify(store.frozen, null, 2)}\n`);
+  await writeFile(join(dir, "worlds.jsonl"), lines(store.worlds));
+  await writeFile(join(dir, "members.jsonl"), lines(store.members));
+  await writeFile(join(dir, "gate.jsonl"), lines(store.gate));
+  await writeFile(join(dir, "calls.jsonl"), lines(store.calls));
+  const cursors: Record<string, string> = {};
+  for (const worldId of store.worldIds()) {
+    await writeFile(
+      join(dir, "record", `${encodeURIComponent(worldId)}.jsonl`),
+      lines(store.events(worldId)),
+    );
+    cursors[worldId] = store.cursor(worldId) ?? "";
+  }
+  await writeFile(join(dir, "cursors.json"), `${JSON.stringify(cursors, null, 2)}\n`);
+}
+
+/** Reads a run back from its folder. */
+export async function readRun(dir: string): Promise<RunStore> {
+  const frozen = JSON.parse(await readFile(join(dir, "plan.json"), "utf8")) as FrozenPlan;
+  const store = new RunStore(frozen);
+  store.worlds = await readLines(join(dir, "worlds.jsonl"));
+  store.members = await readLines(join(dir, "members.jsonl"));
+  store.gate = await readLines(join(dir, "gate.jsonl"));
+  store.calls = await readLines(join(dir, "calls.jsonl"));
+  const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
+    string,
+    string
+  >;
+  for (const file of (await readdir(join(dir, "record"))).sort()) {
+    const worldId = decodeURIComponent(file.replace(/\.jsonl$/, ""));
+    store.addEvents(
+      worldId,
+      await readLines<RecordEvent>(join(dir, "record", file)),
+      cursors[worldId] ?? "",
+    );
+  }
+  return store;
+}
