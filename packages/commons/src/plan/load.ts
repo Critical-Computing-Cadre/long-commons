@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parse } from "yaml";
 import type { z } from "zod";
+import { cedarEngine } from "../gate/policy.ts";
 import { MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
 
 /** A plan with the files it points to, read and checked, and a version that names exactly this content. */
@@ -103,7 +104,12 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     StandInFile,
     problems,
   );
-  if (!residents || !mandate || !standIns) throw new PlanProblems(problems);
+  if (mandate) {
+    for (const problem of cedarEngine().check(mandate.clauses)) {
+      problems.push(`mandate (${plan.residents.mandate}): clause ${problem}`);
+    }
+  }
+  if (!residents || !mandate || !standIns || problems.length > 0) throw new PlanProblems(problems);
   const parts = { plan, residents, mandate, standIns };
   return { ...parts, version: versionOf(parts) };
 }
