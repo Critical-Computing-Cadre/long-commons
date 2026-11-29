@@ -5,7 +5,7 @@ import { CommonClass } from "./classes.ts";
 const Time = z.iso.datetime({ offset: true });
 const Json = z.record(z.string(), z.unknown());
 
-/** Who did something. A pseudonym is all the Long Commons ever learns about a person. */
+/** Who did something. In worlds, seats, and the record, a pseudonym is all that is said about a person. */
 export const ActorKind = z.enum(["participant", "cast", "resident", "stand-in", "platform"]);
 export type ActorKind = z.infer<typeof ActorKind>;
 

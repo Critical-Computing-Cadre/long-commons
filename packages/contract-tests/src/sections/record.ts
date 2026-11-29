@@ -96,6 +96,19 @@ export function recordSection(make: MakePlatform): void {
       expect(await since()).toHaveLength(0);
     });
 
+    test("what a seat sees of a person's writing carries their pseudonym", async () => {
+      const { p, client, w, seat } = await seated();
+      const feed = async () =>
+        JSON.stringify(
+          (await client.look(seat.id, { action: p.feedAction.name, input: p.feedAction.input }))
+            .result,
+        );
+      const { pseudonym } = await p.addParticipant(w.id);
+      expect(await feed()).not.toContain(pseudonym);
+      await p.participantActs(w.id, pseudonym, p.writeAction.name, p.writeAction.input);
+      expect(await feed()).toContain(pseudonym);
+    });
+
     test("a withdrawal wipes their words and keeps the count", async () => {
       const { p, client, w, seat, since, latest, readAll } = await seated();
       const feed = async () =>

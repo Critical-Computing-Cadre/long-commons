@@ -112,16 +112,22 @@ state, the action, the input. A refused action leaves nothing in the record.
 
 ## What a seat sees, and pseudonyms
 
-Not settled yet. A seat sees what a member would, and on a real site that includes the usernames
-and profiles people chose. So rule 1 below covers the record, seats, and worlds, but can't cover
-what `look` returns. Two questions are open: whether the usernames a seat sees may be the ones
-participants chose, and how a measure connects an author in a feed to a pseudonym in the record.
-The fake platform sidesteps both by using a person's pseudonym as their username.
+A seat sees what a member would. That includes the usernames and profiles participants chose, so a
+resident can reply to someone by name. Two things follow:
+
+- **Wherever what a seat sees names a member, put their pseudonym beside the username.** The same
+  pseudonym the record uses. A measure can then tie an author in a feed to an event in the record
+  without the Long Commons keeping a table of usernames.
+- **Consent has to say so.** If a study uses seats, participants are told that AI agents will read
+  what they post and the username they chose.
+
+A seat still never sees what a member couldn't: no email, no recruitment ID. See ADR 3.
 
 ## Two things a platform must never do
 
-1. **Return anything about a person but a pseudonym.** No email, no recruitment ID, no name. The
-   Long Commons has nowhere to put them and shouldn't be trusted with them.
+1. **Return anything about a person that a member of their world couldn't see, other than a
+   pseudonym.** No email, no recruitment ID, no real name. Worlds, seats, and the record carry
+   pseudonyms only. What a seat sees may also carry the username and profile a person chose.
 2. **Move a clock that real people are on.**
 
 ## Running the tests

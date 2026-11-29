@@ -386,7 +386,9 @@ export class Store {
     if (!world || !this.isMember(world, pseudonym)) {
       throw new Error(`${pseudonym} isn't in world ${worldId}.`);
     }
-    const actor: Actor = { pseudonym, kind: "participant", username: pseudonym };
+    // A person picks their own username. It isn't their pseudonym.
+    const username = `guest-${world.participants.indexOf(pseudonym) + 1}`;
+    const actor: Actor = { pseudonym, kind: "participant", username };
     this.perform(world, actor, action, input, isAction(action) ? actions[action].kind : "act");
   }
 
@@ -421,7 +423,7 @@ export class Store {
     };
     const show = (post: Post) => ({
       id: post.id,
-      by: post.by.username,
+      by: { username: post.by.username, pseudonym: post.by.pseudonym },
       text: post.text,
       at: new Date(post.at).toISOString(),
       likes: post.likes.size,
