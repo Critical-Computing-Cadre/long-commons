@@ -20,6 +20,14 @@ covers what the file can't say.
 `GET /commons/v0/about` says which doors you have. Civic parts and scheduled events come in a later
 version of the contract. Answer `false` for both.
 
+## Replies are strict
+
+A world, a seat, or an event with a field the contract doesn't have is an error, and the client
+refuses it. That's deliberate: nothing about a person can ride along unnoticed. An event's
+`payload`, a seat's `profile`, and a world's `values` are yours to fill.
+
+Times are ISO 8601 with `Z` or an offset. The Long Commons compares instants, not strings.
+
 ## The grant
 
 Every call carries `Authorization: Bearer <grant>`. A researcher makes a grant on your platform for
@@ -48,7 +56,9 @@ one study, and should be told plainly that it reaches participants.
   ([ADR 2](../adr/0002-common-classes.md)). You choose the class for each of your actions once.
 - A seat sees only what a member in its place would see.
 - `clientId` makes acting safe to repeat. The same one from the same seat happens once, and the
-  second call returns the first's result.
+  second call returns the first's result, even if the seat or the world has been paused or closed
+  since. Client ids belong to a seat: two seats can use the same one. Answer a repeat before you
+  check anything but the grant and the seat.
 - A seat can name an `owner`: the pseudonym of a person in the same world.
 - Removing a seat stops it acting. What it wrote stays.
 
@@ -81,11 +91,14 @@ state, the action, the input. A refused action leaves nothing in the record.
   as long as the world exists.
 - Every event says who (a pseudonym and a kind: `participant`, `cast`, `resident`, `stand-in`, or
   `platform`), your own name for the action, and its common class.
-- A person arriving is an event of class `join`.
+- A person arriving is an event of class `join`. You may record a seat being made the same way,
+  with the seat's kind.
+- `payload` is your own. The tests don't look inside it, except that it's empty once wiped.
 - **Withdrawal.** When a person withdraws, add an event with action `member.withdrawn` and class
   `withdraw`. Every earlier event of theirs is still returned, with an empty `payload` and
   `wiped: true`. The count survives and the words don't. The Long Commons wipes its own copy when
   it reads this.
+- Someone who has withdrawn can't act again, and can't be named as a seat's owner.
 - What your own cast does belongs in the record too, with kind `cast`.
 
 ## The clock
@@ -96,6 +109,14 @@ state, the action, the input. A refused action leaves nothing in the record.
   with the time it was due.
 - A simulated world's states follow its own clock.
 - A simulated world never has real people in it.
+
+## What a seat sees, and pseudonyms
+
+Not settled yet. A seat sees what a member would, and on a real site that includes the usernames
+and profiles people chose. So rule 1 below covers the record, seats, and worlds, but can't cover
+what `look` returns. Two questions are open: whether the usernames a seat sees may be the ones
+participants chose, and how a measure connects an author in a feed to a pseudonym in the record.
+The fake platform sidesteps both by using a person's pseudonym as their username.
 
 ## Two things a platform must never do
 
@@ -126,6 +147,6 @@ runContractSuite(() => myPlatformUnderTest());
   of class `look` that shows what was recently written.
 - `scheduled` (optional): when your cast acts in the test study, in hours after a world opens.
 
-`packages/fake-platform` is a complete example: a forum in memory, about 500 lines.
+`packages/fake-platform` is a complete example: a forum in memory, in five short files.
 
 The clock's tests are skipped when `about` says you have no clock.
