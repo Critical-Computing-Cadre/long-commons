@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { CommonClass } from "./classes.ts";
 
-const Time = z.iso.datetime();
+/** An instant. Any offset is fine, as OpenAPI's date-time allows. Compare instants, not strings. */
+const Time = z.iso.datetime({ offset: true });
 const Json = z.record(z.string(), z.unknown());
 
 /** Who did something. A pseudonym is all the Long Commons ever learns about a person. */
@@ -41,7 +42,9 @@ export const NewWorld = z
   });
 export type NewWorld = z.infer<typeof NewWorld>;
 
-export const World = z.object({
+// Strict, like everything a platform sends back about a world, a seat, or an event: a field the
+// contract doesn't have is an error, so nothing about a person can ride along unnoticed.
+export const World = z.strictObject({
   ...worldFields,
   id: z.string(),
   state: WorldState,
@@ -72,7 +75,7 @@ const seatFields = {
 export const NewSeat = z.object(seatFields);
 export type NewSeat = z.infer<typeof NewSeat>;
 
-export const Seat = z.object({
+export const Seat = z.strictObject({
   ...seatFields,
   id: z.string(),
   worldId: z.string(),
@@ -109,16 +112,16 @@ export type LookRequest = z.infer<typeof LookRequest>;
 export const LookResult = z.object({ result: z.unknown() });
 export type LookResult = z.infer<typeof LookResult>;
 
-export const RecordEvent = z.object({
+export const RecordEvent = z.strictObject({
   id: z.string(),
   /** Opaque, and only grows. Pass the last one back to read on. */
   cursor: z.string(),
   worldId: z.string(),
   at: Time,
-  actor: z.object({ pseudonym: z.string(), kind: ActorKind }),
+  actor: z.strictObject({ pseudonym: z.string(), kind: ActorKind }),
   action: z.string(),
   class: CommonClass,
-  target: z.object({ type: z.string(), id: z.string() }).optional(),
+  target: z.strictObject({ type: z.string(), id: z.string() }).optional(),
   payload: Json,
   /** True once the person who did this has withdrawn. The payload is then empty. */
   wiped: z.boolean(),

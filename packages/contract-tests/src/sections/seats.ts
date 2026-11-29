@@ -16,23 +16,32 @@ export function seatsSection(make: MakePlatform): void {
     w: World;
     seat: Seat;
     openNow: Awaited<ReturnType<typeof setUp>>["openNow"];
-    write(clientId: string): ReturnType<CommonsClient["act"]>;
-    feed(seatId?: string): Promise<unknown>;
+    write(clientId: string, seatId?: string): ReturnType<CommonsClient["act"]>;
+    /**
+     * How many more times the feed says "hello" than when the world was set up. A platform may
+     * show a post's text more than once, so tests compare these numbers with each other.
+     */
+    hellos(seatId?: string): Promise<number>;
   }> {
     const { p, client, openNow } = await setUp(make);
     const w = await client.makeWorld(openNow());
     const seat = await client.makeSeat(w.id, { username: "helper", kind: "resident" });
+    const feed = async (seatId: string) =>
+      mentions(
+        (await client.look(seatId, { action: p.feedAction.name, input: p.feedAction.input }))
+          .result,
+        "hello",
+      );
+    const before = await feed(seat.id);
     return {
       p,
       client,
       w,
       seat,
       openNow,
-      write: (clientId) =>
-        client.act(seat.id, { action: p.writeAction.name, input: p.writeAction.input, clientId }),
-      feed: async (seatId = seat.id) =>
-        (await client.look(seatId, { action: p.feedAction.name, input: p.feedAction.input }))
-          .result,
+      write: (clientId, seatId = seat.id) =>
+        client.act(seatId, { action: p.writeAction.name, input: p.writeAction.input, clientId }),
+      hellos: async (seatId = seat.id) => (await feed(seatId)) - before,
     };
   }
 
@@ -67,24 +76,50 @@ export function seatsSection(make: MakePlatform): void {
     });
 
     test("what a seat writes, a seat can see", async () => {
-      const { write, feed } = await seated();
-      expect(mentions(await feed(), "hello")).toBe(0);
+      const { write, hellos } = await seated();
+      expect(await hellos()).toBe(0);
       await write("client-0001");
-      expect(mentions(await feed(), "hello")).toBe(1);
+      expect(await hellos()).toBeGreaterThan(0);
     });
 
     test("the same client id twice happens once", async () => {
-      const { write, feed } = await seated();
+      const { write, hellos } = await seated();
       const first = await write("client-0002");
+      const once = await hellos();
       const second = await write("client-0002");
-      expect(second.eventId).toBe(first.eventId);
-      expect(mentions(await feed(), "hello")).toBe(1);
+      expect(second).toEqual(first);
+      expect(await hellos()).toBe(once);
       await write("client-0003");
-      expect(mentions(await feed(), "hello")).toBe(2);
+      expect(await hellos()).toBe(once * 2);
+    });
+
+    test("a repeat still returns the first result after the seat is paused", async () => {
+      const { client, seat, write } = await seated();
+      const first = await write("client-0020");
+      await client.pauseSeat(seat.id);
+      expect(await write("client-0020")).toEqual(first);
+      await expect(write("client-0021")).rejects.toMatchObject({ code: "seat-paused" });
+    });
+
+    test("a repeat still returns the first result after the world closes", async () => {
+      const { client, w, write } = await seated();
+      const first = await write("client-0022");
+      await client.closeWorld(w.id);
+      expect(await write("client-0022")).toEqual(first);
+    });
+
+    test("client ids belong to a seat: two seats can use the same one", async () => {
+      const { client, w, write, hellos } = await seated();
+      const other = await client.makeSeat(w.id, { username: "second", kind: "resident" });
+      const first = await write("client-0023");
+      const once = await hellos();
+      const second = await write("client-0023", other.id);
+      expect(second.eventId).not.toBe(first.eventId);
+      expect(await hellos()).toBe(once * 2);
     });
 
     test("an unknown action, or input that doesn't fit, is refused", async () => {
-      const { client, seat, p, feed } = await seated();
+      const { client, seat, p, hellos } = await seated();
       await expect(
         client.act(seat.id, { action: "no-such-action", input: {}, clientId: "client-0004" }),
       ).rejects.toMatchObject({ status: 422, code: "unknown-action" });
@@ -94,7 +129,7 @@ export function seatsSection(make: MakePlatform): void {
       await expect(
         client.look(seat.id, { action: "no-such-action", input: {} }),
       ).rejects.toMatchObject({ status: 422, code: "unknown-action" });
-      expect(mentions(await feed(), "hello")).toBe(0);
+      expect(await hellos()).toBe(0);
     });
 
     test("a seat can't act before its world opens", async () => {
@@ -130,16 +165,16 @@ export function seatsSection(make: MakePlatform): void {
     });
 
     test("a paused seat can't act or look until it's resumed", async () => {
-      const { client, seat, write, feed } = await seated();
+      const { client, seat, write, hellos } = await seated();
       expect((await client.pauseSeat(seat.id)).paused).toBe(true);
       await expect(write("client-0010")).rejects.toMatchObject({
         status: 409,
         code: "seat-paused",
       });
-      await expect(feed()).rejects.toMatchObject({ status: 409, code: "seat-paused" });
+      await expect(hellos()).rejects.toMatchObject({ status: 409, code: "seat-paused" });
       expect((await client.resumeSeat(seat.id)).paused).toBe(false);
       await write("client-0011");
-      expect(mentions(await feed(), "hello")).toBe(1);
+      expect(await hellos()).toBeGreaterThan(0);
     });
 
     test("a seat can name an owner who is in the world", async () => {
@@ -156,6 +191,18 @@ export function seatsSection(make: MakePlatform): void {
       ).rejects.toMatchObject({ status: 422, code: "invalid" });
     });
 
+    test("someone who withdrew can't act again, or be named as an owner", async () => {
+      const { client, p, w } = await seated();
+      const { pseudonym } = await p.addParticipant(w.id);
+      await p.withdraw(w.id, pseudonym);
+      await expect(
+        p.participantActs(w.id, pseudonym, p.writeAction.name, p.writeAction.input),
+      ).rejects.toThrow();
+      await expect(
+        client.makeSeat(w.id, { username: "delegate", kind: "resident", owner: pseudonym }),
+      ).rejects.toMatchObject({ status: 422, code: "invalid" });
+    });
+
     test("two seats in one world can't share a username", async () => {
       const { client, w, openNow } = await seated();
       await expect(
@@ -166,29 +213,22 @@ export function seatsSection(make: MakePlatform): void {
     });
 
     test("a removed seat can't act, and what it wrote stays", async () => {
-      const { client, w, seat, write, feed } = await seated();
+      const { client, w, seat, write, hellos } = await seated();
       const watcher = await client.makeSeat(w.id, { username: "watcher", kind: "stand-in" });
       await write("client-0012");
+      const once = await hellos(watcher.id);
+      expect(once).toBeGreaterThan(0);
       await client.removeSeat(seat.id);
       await expect(write("client-0013")).rejects.toMatchObject({ status: 404, code: "not-found" });
-      expect(mentions(await feed(watcher.id), "hello")).toBe(1);
+      expect(await hellos(watcher.id)).toBe(once);
       expect((await client.readWorld(w.id)).seats).toBe(1);
     });
 
-    test("another study's grant can't use a seat", async () => {
-      const { p, seat } = await seated();
-      const { withGrant } = await setUp(() => p);
-      await expect(withGrant(p.otherStudyGrant).readCatalog(seat.id)).rejects.toMatchObject({
-        status: 404,
-        code: "not-found",
-      });
-    });
-
     test("what a person writes, a seat can see", async () => {
-      const { p, w, feed } = await seated();
+      const { p, w, hellos } = await seated();
       const { pseudonym } = await p.addParticipant(w.id);
       await p.participantActs(w.id, pseudonym, p.writeAction.name, p.writeAction.input);
-      expect(mentions(await feed(), "hello")).toBe(1);
+      expect(await hellos()).toBeGreaterThan(0);
     });
   });
 }

@@ -69,7 +69,7 @@ export const RecordQuery = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
 
-export const MoveClock = z.object({ to: z.iso.datetime() });
+export const MoveClock = z.object({ to: z.iso.datetime({ offset: true }) });
 
 export const routes = {
   about: route("get", "/about", "Which contract and which doors this platform has", About),

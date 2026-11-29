@@ -71,6 +71,8 @@ interface WorldRow {
   clock: number | null;
   /** How far through the cast's schedule this world is. */
   castDone: number;
+  /** People who withdrew. They still count toward the world's size. */
+  withdrawn: Set<string>;
 }
 
 interface LinkRow {
@@ -194,6 +196,7 @@ export class Store {
       done: new Map(),
       clock: input.simulated ? Date.parse(input.opensAt) : null,
       castDone: 0,
+      withdrawn: new Set(),
     };
     const opens = Date.parse(input.opensAt);
     for (const line of community.history) {
@@ -294,7 +297,7 @@ export class Store {
         `Someone in this world is already called ${input.username}.`,
       );
     }
-    if (input.owner !== undefined && !world.participants.includes(input.owner)) {
+    if (input.owner !== undefined && !this.isMember(world, input.owner)) {
       throw new Refused(422, "invalid", "A seat's owner has to be a person in the same world.");
     }
     const seat: Seat = {
@@ -307,6 +310,11 @@ export class Store {
     world.seats.set(seat.id, { seat, removed: false });
     this.seatWorlds.set(seat.id, worldId);
     return seat;
+  }
+
+  /** A person in this world who hasn't withdrawn. */
+  private isMember(world: WorldRow, pseudonym: string): boolean {
+    return world.participants.includes(pseudonym) && !world.withdrawn.has(pseudonym);
   }
 
   /** A seat of this study that hasn't been removed, with its world. */
@@ -351,10 +359,12 @@ export class Store {
   }
 
   act(study: string, seatId: string, request: ActRequest): ActResult {
-    const { world, actor } = this.ready(study, seatId);
+    // A repeat is answered before anything else is checked: the action did happen, whatever has
+    // been paused or closed since.
     const key = `${seatId}:${request.clientId}`;
-    const before = world.done.get(key);
+    const before = this.seat(study, seatId).world.done.get(key);
     if (before) return before;
+    const { world, actor } = this.ready(study, seatId);
     const result = this.perform(world, actor, request.action, request.input, "act");
     world.done.set(key, result);
     return result;
@@ -373,7 +383,7 @@ export class Store {
     input: Record<string, unknown>,
   ): void {
     const world = this.worlds.get(worldId);
-    if (!world?.participants.includes(pseudonym)) {
+    if (!world || !this.isMember(world, pseudonym)) {
       throw new Error(`${pseudonym} isn't in world ${worldId}.`);
     }
     const actor: Actor = { pseudonym, kind: "participant", username: pseudonym };
@@ -511,7 +521,7 @@ export class Store {
   /** What only a platform can do: withdraw a person. Their words go, and the count stays. */
   withdraw(worldId: string, pseudonym: string): void {
     const world = this.worlds.get(worldId);
-    if (!world?.participants.includes(pseudonym)) {
+    if (!world || !this.isMember(world, pseudonym)) {
       throw new Error(`${pseudonym} isn't in world ${worldId}.`);
     }
     world.events = world.events.map((event) =>
@@ -520,6 +530,7 @@ export class Store {
     world.posts = world.posts.filter((post) => post.by.pseudonym !== pseudonym);
     for (const post of world.posts) post.likes.delete(pseudonym);
     this.emit(world, { pseudonym, kind: "participant" }, "member.withdrawn", "withdraw");
+    world.withdrawn.add(pseudonym);
   }
 
   moveClock(study: string, worldId: string, to: string): World {

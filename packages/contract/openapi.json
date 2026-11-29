@@ -402,7 +402,8 @@
                     "people",
                     "seats",
                     "now"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -684,7 +685,8 @@
                     "people",
                     "seats",
                     "now"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -966,7 +968,8 @@
                     "people",
                     "seats",
                     "now"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -1248,7 +1251,8 @@
                     "people",
                     "seats",
                     "now"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -1530,7 +1534,8 @@
                     "people",
                     "seats",
                     "now"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -2054,7 +2059,8 @@
                     "worldId",
                     "pseudonym",
                     "paused"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -3033,7 +3039,8 @@
                     "worldId",
                     "pseudonym",
                     "paused"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -3282,7 +3289,8 @@
                     "worldId",
                     "pseudonym",
                     "paused"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -3531,7 +3539,8 @@
                     "worldId",
                     "pseudonym",
                     "paused"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -3797,7 +3806,8 @@
                             "required": [
                               "pseudonym",
                               "kind"
-                            ]
+                            ],
+                            "additionalProperties": false
                           },
                           "action": {
                             "type": "string"
@@ -3832,7 +3842,8 @@
                             "required": [
                               "type",
                               "id"
-                            ]
+                            ],
+                            "additionalProperties": false
                           },
                           "payload": {
                             "type": "object",
@@ -3852,7 +3863,8 @@
                           "class",
                           "payload",
                           "wiped"
-                        ]
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "next": {
@@ -4166,7 +4178,8 @@
                     "people",
                     "seats",
                     "now"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
