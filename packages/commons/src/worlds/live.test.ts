@@ -294,3 +294,32 @@ test("a plan with no live worlds can't be run live", async () => {
     }),
   ).rejects.toThrow(/no live worlds/);
 });
+
+test("a platform that says it's been asked too often is asked again, not given up on", async () => {
+  let refusing = 0;
+  let refused = 0;
+  const { run, store, hooks, start, waits } = await setUp((send) => async (request) => {
+    if (refusing > 0 && request.method === "GET") {
+      refusing -= 1;
+      refused += 1;
+      // Truman 3 answers 429 with the code `rule`. The status is what says to wait.
+      return Response.json(
+        { error: "rule", message: "Too many calls in a minute." },
+        { status: 429 },
+      );
+    }
+    return send(request);
+  });
+  let armed = false;
+  hooks.push((now) => {
+    if (!armed && now > start + 5 * MINUTE) {
+      armed = true;
+      refusing = 3;
+    }
+  });
+  const done = await run();
+  expect(refused).toBe(3);
+  expect(waits).toContain(5_000);
+  expect(done.stillOpen).toEqual([]);
+  expect(store.worlds).toHaveLength(3);
+});

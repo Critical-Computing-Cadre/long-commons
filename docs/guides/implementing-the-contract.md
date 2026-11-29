@@ -68,20 +68,21 @@ one study, and should be told plainly that it reaches participants.
 
 A refusal is a JSON body, `{ "error": <code>, "message": <a sentence> }`.
 
-| Code              | Status | When                                                                   |
-| ----------------- | ------ | ---------------------------------------------------------------------- |
-| `no-grant`        | 401    | No grant, or an unknown one                                            |
-| `wrong-study`     | 403    | Making a world from another study's version                            |
-| `not-found`       | 404    | No such world or seat in the grant's study                             |
-| `invalid`         | 422    | The request doesn't fit the contract or your own rules for inputs      |
-| `unknown-action`  | 422    | The action isn't in the seat's catalog, or is the wrong kind           |
-| `world-not-open`  | 409    | Acting before the world opens                                          |
-| `world-paused`    | 409    | Acting while the world is paused                                       |
-| `world-closed`    | 409    | Acting, seating, pausing, or resuming after it closed                  |
-| `seat-paused`     | 409    | Acting or looking from a paused seat                                   |
-| `not-simulated`   | 409    | Moving the clock of a world with real people                           |
-| `clock-backwards` | 409    | Moving a clock to before its present                                   |
-| `rule`            | 422    | Your platform's own rules refused it, such as a rate limit or a filter |
+| Code              | Status | When                                                                    |
+| ----------------- | ------ | ----------------------------------------------------------------------- |
+| `no-grant`        | 401    | No grant, or an unknown one                                             |
+| `wrong-study`     | 403    | Making a world from another study's version                             |
+| `not-found`       | 404    | No such world or seat in the grant's study                              |
+| `too-many-calls`  | 429    | Asked too often. Nothing was done, and the call can be made again later |
+| `invalid`         | 422    | The request doesn't fit the contract or your own rules for inputs       |
+| `unknown-action`  | 422    | The action isn't in the seat's catalog, or is the wrong kind            |
+| `world-not-open`  | 409    | Acting before the world opens                                           |
+| `world-paused`    | 409    | Acting while the world is paused                                        |
+| `world-closed`    | 409    | Acting, seating, pausing, or resuming after it closed                   |
+| `seat-paused`     | 409    | Acting or looking from a paused seat                                    |
+| `not-simulated`   | 409    | Moving the clock of a world with real people                            |
+| `clock-backwards` | 409    | Moving a clock to before its present                                    |
+| `rule`            | 422    | Your platform's own rules refused it, such as a rate limit or a filter  |
 
 Check in this order: the grant, whether the seat or world exists, the world's state, the seat's
 state, the action, the input. A refused action leaves nothing in the record.

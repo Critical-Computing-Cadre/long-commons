@@ -11,7 +11,13 @@ export function grantsSection(make: MakePlatform): void {
     const seat = await client.makeSeat(w.id, { username: "helper", kind: "resident" });
     const write = { action: p.writeAction.name, input: p.writeAction.input };
     await client.act(seat.id, { ...write, clientId: "client-8000" });
-    const calls = (c: CommonsClient, worldId: string, seatId: string) => ({
+    // A platform without the clock door needn't have the route at all.
+    const { clock } = (await client.about()).doors;
+    const calls = (
+      c: CommonsClient,
+      worldId: string,
+      seatId: string,
+    ): Record<string, () => Promise<unknown>> => ({
       readWorld: () => c.readWorld(worldId),
       pauseWorld: () => c.pauseWorld(worldId),
       resumeWorld: () => c.resumeWorld(worldId),
@@ -25,7 +31,7 @@ export function grantsSection(make: MakePlatform): void {
       resumeSeat: () => c.resumeSeat(seatId),
       removeSeat: () => c.removeSeat(seatId),
       readRecord: () => c.readRecord(worldId),
-      moveClock: () => c.moveClock(worldId, hoursAfter(w.opensAt, 1)),
+      ...(clock ? { moveClock: () => c.moveClock(worldId, hoursAfter(w.opensAt, 1)) } : {}),
     });
     /** What the right grant sees, to check that a refused call changed nothing. */
     const snapshot = async () => ({
@@ -67,10 +73,12 @@ export function grantsSection(make: MakePlatform): void {
       const other = withGrant(p.otherStudyGrant);
       const real = calls(other, w.id, seat.id);
       const missing = calls(other, "no-such-world", "no-such-seat");
-      for (const name of Object.keys(real) as (keyof typeof real)[]) {
-        const onReal = await refusal(real[name]);
+      for (const [name, call] of Object.entries(real)) {
+        const onReal = await refusal(call);
         expect(onReal, name).toMatchObject({ status: 404, code: "not-found" });
-        expect(await refusal(missing[name]), name).toEqual(onReal);
+        const onMissing = missing[name];
+        if (!onMissing) throw new Error(`no call named ${name}`);
+        expect(await refusal(onMissing), name).toEqual(onReal);
       }
       expect(await snapshot()).toEqual(before);
       // The seat wasn't paused or removed, and the world wasn't closed.

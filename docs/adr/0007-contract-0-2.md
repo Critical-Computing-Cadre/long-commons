@@ -29,6 +29,17 @@ Why each:
 - **The cast.** A scripted post comes due by its time, and nothing runs at that moment on a
   platform that works out its feed when asked. Whoever made the world has the script already.
 
+Running the tests against Truman 3 (2026-11-29) found three more:
+
+- **Asked too often is its own refusal:** 429 `too-many-calls`. Truman limits a grant to 600 calls
+  a minute and answered 429 `rule`, which is also what a site's own rule refusing an action says.
+  The Long Commons treats any 429 as "ask again later", whatever its code.
+- **An event's `action` is the platform's name for what happened,** and needn't be the catalog's
+  name for what was asked. Truman records a post and a comment as `content.created`. The tests
+  no longer compare the two.
+- **A platform without the clock door needn't have the clock's route.** The tests that call every
+  route leave it out when `about` says the door is closed.
+
 `wiped` stays in the event's shape. It now means only that what the event made has been removed
 for another reason, such as moderation.
 

@@ -72,12 +72,14 @@ export function recordSection(make: MakePlatform): void {
       });
       expect(
         events.find((e) => e.class === "write" && e.actor.pseudonym === pseudonym),
-      ).toMatchObject({ worldId: w.id, wiped: false, action: p.writeAction.name });
+      ).toMatchObject({ worldId: w.id, wiped: false });
       expect(events.find((e) => e.id === done.eventId)).toMatchObject({
         actor: { pseudonym: seat.pseudonym, kind: "resident" },
         class: "write",
-        action: p.writeAction.name,
       });
+      // `action` is the platform's own name for what happened. It needn't be the catalog's name
+      // for what was asked: a platform may record a post and a comment as one kind of event.
+      expect(events.every((e) => e.action.length > 0)).toBe(true);
       expect(events.every((e) => CommonClass.options.includes(e.class))).toBe(true);
     });
 

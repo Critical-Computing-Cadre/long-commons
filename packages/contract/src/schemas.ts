@@ -164,6 +164,8 @@ export const RefusalCode = z.enum([
   "not-simulated",
   "clock-backwards",
   "rule",
+  /** Asked too often. Nothing was done, and the same call can be made again later. */
+  "too-many-calls",
 ]);
 export type RefusalCode = z.infer<typeof RefusalCode>;
 

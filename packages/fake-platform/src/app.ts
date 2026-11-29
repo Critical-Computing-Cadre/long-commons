@@ -145,11 +145,14 @@ export function createFakePlatform(
     );
   });
 
-  app.post("/worlds/:worldId/clock", async (c) =>
-    c.json(
-      store.moveClock(c.var.study, c.req.param("worldId"), parse(MoveClock, await body(c)).to),
-    ),
-  );
+  // A platform without the clock door has no such route at all.
+  if (clockDoor) {
+    app.post("/worlds/:worldId/clock", async (c) =>
+      c.json(
+        store.moveClock(c.var.study, c.req.param("worldId"), parse(MoveClock, await body(c)).to),
+      ),
+    );
+  }
 
   return {
     app,

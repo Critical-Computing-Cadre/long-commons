@@ -117,13 +117,18 @@ export async function runLive(opts: {
   });
   opts.onReady?.({ joinLink: link.url, opensAt: times.opensAt, closesAt: times.closesAt });
 
-  /** Asks until the platform answers. A refusal is an answer. Gives up only when stopped. */
+  /**
+   * Asks until the platform answers. A refusal is an answer, except one that says it was asked too
+   * often. Gives up only when stopped.
+   */
   async function steady<T>(what: string, ask: () => Promise<T>): Promise<T | undefined> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await ask();
       } catch (error) {
-        if (error instanceof CommonsRefusal) throw error;
+        // Asked too often is "not now", whatever code comes with it. Any other refusal is final.
+        const later = error instanceof CommonsRefusal && error.status === 429;
+        if (error instanceof CommonsRefusal && !later) throw error;
         if (signal?.aborted) return undefined;
         const ms = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)] ?? 60_000;
         const why = error instanceof Error ? error.message : String(error);

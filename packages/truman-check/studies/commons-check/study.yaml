@@ -1,0 +1,13 @@
+# A study for running the Long Commons contract's tests against Truman 3. Not for participants.
+schemaVersion: 1
+slug: commons-check
+title: Commons check
+site: { name: Check }
+length: { days: 4 }
+worlds: { made: on-request }
+entry: { idParam: PID, idLabel: ID, source: test }
+conditions:
+  assignment: { method: uniform }
+  arms: [{ key: none }, { key: few }]
+media: { baseUrl: "https://cdn.example.com/m" }
+flow: [{ step: feed }, { step: exit }]
