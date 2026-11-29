@@ -11,7 +11,8 @@ workspace, Zod, Hono, Vitest, Biome. Keep versions in step with Truman 3.
 
 - Every contract route is under `/commons/v0` and needs `Authorization: Bearer <grant>`. A grant is
   for one study.
-- Pseudonyms only. No route returns or accepts an email, a Prolific ID, or a name.
+- Worlds, seats, and the record carry pseudonyms only: no email, no Prolific ID, no real name. What a
+  seat sees may also carry the username a person chose, with the pseudonym beside it (ADR 3).
 - A world's `size` counts people. Residents and stand-ins don't count toward it.
 - The moved clock works only on a world made with `simulated: true`.
 - The common classes are fixed in `packages/contract/src/classes.ts`. Changing them is an ADR.

@@ -1,0 +1,10 @@
+name: default
+version: 1
+# One Cedar policy for each clause. A refusal names the clause.
+clauses:
+  may-take-part: |
+    permit(principal, action in [Action::"look", Action::"write", Action::"reply", Action::"react"], resource);
+  no-reports: |
+    forbid(principal, action == Action::"report", resource);
+  rate: |
+    forbid(principal, action, resource) when { context.actsLastHour >= 2 };
