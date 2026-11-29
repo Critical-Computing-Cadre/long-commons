@@ -1,0 +1,161 @@
+import { randomBytes } from "node:crypto";
+import {
+  type CatalogAction,
+  type CommonsClient,
+  CommonsRefusal,
+  type RefusalCode,
+  type Seat,
+} from "@long-commons/contract";
+import type { MandateFile } from "../plan/schema.ts";
+import type { GateRow, RunStore } from "../store.ts";
+import type { PolicyEngine } from "./policy.ts";
+
+/** What a seat gets back. A refusal is a result, with who refused and why. */
+export type GateResult =
+  | { ok: true; result: unknown; eventId: string | null }
+  | {
+      ok: false;
+      refusedBy: "mandate" | "gate" | "platform";
+      clause: string | null;
+      code: RefusalCode | null;
+      message: string;
+    };
+
+/** The one way a resident or stand-in looks or acts on a platform. */
+export interface Gate {
+  /** Lets a seat in, with its mandate if it has one. Returns the seat's key. */
+  admit(seat: Seat, mandate: MandateFile | null): Promise<string>;
+  catalog(key: string): CatalogAction[];
+  look(key: string, action: string, input: Record<string, unknown>): Promise<GateResult>;
+  act(key: string, action: string, input: Record<string, unknown>): Promise<GateResult>;
+  pause(seatId: string): void;
+  resume(seatId: string): void;
+}
+
+interface Admitted {
+  seat: Seat;
+  mandate: MandateFile | null;
+  catalog: CatalogAction[];
+  /** When each allowed act happened, by the world's clock. */
+  acts: number[];
+  calls: number;
+}
+
+const HOUR = 3_600_000;
+
+export function createGate(opts: {
+  client: CommonsClient;
+  policy: PolicyEngine;
+  store: RunStore;
+  /** A world's present. The gate never reads the machine's clock. */
+  now: (worldId: string) => Date;
+}): Gate {
+  const { client, policy, store } = opts;
+  const byKey = new Map<string, Admitted>();
+  const paused = new Set<string>();
+
+  function holder(key: string): Admitted {
+    const admitted = byKey.get(key);
+    if (!admitted) throw new Error("That isn't a seat key this gate gave out.");
+    return admitted;
+  }
+
+  async function call(
+    key: string,
+    kind: "act" | "look",
+    name: string,
+    input: Record<string, unknown>,
+  ): Promise<GateResult> {
+    const admitted = holder(key);
+    const { seat, mandate } = admitted;
+    const now = opts.now(seat.worldId);
+    const action = admitted.catalog.find((entry) => entry.name === name);
+    const row: GateRow = {
+      worldId: seat.worldId,
+      seatId: seat.id,
+      at: now.toISOString(),
+      action: name,
+      class: action?.class ?? null,
+      kind: action?.kind ?? null,
+      allowed: false,
+      refusedBy: null,
+      clause: null,
+      code: null,
+      message: null,
+      mandate: mandate ? `${mandate.name}@${mandate.version}` : null,
+      eventId: null,
+    };
+    const refuse = (
+      refusedBy: "mandate" | "gate" | "platform",
+      message: string,
+      clause: string | null = null,
+      code: RefusalCode | null = null,
+    ): GateResult => {
+      store.gate.push({ ...row, refusedBy, clause, code, message });
+      return { ok: false, refusedBy, clause, code, message };
+    };
+
+    if (paused.has(seat.id)) return refuse("gate", "This seat is paused.");
+    if (!action) return refuse("gate", `There's no action called ${name} here.`);
+    if (action.kind !== kind) {
+      return refuse(
+        "gate",
+        kind === "act"
+          ? `${name} is something to look at, not something to do.`
+          : `${name} is something to do, not something to look at.`,
+      );
+    }
+
+    if (mandate) {
+      const since = now.getTime() - HOUR;
+      const decision = policy.decide(mandate.clauses, {
+        seatId: seat.id,
+        kind: seat.kind,
+        worldId: seat.worldId,
+        class: action.class,
+        action: name,
+        actsLastHour: admitted.acts.filter((at) => at > since && at <= now.getTime()).length,
+      });
+      if (!decision.allowed) {
+        const clause = decision.clauses[0] ?? null;
+        return refuse("mandate", `Your mandate doesn't allow this (clause: ${clause}).`, clause);
+      }
+    }
+
+    try {
+      if (kind === "look") {
+        const { result } = await client.look(seat.id, { action: name, input });
+        store.gate.push({ ...row, allowed: true });
+        return { ok: true, result, eventId: null };
+      }
+      admitted.calls += 1;
+      const { result, eventId } = await client.act(seat.id, {
+        action: name,
+        input,
+        clientId: `${seat.id}-${String(admitted.calls).padStart(6, "0")}`,
+      });
+      admitted.acts.push(now.getTime());
+      store.gate.push({ ...row, allowed: true, eventId });
+      return { ok: true, result, eventId };
+    } catch (error) {
+      if (error instanceof CommonsRefusal) {
+        return refuse("platform", error.message, null, error.code);
+      }
+      throw error;
+    }
+  }
+
+  return {
+    async admit(seat, mandate) {
+      const key = `sk_${randomBytes(24).toString("hex")}`;
+      const catalog = await client.readCatalog(seat.id);
+      byKey.set(key, { seat, mandate, catalog, acts: [], calls: 0 });
+      return key;
+    },
+    catalog: (key) => holder(key).catalog,
+    look: (key, action, input) => call(key, "look", action, input),
+    act: (key, action, input) => call(key, "act", action, input),
+    pause: (seatId) => void paused.add(seatId),
+    resume: (seatId) => void paused.delete(seatId),
+  };
+}

@@ -1,3 +1,4 @@
+export * from "./gate/gate.ts";
 export * from "./gate/policy.ts";
 export * from "./plan/load.ts";
 export * from "./plan/schema.ts";
