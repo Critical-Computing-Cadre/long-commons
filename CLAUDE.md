@@ -1,0 +1,27 @@
+# Long Commons: instructions for agents
+
+Design: `docs/design/design-plan-v1.md`. Plans: `docs/plans/`. Decisions: `docs/adr/`.
+
+## Stack
+
+Node 24 or newer running TypeScript directly (no build step; packages export `./src/*.ts`), pnpm
+workspace, Zod, Hono, Vitest, Biome. Keep versions in step with Truman 3.
+
+## Rules
+
+- Every contract route is under `/commons/v0` and needs `Authorization: Bearer <grant>`. A grant is
+  for one study.
+- Pseudonyms only. No route returns or accepts an email, a Prolific ID, or a name.
+- A world's `size` counts people. Residents and stand-ins don't count toward it.
+- The moved clock works only on a world made with `simulated: true`.
+- The common classes are fixed in `packages/contract/src/classes.ts`. Changing them is an ADR.
+- A resident never holds a platform credential.
+- The Long Commons draws nothing participants see.
+
+## How to work
+
+- Write the test first and watch it fail.
+- Small pull requests, and an ADR for each decision.
+- Sign off commits (`git commit -s`).
+- Plain words in docs and comments. No hype.
+- Run `pnpm check && pnpm typecheck && pnpm test` before saying something is done.

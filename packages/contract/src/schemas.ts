@@ -1,0 +1,168 @@
+import { z } from "zod";
+import { CommonClass } from "./classes.ts";
+
+/** An instant. Any offset is fine, as OpenAPI's date-time allows. Compare instants, not strings. */
+const Time = z.iso.datetime({ offset: true });
+const Json = z.record(z.string(), z.unknown());
+
+/** Who did something. In worlds, seats, and the record, a pseudonym is all that is said about a person. */
+export const ActorKind = z.enum(["participant", "cast", "resident", "stand-in", "platform"]);
+export type ActorKind = z.infer<typeof ActorKind>;
+
+/** A resident is an agent that joins from outside. A stand-in is a model playing a participant. */
+export const SeatKind = z.enum(["resident", "stand-in"]);
+export type SeatKind = z.infer<typeof SeatKind>;
+
+export const WorldState = z.enum(["planned", "open", "running", "paused", "closed"]);
+export type WorldState = z.infer<typeof WorldState>;
+
+const worldFields = {
+  studyVersion: z.string().min(1),
+  arm: z.string().min(1),
+  /** Named values the platform's study can read, beside the arm. */
+  values: z.record(z.string(), z.string()).default({}),
+  /** How many people. Residents and stand-ins are seated on top. */
+  size: z.int().min(1),
+  opensAt: Time,
+  arrivalsCloseAt: Time,
+  closesAt: Time,
+  /** A simulated world has a clock the caller moves, and never has real people in it. */
+  simulated: z.boolean().default(false),
+};
+
+export const NewWorld = z
+  .object(worldFields)
+  .refine((w) => Date.parse(w.opensAt) <= Date.parse(w.arrivalsCloseAt), {
+    message: "Arrivals can't close before the world opens.",
+    path: ["arrivalsCloseAt"],
+  })
+  .refine((w) => Date.parse(w.arrivalsCloseAt) <= Date.parse(w.closesAt), {
+    message: "The world can't close before arrivals do.",
+    path: ["closesAt"],
+  });
+export type NewWorld = z.infer<typeof NewWorld>;
+
+// Strict, like everything a platform sends back about a world, a seat, or an event: a field the
+// contract doesn't have is an error, so nothing about a person can ride along unnoticed.
+export const World = z.strictObject({
+  ...worldFields,
+  id: z.string(),
+  state: WorldState,
+  people: z.int().min(0),
+  seats: z.int().min(0),
+  /** The world's present. For a simulated world, wherever its clock has been moved to. */
+  now: Time,
+});
+export type World = z.infer<typeof World>;
+
+export const NewJoinLink = z.object({
+  worldIds: z.array(z.string()).min(1),
+  fill: z.enum(["balanced", "in-order"]),
+});
+export type NewJoinLink = z.infer<typeof NewJoinLink>;
+
+export const JoinLink = z.object({ id: z.string(), url: z.string() });
+export type JoinLink = z.infer<typeof JoinLink>;
+
+const seatFields = {
+  username: z.string().min(1).max(40),
+  profile: Json.default({}),
+  kind: SeatKind,
+  /** The pseudonym of a member of the same world this seat acts for. */
+  owner: z.string().optional(),
+};
+
+export const NewSeat = z.object(seatFields);
+export type NewSeat = z.infer<typeof NewSeat>;
+
+export const Seat = z.strictObject({
+  ...seatFields,
+  id: z.string(),
+  worldId: z.string(),
+  pseudonym: z.string(),
+  paused: z.boolean(),
+});
+export type Seat = z.infer<typeof Seat>;
+
+export const CatalogAction = z.object({
+  /** The platform's own name for it. */
+  name: z.string(),
+  kind: z.enum(["act", "look"]),
+  class: CommonClass,
+  description: z.string(),
+  /** A JSON Schema for the input. */
+  input: Json,
+});
+export type CatalogAction = z.infer<typeof CatalogAction>;
+
+export const ActRequest = z.object({
+  action: z.string(),
+  input: Json,
+  /** Made up by the caller. The same one sent twice happens once. */
+  clientId: z.string().min(8),
+});
+export type ActRequest = z.infer<typeof ActRequest>;
+
+export const ActResult = z.object({ eventId: z.string(), result: z.unknown() });
+export type ActResult = z.infer<typeof ActResult>;
+
+export const LookRequest = z.object({ action: z.string(), input: Json });
+export type LookRequest = z.infer<typeof LookRequest>;
+
+export const LookResult = z.object({ result: z.unknown() });
+export type LookResult = z.infer<typeof LookResult>;
+
+export const RecordEvent = z.strictObject({
+  id: z.string(),
+  /** Opaque, and only grows. Pass the last one back to read on. */
+  cursor: z.string(),
+  worldId: z.string(),
+  at: Time,
+  actor: z.strictObject({ pseudonym: z.string(), kind: ActorKind }),
+  action: z.string(),
+  class: CommonClass,
+  target: z.strictObject({ type: z.string(), id: z.string() }).optional(),
+  payload: Json,
+  /** True once the person who did this has withdrawn. The payload is then empty. */
+  wiped: z.boolean(),
+});
+export type RecordEvent = z.infer<typeof RecordEvent>;
+
+export const RecordPage = z.object({
+  events: z.array(RecordEvent),
+  next: z.string().nullable(),
+});
+export type RecordPage = z.infer<typeof RecordPage>;
+
+export const About = z.object({
+  contract: z.string(),
+  platform: z.string(),
+  doors: z.object({
+    worlds: z.boolean(),
+    seats: z.boolean(),
+    record: z.boolean(),
+    clock: z.boolean(),
+    civic: z.boolean(),
+    scheduled: z.boolean(),
+  }),
+});
+export type About = z.infer<typeof About>;
+
+export const RefusalCode = z.enum([
+  "no-grant",
+  "wrong-study",
+  "not-found",
+  "invalid",
+  "world-not-open",
+  "world-paused",
+  "world-closed",
+  "seat-paused",
+  "unknown-action",
+  "not-simulated",
+  "clock-backwards",
+  "rule",
+]);
+export type RefusalCode = z.infer<typeof RefusalCode>;
+
+export const Refusal = z.object({ error: RefusalCode, message: z.string() });
+export type Refusal = z.infer<typeof Refusal>;
