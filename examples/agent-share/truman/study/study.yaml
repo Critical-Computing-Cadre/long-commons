@@ -1,0 +1,18 @@
+# The agent-share line's community, as a Truman 3 study. The Long Commons makes its worlds, so
+# nobody arrives except through a join link. For trying the line out, not for a real study: the
+# consent page is a placeholder.
+schemaVersion: 1
+slug: agent-share
+title: Agent share
+site: { name: The Commons }
+length: { days: 1 }
+worlds: { made: on-request }
+entry: { idParam: PID, idLabel: ID, source: test }
+conditions:
+  assignment: { method: uniform }
+  arms: [{ key: none }, { key: few }, { key: many }]
+media: { baseUrl: "https://cdn.example.com/m" }
+flow:
+  - { step: consent, page: pages/consent.md }
+  - { step: feed }
+  - { step: exit }

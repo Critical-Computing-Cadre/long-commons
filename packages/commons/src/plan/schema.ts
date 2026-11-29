@@ -88,8 +88,11 @@ export type Plan = z.infer<typeof Plan>;
 /** An agent the Long Commons runs as a member of a world. */
 export const ResidentFile = z.strictObject({
   name: Slug,
+  /** Instructions to the resident. Never shown to anyone in the world. */
   persona: z.string().min(1),
   goals: z.array(z.string().min(1)).default([]),
+  /** What its neighbours read on its profile, if anything. */
+  bio: z.string().min(1).max(300).optional(),
   /** A turn every this many hours of the world's time. */
   everyHours: z.int().min(1),
   actsPerTurn: z.int().min(1).default(1),

@@ -323,3 +323,18 @@ test("a platform that says it's been asked too often is asked again, not given u
   expect(done.stillOpen).toEqual([]);
   expect(store.worlds).toHaveLength(3);
 });
+
+test("a resident's profile is only what a platform's members have: a bio, if the file gives one", async () => {
+  const profiles: unknown[] = [];
+  const { run, frozen } = await setUp((send) => async (request) => {
+    if (request.method === "POST" && new URL(request.url).pathname.endsWith("/seats")) {
+      profiles.push(((await request.clone().json()) as { profile?: unknown }).profile);
+    }
+    return send(request);
+  });
+  expect(frozen.residents.bio).toBeUndefined();
+  await run();
+  // The persona and goals are instructions to the resident, not something to show its neighbours.
+  expect(profiles).toHaveLength(8);
+  expect(profiles.every((profile) => JSON.stringify(profile) === "{}")).toBe(true);
+});

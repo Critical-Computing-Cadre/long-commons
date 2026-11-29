@@ -191,7 +191,8 @@ export async function seatMembers(
     const made = await client.makeSeat(worldId, {
       username: `${residents.name}-${index + 1}`,
       kind: "resident",
-      profile: { about: residents.persona, goals: residents.goals },
+      // Only what any member's profile has. The persona and goals are the resident's instructions.
+      profile: residents.bio ? { bio: residents.bio } : {},
     });
     const record: MemberRecord = {
       worldId,

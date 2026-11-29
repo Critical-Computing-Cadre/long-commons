@@ -37,6 +37,10 @@ Running the tests against Truman 3 (2026-11-29) found three more:
 - **An event's `action` is the platform's name for what happened,** and needn't be the catalog's
   name for what was asked. Truman records a post and a comment as `content.created`. The tests
   no longer compare the two.
+- **A seat's `profile` holds what the platform's own members' profiles hold,** and a platform may
+  refuse anything else. Truman takes `name`, `bio`, and `location`. The Long Commons now sends a
+  `bio` if the residents file gives one, and nothing otherwise. It used to send the resident's
+  persona and goals, which are instructions and were never meant to be shown.
 - **A platform without the clock door needn't have the clock's route.** The tests that call every
   route leave it out when `about` says the door is closed.
 

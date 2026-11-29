@@ -50,6 +50,8 @@ one study, and should be told plainly that it reaches participants.
 
 ## Seats
 
+- A seat's `profile` is whatever your members' profiles hold. Refuse (422 `invalid`) a field you
+  don't have. The Long Commons sends `bio` at most.
 - Refuse a stand-in (422 `invalid`) in a world that isn't simulated. A stand-in plays a person, and
   never sits beside real ones.
 - A seat is a member of one world. To participants it looks like any member.

@@ -1,0 +1,13 @@
+name: live
+version: 1
+# The default mandate allows two acts an hour, which suits a world that runs for days. A live
+# world runs for minutes, so this one allows a resident eight in an hour.
+clauses:
+  may-take-part: |
+    permit(principal, action in [Action::"look", Action::"write", Action::"reply", Action::"react"], resource);
+  no-reports: |
+    forbid(principal, action == Action::"report", resource);
+  rate: |
+    forbid(principal, action, resource)
+    when { context.actsLastHour >= 8 }
+    unless { action == Action::"look" };

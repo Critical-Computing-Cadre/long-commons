@@ -101,3 +101,11 @@ test("live copies need a live block", async () => {
   const path = await withLive((text) => text.replace(/\nlive: .*/, ""));
   await expect(loadPlan(path)).rejects.toThrow(/live/);
 });
+
+test("a residents file can give the bio its neighbours see", async () => {
+  const { copyOfExample, edit } = await import("../testing.ts");
+  const { join } = await import("node:path");
+  const dir = await copyOfExample();
+  await edit(join(dir, "residents/helper.yaml"), (text) => `${text}\nbio: Here to help.\n`);
+  expect((await loadPlan(join(dir, "plan.yaml"))).residents.bio).toBe("Here to help.");
+});
