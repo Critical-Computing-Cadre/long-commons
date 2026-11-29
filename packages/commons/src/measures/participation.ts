@@ -96,15 +96,21 @@ export interface ArmSummary {
 }
 
 export function compareArms(rows: ParticipationRow[], kind: ActorKind = "stand-in"): ArmSummary[] {
-  const arms = new Map<string, { members: number; each: number[] }>();
+  // Every world of every arm counts, with nothing in it if it has no members of this kind.
+  const arms = new Map<string, Map<string, { members: number; each: number }>>();
   for (const row of rows) {
+    const worlds = arms.get(row.arm) ?? new Map<string, { members: number; each: number }>();
+    arms.set(row.arm, worlds);
+    if (!worlds.has(row.worldId)) worlds.set(row.worldId, { members: 0, each: 0 });
     if (row.kind !== kind) continue;
-    const arm = arms.get(row.arm) ?? { members: 0, each: [] };
-    arms.set(row.arm, arm);
-    arm.members += row.members;
-    arm.each.push(row.members === 0 ? 0 : (row.writes + row.replies) / row.members);
+    worlds.set(row.worldId, {
+      members: row.members,
+      each: row.members === 0 ? 0 : (row.writes + row.replies) / row.members,
+    });
   }
-  return [...arms.entries()].map(([arm, { members, each }]) => {
+  return [...arms.entries()].map(([arm, worlds]) => {
+    const each = [...worlds.values()].map((world) => world.each);
+    const members = [...worlds.values()].reduce((sum, world) => sum + world.members, 0);
     const mean = each.reduce((sum, value) => sum + value, 0) / each.length;
     const spread =
       each.length < 2

@@ -138,3 +138,39 @@ test("a feed that can't be read ends the turn quietly", async () => {
   await forumResident().takeTurn(t.turn);
   expect(t.acts()).toEqual([]);
 });
+
+test("a stand-in answers what's new since its last visit, and little else", async () => {
+  const mind = forumStandIn();
+  const seat = { id: "seat_2", username: "devon", kind: "stand-in" as const };
+  const first = turn({ seat, acts: 3 });
+  await mind.takeTurn(first.turn);
+  expect(first.acts().filter((call) => call.action === "reply")).toHaveLength(3);
+  // Nothing new: over many quiet visits it sometimes posts, never replies.
+  let posts = 0;
+  for (let i = 0; i < 40; i++) {
+    const quiet = turn({ seat, acts: 3, rng: rng(`quiet-${i}`) });
+    await mind.takeTurn(quiet.turn);
+    expect(quiet.acts().every((call) => call.action === "post")).toBe(true);
+    expect(quiet.acts().length).toBeLessThanOrEqual(1);
+    posts += quiet.acts().length;
+  }
+  expect(posts).toBeGreaterThan(3);
+  expect(posts).toBeLessThan(30);
+  // One new post: one reply to it.
+  const busy = turn({ seat, acts: 3, feed: [post("post_9", "helper-1", 9), ...FEED] });
+  await mind.takeTurn(busy.turn);
+  expect(busy.acts().filter((call) => call.action === "reply")).toEqual([
+    { kind: "act", action: "reply", input: { to: "post_9", text: expect.any(String) } },
+  ]);
+});
+
+test("a stand-in leaves posts more than a day old alone", async () => {
+  const seat = { id: "seat_2", username: "devon", kind: "stand-in" as const };
+  const old = { ...post("post_1", "ada", 3), at: "2027-01-02T03:00:00.000Z" };
+  const t = turn({ seat, feed: [post("post_5", "marta", 5), old], acts: 3 });
+  await forumStandIn().takeTurn(t.turn);
+  expect(t.acts().map((call) => [call.action, call.input.to ?? call.input.on])).toEqual([
+    ["reply", "post_5"],
+    ["like", "post_5"],
+  ]);
+});

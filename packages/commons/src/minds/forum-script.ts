@@ -7,6 +7,7 @@ interface FeedPost {
   id: string;
   by: { username: string; pseudonym: string };
   text: string;
+  at: string;
 }
 
 const POSTS = [
@@ -43,21 +44,35 @@ async function readFeed(turn: Turn): Promise<FeedPost[] | null> {
   return Array.isArray(posts) ? posts : null;
 }
 
-/** A person, played by a script: mostly replies to the newest posts, sometimes starts one, likes one. */
+const DAY = 86_400_000;
+
+/**
+ * A person, played by a script. It answers posts by other people that appeared in the last day
+ * and that it hasn't answered. With a move left it likes one of them, and on a quiet visit it
+ * sometimes starts a post of its own. So a forum with more new posts draws more out of it, which
+ * is all the arms of a scripted run can show.
+ */
 export function forumStandIn(): Mind {
+  // One mind plays every stand-in, so what each has answered is kept by seat.
+  const answered = new Map<string, Set<string>>();
   return {
     async takeTurn(turn) {
       const feed = await readFeed(turn);
       if (!feed) return;
-      const others = feed.filter((post) => post.by.username !== turn.seat.username).slice(0, 5);
-      for (let move = 0; move < turn.acts; move++) {
-        if (others.length > 0 && turn.acts > 1 && move === turn.acts - 1) {
-          await turn.act("like", { on: pick(others, turn).id });
-        } else if (others.length === 0 || turn.rng() < 0.3) {
-          await turn.act("post", { text: pick(POSTS, turn) });
-        } else {
-          await turn.act("reply", { to: pick(others, turn).id, text: pick(REPLIES, turn) });
-        }
+      const mine = answered.get(turn.seat.id) ?? new Set<string>();
+      answered.set(turn.seat.id, mine);
+      const others = feed.filter((post) => post.by.username !== turn.seat.username);
+      const fresh = others
+        .filter((post) => !mine.has(post.id) && turn.now.getTime() - Date.parse(post.at) < DAY)
+        .slice(0, turn.acts);
+      for (const post of fresh) {
+        mine.add(post.id);
+        await turn.act("reply", { to: post.id, text: pick(REPLIES, turn) });
+      }
+      if (fresh.length > 0 && fresh.length < turn.acts) {
+        await turn.act("like", { on: pick(fresh, turn).id });
+      } else if (fresh.length === 0 && (others.length === 0 || turn.rng() < 0.3)) {
+        await turn.act("post", { text: pick(POSTS, turn) });
       }
     },
   };

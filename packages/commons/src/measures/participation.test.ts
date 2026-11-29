@@ -183,3 +183,13 @@ test("toCsv has a header and one line a row", () => {
 test("toCsv quotes a value with a comma in it", () => {
   expect(toCsv([{ ...summaryRow("none", "a,b", 1) }])).toContain('"a,b"');
 });
+
+test("an arm with no members of a kind still gets a line, with nothing in it", () => {
+  const rows = [summaryRow("none", "none-s1", 4), summaryRow("none", "none-s2", 4)];
+  rows.push({ ...summaryRow("few", "few-s1", 6), kind: "resident", members: 2 });
+  rows.push(summaryRow("few", "few-s1", 4));
+  expect(compareArms(rows, "resident")).toEqual([
+    { arm: "none", worlds: 2, members: 0, perMember: 0, sd: 0 },
+    { arm: "few", worlds: 1, members: 2, perMember: 3, sd: 0 },
+  ]);
+});

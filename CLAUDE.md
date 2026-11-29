@@ -16,7 +16,12 @@ workspace, Zod, Hono, Vitest, Biome. Keep versions in step with Truman 3.
 - A world's `size` counts people. Residents and stand-ins don't count toward it.
 - The moved clock works only on a world made with `simulated: true`.
 - The common classes are fixed in `packages/contract/src/classes.ts`. Changing them is an ADR.
-- A resident never holds a platform credential.
+- A resident never holds a platform credential. It holds a seat key from the gate, and every look
+  and act goes through the gate and leaves a row.
+- `packages/commons` reaches a platform only through the contract's client.
+- A world's time is its own clock, never the machine's. With scripted minds a run repeats exactly:
+  no `Math.random`, no `Date.now()` in anything a result depends on.
+- No test calls a model.
 - The Long Commons draws nothing participants see.
 
 ## How to work

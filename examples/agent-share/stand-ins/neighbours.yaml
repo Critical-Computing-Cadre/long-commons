@@ -1,4 +1,4 @@
-session: { atHours: [9, 13, 20], acts: 3 }
+session: { atHours: [9, 13, 20], acts: 5 }
 model: { provider: anthropic, name: claude-haiku-5-5 }
 personas:
   - name: marta

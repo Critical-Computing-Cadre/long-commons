@@ -13,8 +13,11 @@ through a small contract.
 
 ## Where it is
 
-Phase 0. There's a contract, a test suite for it, and a fake platform. Nothing here runs a study
-yet. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
+Phase 1a. A line of simulated worlds runs from one command, on the fake platform: a plan file, a
+table of worlds, a gate that checks each resident's mandate, members played by a script or a model,
+and one measure compared across arms. It doesn't run a study with people yet, and no real platform
+offers the contract yet. The design is in
+[docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
 
 ## What's here
 
@@ -23,6 +26,8 @@ yet. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1
 | `packages/contract`       | What a platform offers: schemas, routes, a generated `openapi.json`, and a client |
 | `packages/contract-tests` | A test suite any platform runs against itself                                     |
 | `packages/fake-platform`  | A small forum in memory that passes the suite                                     |
+| `packages/commons`        | The Long Commons itself: plans, the gate, minds, the world manager, measures      |
+| `examples/agent-share`    | The first line: three arms that differ in how many AI residents a world has       |
 
 ## Try it
 
@@ -33,9 +38,29 @@ pnpm install
 pnpm test
 ```
 
-That runs the contract's tests against the fake platform, and a walkthrough
-(`packages/fake-platform/src/walkthrough.test.ts`) that makes three worlds differing only in how
-many AI residents they have, moves their clocks a day, and counts what each kind of member wrote.
+Then run the example line:
+
+```sh
+pnpm commons validate examples/agent-share/plan.yaml
+pnpm commons table examples/agent-share/plan.yaml
+pnpm commons simulate examples/agent-share/plan.yaml --out runs/first
+pnpm commons measure runs/first
+```
+
+`simulate` makes six worlds on a fake platform in memory, each three days long, moves their clocks
+an hour at a time, and gives every member its turns. It writes the run to `runs/first` (the plan,
+each world's record, every decision at the gate, and `measures/participation.csv`) and prints what
+each kind of member wrote, by arm. It takes a few seconds.
+
+The members in that run are played by a **script**, so it costs nothing and comes out the same
+every time. It shows that the parts connect. It says nothing about people. To have models play
+them, set `ANTHROPIC_API_KEY` and add `--minds model`. The models are named in
+`examples/agent-share/residents/helper.yaml` and `stand-ins/neighbours.yaml`. That run costs money:
+about 100 visits a world, each a few model calls.
+
+A **mandate** is a resident's limits, one Cedar policy for each clause
+(`examples/agent-share/mandates/default.yaml`). The gate checks it before anything reaches the
+platform, and a refusal names the clause. See `runs/first/gate.jsonl`.
 
 To add the contract to your own platform, read
 [Implementing the contract](docs/guides/implementing-the-contract.md).
