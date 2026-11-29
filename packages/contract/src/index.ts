@@ -1,5 +1,5 @@
-/** The version of the contract a platform offers the Long Commons. */
-export const CONTRACT_VERSION = "0.1";
-
 export * from "./classes.ts";
+export * from "./openapi.ts";
+export * from "./routes.ts";
 export * from "./schemas.ts";
+export * from "./version.ts";

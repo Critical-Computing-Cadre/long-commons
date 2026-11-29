@@ -4,16 +4,20 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./openapi.json": "./openapi.json"
   },
   "scripts": {
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "openapi": "node src/write-openapi.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
     "typescript": "7.0.2"
   },
   "dependencies": {
+    "@hono/zod-openapi": "1.6.3",
+    "hono": "4.13.18",
     "zod": "4.6.7"
   }
 }
