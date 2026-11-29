@@ -7,12 +7,17 @@ export const Slug = z
 
 const Time = z.iso.datetime({ offset: true });
 
-export const ModelRef = z.strictObject({
-  provider: z.enum(["anthropic", "openai-compatible"]),
-  name: z.string().min(1),
-  /** Where an OpenAI-compatible model answers. */
-  baseUrl: z.string().optional(),
-});
+export const ModelRef = z
+  .strictObject({
+    provider: z.enum(["anthropic", "openai-compatible"]),
+    name: z.string().min(1),
+    /** Where an OpenAI-compatible model answers. */
+    baseUrl: z.string().optional(),
+  })
+  .refine((ref) => ref.provider !== "openai-compatible" || Boolean(ref.baseUrl), {
+    message: "An openai-compatible model needs a baseUrl.",
+    path: ["baseUrl"],
+  });
 export type ModelRef = z.infer<typeof ModelRef>;
 
 export const Arm = z.strictObject({
@@ -72,7 +77,7 @@ export type ResidentFile = z.infer<typeof ResidentFile>;
 /** Models that play the people of a simulated world. */
 export const StandInFile = z.strictObject({
   session: z.strictObject({
-    /** The hours of the day a stand-in may visit. Each stand-in has one of them. */
+    /** The hours of the day, in UTC, a stand-in may visit. Each stand-in has one of them. */
     atHours: z.array(z.int().min(0).max(23)).min(1),
     /** How many things it may do in a visit. */
     acts: z.int().min(1),

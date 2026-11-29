@@ -70,3 +70,13 @@ test("a plan file that isn't there says so", async () => {
     expect.stringContaining("/nowhere/plan.yaml"),
   ]);
 });
+
+test("an openai-compatible model with nowhere to call is a problem", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "residents/helper.yaml"), (text) =>
+    text.replace("provider: anthropic", "provider: openai-compatible"),
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems).toEqual([expect.stringContaining("baseUrl")]);
+  await rm(dir, { recursive: true });
+});

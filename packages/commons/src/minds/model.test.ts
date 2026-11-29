@@ -148,3 +148,27 @@ test("a model that only ever looks is stopped", async () => {
   await mind.takeTurn(turn);
   expect(store.calls).toHaveLength(turn.acts + 4);
 });
+
+test("a call records which model answered and why it stopped", async () => {
+  const { store, turn } = await setUp([]);
+  const model: Model = {
+    name: "asked-for",
+    complete: async () => ({
+      text: "",
+      inputTokens: 5,
+      outputTokens: 0,
+      answeredBy: "stood-in",
+      stopReason: "refusal",
+    }),
+  };
+  await modelMind(model, store).takeTurn(turn);
+  expect(store.calls).toEqual([
+    expect.objectContaining({ model: "asked-for", answeredBy: "stood-in", stopReason: "refusal" }),
+  ]);
+});
+
+test("a model that doesn't say who answered is taken at its name", async () => {
+  const { store, turn, mind } = await setUp([]);
+  await mind.takeTurn(turn);
+  expect(store.calls[0]).toMatchObject({ answeredBy: "stub", stopReason: null });
+});

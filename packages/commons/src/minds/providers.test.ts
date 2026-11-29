@@ -16,7 +16,8 @@ test("openAiCompatible posts to /chat/completions and reads the text and the tok
     fetch: async (incoming) => {
       sent = incoming;
       return Response.json({
-        choices: [{ message: { content: '{"done": true}' } }],
+        model: "local-model-q4",
+        choices: [{ message: { content: '{"done": true}' }, finish_reason: "stop" }],
         usage: { prompt_tokens: 42, completion_tokens: 7 },
       });
     },
@@ -25,6 +26,8 @@ test("openAiCompatible posts to /chat/completions and reads the text and the tok
     text: '{"done": true}',
     inputTokens: 42,
     outputTokens: 7,
+    answeredBy: "local-model-q4",
+    stopReason: "stop",
   });
   expect(model.name).toBe("local-model");
   expect(sent?.url).toBe("http://localhost:11434/v1/chat/completions");
@@ -49,7 +52,13 @@ test("with no key, no authorization is sent, and missing counts are zero", async
       return Response.json({ choices: [{ message: { content: "hi" } }] });
     },
   });
-  expect(await model.complete(request)).toEqual({ text: "hi", inputTokens: 0, outputTokens: 0 });
+  expect(await model.complete(request)).toEqual({
+    text: "hi",
+    inputTokens: 0,
+    outputTokens: 0,
+    answeredBy: "local-model",
+    stopReason: null,
+  });
   expect(sent?.headers.has("authorization")).toBe(false);
 });
 

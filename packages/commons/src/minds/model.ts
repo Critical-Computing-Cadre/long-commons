@@ -7,11 +7,15 @@ type Message = { role: "user" | "assistant"; content: string };
 /** A language model, as little of one as a mind needs. */
 export interface Model {
   name: string;
-  complete(request: {
-    system: string;
-    messages: Message[];
-    maxTokens: number;
-  }): Promise<{ text: string; inputTokens: number; outputTokens: number }>;
+  complete(request: { system: string; messages: Message[]; maxTokens: number }): Promise<{
+    text: string;
+    inputTokens: number;
+    outputTokens: number;
+    /** The model that answered, if it can be another than the one asked. */
+    answeredBy?: string;
+    /** Why it stopped, in the provider's own word. */
+    stopReason?: string | null;
+  }>;
 }
 
 /** Room for a model that thinks before it answers. The answer itself is one small JSON object. */
@@ -83,6 +87,8 @@ export function modelMind(model: Model, store: RunStore): Mind {
           seatId: turn.seat.id,
           at: turn.now.toISOString(),
           model: model.name,
+          answeredBy: answer.answeredBy ?? model.name,
+          stopReason: answer.stopReason ?? null,
           system: prompt,
           messages: messages.map((message) => ({ ...message })),
           output: answer.text,

@@ -142,3 +142,47 @@ test("measure on a folder that isn't a run says so", async () => {
   expect(code).toBe(1);
   expect(err).toContain("/nowhere/run");
 });
+
+test("a run that stops still writes its folder, says so, and exits 1", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) => text.replace("commons@1", "commons@99"));
+  const { code, out, err } = await run([
+    "simulate",
+    join(dir, "plan.yaml"),
+    "--out",
+    join(dir, "run"),
+  ]);
+  expect(code).toBe(1);
+  expect(err).toContain("none-s1");
+  expect(out).toContain("stopped early");
+  expect(await readdir(join(dir, "run"))).toContain("plan.json");
+  await rm(dir, { recursive: true });
+});
+
+test("a platform that can't be reached is a plain message, not a crash", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) => text.replace("platform: fake", "platform: truman3"));
+  const { code, err } = await run(
+    [
+      "simulate",
+      join(dir, "plan.yaml"),
+      "--out",
+      join(dir, "run"),
+      "--platform-url",
+      "http://127.0.0.1:1",
+      "--minds",
+      "model",
+    ],
+    { COMMONS_GRANT: "g", ANTHROPIC_API_KEY: "k" },
+  );
+  expect(code).toBe(1);
+  expect(err).toContain("http://127.0.0.1:1");
+  await rm(dir, { recursive: true });
+});
+
+test("somewhere that can't be written to is found out before the run, not after", async () => {
+  const { code, err, out } = await run(["simulate", EXAMPLE_PLAN, "--out", EXAMPLE_PLAN]);
+  expect(code).toBe(1);
+  expect(err).toContain("--out");
+  expect(out).not.toContain("simulated worlds");
+});

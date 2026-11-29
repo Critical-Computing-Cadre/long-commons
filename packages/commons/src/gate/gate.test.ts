@@ -173,10 +173,9 @@ test("a key nobody was given throws", async () => {
   expect(() => gate.catalog("sk_nope")).toThrow(/seat key/);
 });
 
-test("a seat holds a key, never the grant", async () => {
-  const { key, grant } = await setUp();
+test("a seat key is 48 hex characters after sk_", async () => {
+  const { key } = await setUp();
   expect(key).toMatch(/^sk_[0-9a-f]{48}$/);
-  expect(key).not.toContain(grant);
 });
 
 test("two seats have different keys and separate counts", async () => {

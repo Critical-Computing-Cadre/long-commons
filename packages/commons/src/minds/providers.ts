@@ -42,6 +42,8 @@ export function anthropic(opts: { name: string; apiKey?: string }): Model {
           (usage.cache_creation_input_tokens ?? 0) +
           (usage.cache_read_input_tokens ?? 0),
         outputTokens: usage.output_tokens,
+        answeredBy: response.model,
+        stopReason: response.stop_reason,
       };
     },
   };
@@ -76,13 +78,16 @@ export function openAiCompatible(opts: {
         throw new Error(`${opts.name} answered ${response.status} at ${url}.`);
       }
       const data = (await response.json()) as {
-        choices?: { message?: { content?: string | null } }[];
+        model?: string;
+        choices?: { message?: { content?: string | null }; finish_reason?: string | null }[];
         usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
       return {
         text: data.choices?.[0]?.message?.content ?? "",
         inputTokens: data.usage?.prompt_tokens ?? 0,
         outputTokens: data.usage?.completion_tokens ?? 0,
+        answeredBy: data.model ?? opts.name,
+        stopReason: data.choices?.[0]?.finish_reason ?? null,
       };
     },
   };

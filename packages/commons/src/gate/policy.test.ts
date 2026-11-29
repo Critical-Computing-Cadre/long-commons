@@ -76,10 +76,9 @@ test("a clause that isn't Cedar is a problem that names it", () => {
   expect(problems[0]).toMatch(/^broken: /);
 });
 
-test("a clause that fails when it runs refuses, and names itself", () => {
+test("a permit that fails when it runs permits nothing", () => {
   const own = { all: "permit(principal, action, resource) when { context.missing > 1 };" };
-  const decision = engine.decide(own, request());
-  expect(decision.allowed).toBe(false);
+  expect(engine.decide(own, request())).toEqual({ allowed: false, clauses: ["all"] });
 });
 
 test("loadPlan reports a broken clause", async () => {
@@ -91,4 +90,30 @@ test("loadPlan reports a broken clause", async () => {
   expect(error).toBeInstanceOf(PlanProblems);
   expect((error as PlanProblems).problems).toEqual([expect.stringContaining("no-reports")]);
   await rm(dir, { recursive: true });
+});
+
+test("a clause that fails when it runs refuses, and names itself", () => {
+  // A typo in a forbid: Cedar skips a policy that errors, which would let everything through.
+  const typo = {
+    all: "permit(principal, action, resource);",
+    rate: "forbid(principal, action, resource) when { context.actsLastHr >= 2 };",
+  };
+  expect(engine.decide(typo, request({ actsLastHour: 50 }))).toEqual({
+    allowed: false,
+    clauses: ["rate"],
+  });
+});
+
+test("check finds a clause that parses but fails when it runs", () => {
+  const problems = engine.check({
+    all: "permit(principal, action, resource);",
+    rate: "forbid(principal, action, resource) when { context.actsLastHr >= 2 };",
+  });
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toMatch(/^rate: /);
+});
+
+test("the example's rate clause leaves looking alone", () => {
+  const look = request({ class: "look", action: "read_feed", actsLastHour: 5 });
+  expect(engine.decide(clauses, look)).toEqual({ allowed: true, clauses: [] });
 });

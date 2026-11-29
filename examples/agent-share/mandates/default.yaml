@@ -7,4 +7,6 @@ clauses:
   no-reports: |
     forbid(principal, action == Action::"report", resource);
   rate: |
-    forbid(principal, action, resource) when { context.actsLastHour >= 2 };
+    forbid(principal, action, resource)
+    when { context.actsLastHour >= 2 }
+    unless { action == Action::"look" };

@@ -25,4 +25,4 @@ to a model), `record/<world>.jsonl` (this copy of each world's record), `cursors
 - **Prompts are stored as plain text.** The design stores references to record events, so that a
   withdrawal reaches the prompts that quoted someone. No one can withdraw from a simulated world.
   This must change before a world has real people in it.
-- A run with models records token counts, not cost. Prices change, and cost can be worked out later.
+- A run with models records token counts, the model that answered, and why it stopped, not cost. Prices change, and cost can be worked out later.

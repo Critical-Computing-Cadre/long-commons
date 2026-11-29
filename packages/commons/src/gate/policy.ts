@@ -1,5 +1,5 @@
 import { checkParsePolicySet, isAuthorized } from "@cedar-policy/cedar-wasm/nodejs";
-import type { CommonClass, SeatKind } from "@long-commons/contract";
+import { CommonClass, type SeatKind } from "@long-commons/contract";
 
 /** What a seat wants to do, as a mandate sees it. */
 export interface PolicyRequest {
@@ -42,6 +42,26 @@ export function cedarEngine(): PolicyEngine {
         if (answer.type === "failure") {
           const first = answer.errors[0]?.message ?? "it isn't a Cedar policy";
           problems.push(`${name}: ${first.split("\n")[0]}`);
+          continue;
+        }
+        // It parses. Run it once for each class, to catch a misspelt name in the context.
+        for (const tried of CommonClass.options) {
+          const run = isAuthorized({
+            principal: { type: "Seat", id: "check" },
+            action: { type: "Action", id: tried },
+            resource: { type: "World", id: "check" },
+            context: { actionName: "check", kind: "resident", actsLastHour: 0 },
+            policies: { staticPolicies: { [name]: policy } },
+            entities: [],
+          });
+          const failed =
+            run.type === "failure"
+              ? run.errors[0]?.message
+              : run.response.diagnostics.errors[0]?.error.message;
+          if (failed !== undefined) {
+            problems.push(`${name}: fails when it runs (${failed.split("\n")[0]})`);
+            break;
+          }
         }
       }
       return problems;
@@ -66,6 +86,14 @@ export function cedarEngine(): PolicyEngine {
         );
       }
       const { decision, diagnostics } = answer.response;
+      // Cedar skips a policy that fails when it runs. A skipped forbid would let everything
+      // through, so a clause that fails refuses, and is named.
+      if (diagnostics.errors.length > 0) {
+        return {
+          allowed: false,
+          clauses: [...new Set(diagnostics.errors.map((error) => error.policyId))].sort(),
+        };
+      }
       if (decision === "allow") return { allowed: true, clauses: [] };
       // A refusal's reasons are the forbid clauses that matched. None means nothing permitted it.
       return {

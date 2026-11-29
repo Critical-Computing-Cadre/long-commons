@@ -152,9 +152,11 @@ test("a platform on another version of the contract stops the run", async () => 
   const { client } = fakeClient();
   const about = await client.about();
   const old = { ...client, about: async () => ({ ...about, contract: "9.0" }) };
-  await expect(
-    runLine({ frozen, client: old, minds: minds(), store: new RunStore(frozen) }),
-  ).rejects.toThrow(/contract/);
+  const fresh = new RunStore(frozen);
+  await expect(runLine({ frozen, client: old, minds: minds(), store: fresh })).rejects.toThrow(
+    /contract/,
+  );
+  expect(fresh.worlds).toEqual([]);
 });
 
 test("a study version the platform doesn't have stops the run and names the world", async () => {
@@ -194,4 +196,45 @@ test("a network error in the second world stops the run, names it, and keeps the
   );
   // What the second world did before the error is kept too.
   expect(fresh.events(fresh.worlds[1]?.worldId ?? "").length).toBeGreaterThan(0);
+});
+
+test("a stand-in's hour is the hour of the day, whenever the world opens", async () => {
+  const late = structuredClone(frozen);
+  late.plan.start = "2027-01-04T06:00:00Z";
+  late.plan.copies.simulated = 1;
+  late.plan.arms = { none: { residents: 0, values: {} } };
+  const fresh = new RunStore(late);
+  await runLine({ frozen: late, client: fakeClient().client, minds: minds(), store: fresh });
+  const marta = fresh.members.find((member) => member.username === "marta");
+  const hours = new Set(
+    fresh.gate.filter((row) => row.seatId === marta?.seatId).map((row) => row.at.slice(0, 13)),
+  );
+  expect([...hours]).toEqual(["2027-01-04T09", "2027-01-05T09", "2027-01-06T09"]);
+});
+
+test("a mind is handed a turn with no grant, no client, and no seat key in it", async () => {
+  const { platform, client } = fakeClient();
+  const grant = platform.grantFor(frozen.plan.community.study);
+  const seen: string[] = [];
+  const spy = {
+    takeTurn: async (turn: object) => {
+      seen.push(Object.keys(turn).sort().join(","));
+      const text = JSON.stringify(turn, (_, value) =>
+        typeof value === "function" ? String(value) : value,
+      );
+      expect(text).not.toContain(grant);
+      expect(text).not.toContain("sk_");
+    },
+  };
+  const one = structuredClone(frozen);
+  one.plan.copies.simulated = 1;
+  await runLine({
+    frozen: one,
+    client,
+    minds: { resident: spy, standIn: spy },
+    store: new RunStore(one),
+  });
+  expect(new Set(seen)).toEqual(
+    new Set(["act,acts,catalog,first,goals,look,now,persona,rng,seat,worldId"]),
+  );
 });

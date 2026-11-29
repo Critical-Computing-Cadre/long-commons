@@ -90,6 +90,11 @@ async function simulate(
   const frozen = await loadPlan(planPath);
   const { community } = frozen.plan;
   const store = new Store(frozen);
+  const out = flags.out;
+  // Before the run, not after it: a run with models is paid for.
+  await mkdir(out, { recursive: true }).catch(() => {
+    throw new Stop(`--out ${out} can't be made into a folder.`);
+  });
 
   let client: CommonsClient;
   if (community.platform === "fake") {
@@ -141,15 +146,23 @@ async function simulate(
   try {
     await runLine({ frozen, client, minds, store, log: io.err });
   } catch (error) {
-    if (!(error instanceof RunStopped)) throw error;
+    if (!(error instanceof RunStopped)) {
+      // Nothing was made: the platform couldn't be reached, or can't serve this plan.
+      const why = error instanceof Error ? error.message : String(error);
+      const where = flags["platform-url"] ? ` at ${flags["platform-url"]}` : "";
+      throw new Stop(`The run couldn't start on ${community.platform}${where}: ${why}`);
+    }
     io.err(error.message);
-    io.err(`What was collected before that is in ${flags.out}.`);
+    io.err(`What was collected before that is in ${out}.`);
     code = 1;
   }
-  await writeRun(store, flags.out);
-  io.out(`Run written to ${flags.out}`);
+  await writeRun(store, out);
+  io.out(`Run written to ${out}`);
   io.out("");
-  await measure(store, flags.out, io);
+  if (code !== 0) {
+    io.out("This run stopped early. The numbers below include a world that didn't finish.");
+  }
+  await measure(store, out, io);
   return code;
 }
 

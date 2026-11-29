@@ -49,7 +49,12 @@ export interface ModelCall {
   worldId: string;
   seatId: string;
   at: string;
+  /** The model that was asked. */
   model: string;
+  /** The model that answered. Another one, if the first declined and a fallback took over. */
+  answeredBy: string;
+  /** Why it stopped, in the provider's own word, such as `end_turn`, `max_tokens`, or `refusal`. */
+  stopReason: string | null;
   system: string;
   messages: { role: "user" | "assistant"; content: string }[];
   output: string;
@@ -81,7 +86,7 @@ export class RunStore {
     return this.cursors.get(worldId);
   }
 
-  /** Adds what was read. An event seen before replaces the old copy, which is how a wipe arrives. */
+  /** Adds what was read. An event seen before replaces the old copy. */
   addEvents(worldId: string, events: RecordEvent[], cursor: string): void {
     let record = this.records.get(worldId);
     if (!record) {

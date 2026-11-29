@@ -32,8 +32,8 @@ interface Member {
   goals: string[];
   acts: number;
   turns: number;
-  /** Whether it has a turn at this hour of the world. */
-  due(hour: number): boolean;
+  /** Whether it has a turn now: `hour` counts from the world's opening, `now` is its clock. */
+  due(hour: number, now: Date): boolean;
 }
 
 /** Runs every simulated world of a plan, one after another, each on a clock moved an hour at a time. */
@@ -115,7 +115,7 @@ export async function runLine(opts: {
         if (hour > 0) await client.moveClock(worldId, now.toISOString());
         clocks.set(worldId, now);
         await readRecord(worldId);
-        for (const member of members.filter((each) => each.due(hour))) {
+        for (const member of members.filter((each) => each.due(hour, now))) {
           const { record, key } = member;
           const mind = record.kind === "resident" ? minds.resident : minds.standIn;
           await mind.takeTurn({
@@ -220,7 +220,7 @@ async function seat(
       goals: [],
       acts: session.acts,
       turns: 0,
-      due: (hour) => hour % 24 === visits,
+      due: (_, now) => now.getUTCHours() === visits,
     });
     store.members.push(record);
   }

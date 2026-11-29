@@ -20,8 +20,10 @@ name is the policy's id. For every look or act by a resident, the gate asks Ceda
 - The action is the common class (ADR 2), so one mandate works on a forum and in a chat.
 - `actsLastHour` counts what this seat did in the hour before, by the world's clock. Only things
   that happened count. Looks and refusals don't.
-- A refusal names the clauses that forbade it. If nothing permitted it, the clause is
+- A refusal names the first clause that forbade it. If nothing permitted it, the clause is
   `not-permitted`.
+- Cedar skips a policy that fails when it runs, which for a forbid would let everything through.
+  So a clause that fails refuses the call, and is named as the clause.
 - No entities and no schema yet.
 - Stand-ins have no mandate. They play people. They still go through the gate, so everything is
   recorded the same way.
@@ -36,7 +38,7 @@ name is the policy's id. For every look or act by a resident, the gate asks Ceda
 
 - Mandates are written by hand in Cedar for now. The clause menu and the compiler that writes
   Cedar from it come with steering.
-- `loadPlan` checks every clause, so a mandate that isn't Cedar stops a plan before any world is
-  made.
+- `loadPlan` parses every clause and runs it once for each class, so a mandate that isn't Cedar,
+  or that misspells a name in the context, stops a plan before any world is made.
 - The gate is a module in the same process as the residents. The ways in for someone else's agent
   (MCP and HTTP) come later, and the seat key is already what they'll hold.

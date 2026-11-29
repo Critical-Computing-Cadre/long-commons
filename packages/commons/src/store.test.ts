@@ -59,6 +59,8 @@ async function filled(): Promise<RunStore> {
     seatId: "seat_1",
     at: "2027-01-04T01:00:00.000Z",
     model: "stub",
+    answeredBy: "stub",
+    stopReason: "end_turn",
     system: "You are marta.",
     messages: [{ role: "user", content: "Your turn." }],
     output: '{"done": true}',
