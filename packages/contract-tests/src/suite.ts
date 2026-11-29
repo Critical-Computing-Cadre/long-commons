@@ -4,6 +4,7 @@ import type { z } from "zod";
 import type { PlatformUnderTest } from "./harness.ts";
 import { aboutSection } from "./sections/about.ts";
 import { clockSection } from "./sections/clock.ts";
+import { grantsSection } from "./sections/grants.ts";
 import { recordSection } from "./sections/record.ts";
 import { seatsSection } from "./sections/seats.ts";
 import { worldsSection } from "./sections/worlds.ts";
@@ -63,5 +64,6 @@ export function runContractSuite(make: MakePlatform): void {
     seatsSection(make);
     recordSection(make);
     clockSection(make);
+    grantsSection(make);
   });
 }
