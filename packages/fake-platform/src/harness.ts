@@ -17,9 +17,7 @@ export function fakeHarness(): PlatformUnderTest {
     followJoinLink: async (url) => platform.followJoinLink(url),
     participantActs: async (worldId, pseudonym, action, input) =>
       platform.participantActs(worldId, pseudonym, action, input),
-    withdraw: async () => {
-      throw new Error("Not built yet.");
-    },
+    withdraw: async (worldId, pseudonym) => platform.withdraw(worldId, pseudonym),
     writeAction: { name: "post", input: { text: "hello" } },
     feedAction: { name: "read_feed", input: {} },
   };

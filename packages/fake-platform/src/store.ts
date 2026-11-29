@@ -3,6 +3,7 @@ import type {
   ActRequest,
   ActResult,
   CatalogAction,
+  CommonClass,
   JoinLink,
   LookRequest,
   LookResult,
@@ -10,6 +11,7 @@ import type {
   NewSeat,
   NewWorld,
   RecordEvent,
+  RecordPage,
   RefusalCode,
   Seat,
   World,
@@ -211,6 +213,7 @@ export class Store {
     if (state !== "open") throw new Error(`World ${worldId} is ${state}, and isn't taking people.`);
     const pseudonym = this.nextId("p");
     world.participants.push(pseudonym);
+    this.emit(world, { pseudonym, kind: "participant" }, "member.joined", "join");
     return { pseudonym };
   }
 
@@ -427,5 +430,49 @@ export class Store {
         return { eventId: "", result: { post: show(post), replies } };
       }
     }
+  }
+
+  /** Adds an event that isn't an action from the catalog, such as someone arriving. */
+  private emit(
+    world: WorldRow,
+    actor: RecordEvent["actor"],
+    action: string,
+    eventClass: CommonClass,
+  ): void {
+    world.events.push({
+      id: this.nextId("event"),
+      cursor: String(world.events.length + 1),
+      worldId: world.id,
+      at: new Date(this.worldNow(world)).toISOString(),
+      actor,
+      action,
+      class: eventClass,
+      payload: {},
+      wiped: false,
+    });
+  }
+
+  readRecord(study: string, worldId: string, query: { after?: string; limit: number }): RecordPage {
+    const world = this.world(study, worldId);
+    const after = query.after === undefined ? 0 : Number(query.after);
+    if (!Number.isInteger(after) || after < 0 || after > world.events.length) {
+      throw new Refused(422, "invalid", "That cursor didn't come from this world's record.");
+    }
+    const events = world.events.slice(after, after + query.limit);
+    return { events, next: events.at(-1)?.cursor ?? null };
+  }
+
+  /** What only a platform can do: withdraw a person. Their words go, and the count stays. */
+  withdraw(worldId: string, pseudonym: string): void {
+    const world = this.worlds.get(worldId);
+    if (!world?.participants.includes(pseudonym)) {
+      throw new Error(`${pseudonym} isn't in world ${worldId}.`);
+    }
+    world.events = world.events.map((event) =>
+      event.actor.pseudonym === pseudonym ? { ...event, payload: {}, wiped: true } : event,
+    );
+    world.posts = world.posts.filter((post) => post.by.pseudonym !== pseudonym);
+    for (const post of world.posts) post.likes.delete(pseudonym);
+    this.emit(world, { pseudonym, kind: "participant" }, "member.withdrawn", "withdraw");
   }
 }

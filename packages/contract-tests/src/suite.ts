@@ -3,6 +3,7 @@ import { describe } from "vitest";
 import type { z } from "zod";
 import type { PlatformUnderTest } from "./harness.ts";
 import { aboutSection } from "./sections/about.ts";
+import { recordSection } from "./sections/record.ts";
 import { seatsSection } from "./sections/seats.ts";
 import { worldsSection } from "./sections/worlds.ts";
 
@@ -59,5 +60,6 @@ export function runContractSuite(make: MakePlatform): void {
     aboutSection(make);
     worldsSection(make);
     seatsSection(make);
+    recordSection(make);
   });
 }

@@ -7,6 +7,7 @@ import {
   NewJoinLink,
   NewSeat,
   NewWorld,
+  RecordQuery,
   type Refusal,
 } from "@long-commons/contract";
 import { Hono } from "hono";
@@ -29,6 +30,7 @@ export interface FakePlatform {
     action: string,
     input: Record<string, unknown>,
   ): void;
+  withdraw(worldId: string, pseudonym: string): void;
 }
 
 type Env = { Variables: { study: string } };
@@ -122,6 +124,16 @@ export function createFakePlatform(opts: { start?: Date } = {}): FakePlatform {
   );
   app.delete("/seats/:seatId", (c) => c.json(store.removeSeat(c.var.study, c.req.param("seatId"))));
 
+  app.get("/worlds/:worldId/record", (c) => {
+    const { after, limit } = parse(RecordQuery, c.req.query());
+    return c.json(
+      store.readRecord(c.var.study, c.req.param("worldId"), {
+        limit,
+        ...(after !== undefined ? { after } : {}),
+      }),
+    );
+  });
+
   return {
     app,
     grantFor(study) {
@@ -134,5 +146,6 @@ export function createFakePlatform(opts: { start?: Date } = {}): FakePlatform {
     followJoinLink: (url) => store.followJoinLink(url),
     participantActs: (worldId, pseudonym, action, input) =>
       store.participantActs(worldId, pseudonym, action, input),
+    withdraw: (worldId, pseudonym) => store.withdraw(worldId, pseudonym),
   };
 }
