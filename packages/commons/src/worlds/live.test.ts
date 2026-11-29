@@ -338,3 +338,46 @@ test("a resident's profile is only what a platform's members have: a bio, if the
   expect(profiles).toHaveLength(8);
   expect(profiles.every((profile) => JSON.stringify(profile) === "{}")).toBe(true);
 });
+
+test("a world the platform refuses to show any more is given up on, and the others go on", async () => {
+  let lost = "";
+  const { run, store, hooks, start, logged } = await setUp((send) => async (request) => {
+    const path = new URL(request.url).pathname;
+    if (lost !== "" && request.method === "GET" && path.endsWith(`/worlds/${lost}`)) {
+      return Response.json({ error: "not-found", message: "No such world." }, { status: 404 });
+    }
+    return send(request);
+  });
+  hooks.push((now) => {
+    const few = store.worlds.find((world) => world.arm === "few");
+    if (lost === "" && few && now > start + 8 * MINUTE) lost = few.worldId;
+  });
+  const done = await run();
+  expect(done.lost).toEqual(["few-l1"]);
+  expect(done.stillOpen).toEqual([]);
+  expect(logged.join("\n")).toMatch(/few-l1: .*No such world/);
+  // The world with six residents ran to its end.
+  const many = store.worlds.find((world) => world.arm === "many");
+  const late = store.gate.filter(
+    (row) => row.worldId === many?.worldId && Date.parse(row.at) > start + 20 * MINUTE,
+  );
+  expect(late.length).toBeGreaterThan(0);
+});
+
+test("asked too often while setting up, it waits and goes on", async () => {
+  let seats = 0;
+  const { run, store, waits } = await setUp((send) => async (request) => {
+    if (request.method === "POST" && new URL(request.url).pathname.endsWith("/seats")) {
+      seats += 1;
+      if (seats === 3) {
+        return Response.json({ error: "too-many-calls", message: "Slow down." }, { status: 429 });
+      }
+    }
+    return send(request);
+  });
+  const done = await run();
+  expect(store.members).toHaveLength(8);
+  expect(new Set(store.members.map((member) => member.username)).size).toBe(6);
+  expect(waits).toContain(5_000);
+  expect(done.stillOpen).toEqual([]);
+});

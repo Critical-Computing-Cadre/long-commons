@@ -81,7 +81,8 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
       );
     }
   };
-  if (store.worlds.some((world) => world.mode === "simulated")) {
+  // `simulated`, not `mode`: a run written before live worlds existed has no mode.
+  if (store.worlds.some((world) => world.simulated)) {
     print("What each stand-in wrote (posts and replies), by arm:", "stand-in");
     io.out("");
   }
@@ -256,13 +257,18 @@ async function live(
   await writeRun(store, out);
   io.out(`Run written to ${out}`);
   io.out("");
+  if (result.lost.length > 0) {
+    io.out(
+      `The platform stopped answering for these worlds, so the run left them: ${result.lost.join(", ")}. What they did before that is included.`,
+    );
+  }
   if (result.stillOpen.length > 0) {
     io.out(
       `Stopped early. These worlds are still open on the platform, and nothing is giving their residents turns: ${result.stillOpen.join(", ")}`,
     );
   }
   await measure(store, out, io);
-  return result.stillOpen.length > 0 ? 1 : 0;
+  return result.stillOpen.length > 0 || result.lost.length > 0 ? 1 : 0;
 }
 
 /** The command line. Returns the exit code. */
@@ -322,7 +328,15 @@ export async function main(argv: string[], io: Io): Promise<number> {
 
 if (import.meta.main) {
   const stop = new AbortController();
-  process.once("SIGINT", () => stop.abort());
+  // Only a live run finishes up when stopped. Every other command ends at once, as usual.
+  if (process.argv[2] === "live") {
+    process.once("SIGINT", () => {
+      console.error(
+        "Stopping after the turn in hand. Ctrl-c again ends it now, with nothing written.",
+      );
+      stop.abort();
+    });
+  }
   process.exitCode = await main(process.argv.slice(2), {
     signal: stop.signal,
     out: (line) => console.log(line),

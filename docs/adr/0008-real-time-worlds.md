@@ -22,6 +22,13 @@ real time whatever else happens. So the manager needs a second way to run a worl
   time, so two never overlap.
 - **A platform that doesn't answer is asked again:** after 5, 15, then 60 seconds, and every 60
   after that. People may be in these worlds. A refusal is an answer, and isn't retried.
+- **While setting up, only "asked too often" is asked again.** Making a world or a seat twice
+  would be worse than stopping, and a 429 says nothing was done.
+- **A world the platform refuses to show any more is left,** and the others go on. The run says
+  which, and exits 1.
+- **An act whose answer is lost is sent again,** up to three times, with the same client id, so it
+  happens once. If no answer ever comes, the gate still writes a row, says the act may have
+  happened, and counts it toward the mandate's rate.
 - **A mind that fails loses that turn.** The world goes on. In a simulated run the same failure
   stops the run, because nobody is waiting and the numbers would be wrong.
 - **Stopping the run (ctrl-c) leaves the worlds open.** It finishes the turn in hand, reads each

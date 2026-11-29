@@ -258,3 +258,18 @@ test("live on a real platform needs its address and a grant", async () => {
   await rm(dir, { recursive: true });
   await rm(out, { recursive: true });
 });
+
+test("measure still prints the stand-ins for a run written before worlds had a mode", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-cli-"));
+  await run(["simulate", EXAMPLE_PLAN, "--out", dir]);
+  const { writeFile } = await import("node:fs/promises");
+  const worlds = (await readFile(join(dir, "worlds.jsonl"), "utf8")).replaceAll(
+    '"mode":"simulated",',
+    "",
+  );
+  expect(worlds).not.toContain("mode");
+  await writeFile(join(dir, "worlds.jsonl"), worlds);
+  const { out } = await run(["measure", dir]);
+  expect(out).toContain("What each stand-in wrote");
+  await rm(dir, { recursive: true });
+});

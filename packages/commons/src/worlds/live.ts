@@ -52,18 +52,69 @@ export async function runLive(opts: {
   /** Called once the worlds are made and seated, with the link people arrive through. */
   onReady?: (ready: { joinLink: string; opensAt: string; closesAt: string }) => void;
   log?: (line: string) => void;
-}): Promise<{ joinLink: string; stillOpen: string[] }> {
-  const { frozen, client, minds, store, signal } = opts;
+}): Promise<{
+  joinLink: string;
+  /** Worlds still running on the platform when the run was stopped. */
+  stillOpen: string[];
+  /** Worlds the run left because the platform refused to show them any more. */
+  lost: string[];
+}> {
+  const { frozen, minds, store, signal } = opts;
   const log = opts.log ?? (() => {});
   const wait = opts.wait ?? sleep;
   const { live } = frozen.plan;
   const rows = table(frozen).filter((row) => row.mode === "live");
   if (!live || rows.length === 0) throw new Error("This plan has no live worlds to run.");
-  await checkPlatform(client, ["worlds", "seats", "record"], "a live line", log);
+  /**
+   * Asks until the platform answers. A refusal is an answer, except one that says it was asked too
+   * often. Gives up only when stopped.
+   */
+  async function steady<T>(
+    what: string,
+    ask: () => Promise<T>,
+    only: "asked-too-often" | "anything" = "anything",
+  ): Promise<T | undefined> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await ask();
+      } catch (error) {
+        // Asked too often is "not now", whatever code comes with it. Any other refusal is final.
+        const later = error instanceof CommonsRefusal && error.status === 429;
+        if (error instanceof CommonsRefusal && !later) throw error;
+        // Making a world or a seat twice would be worse than stopping, so while setting up only
+        // "asked too often" is asked again: the platform says nothing was done.
+        if (only === "asked-too-often" && !later) throw error;
+        if (signal?.aborted) return undefined;
+        const ms = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)] ?? 60_000;
+        const why = error instanceof Error ? error.message : String(error);
+        log(`${what}: no answer (${why}). Trying again in ${ms / 1000}s.`);
+        await wait(ms, signal);
+      }
+    }
+  }
+
+  /** The same client, waiting and asking again when the platform says it was asked too often. */
+  const patient = new Proxy(opts.client, {
+    get(target, name, receiver) {
+      const method = Reflect.get(target, name, receiver);
+      if (typeof method !== "function") return method;
+      return async (...args: unknown[]) => {
+        const answer = await steady(
+          String(name),
+          () => method.apply(target, args),
+          "asked-too-often",
+        );
+        if (answer === undefined) throw new Error("The run was stopped.");
+        return answer;
+      };
+    },
+  }) as CommonsClient;
+
+  await checkPlatform(patient, ["worlds", "seats", "record"], "a live line", log);
 
   const nows = new Map<string, Date>();
   const gate = createGate({
-    client,
+    client: patient,
     policy: opts.policy ?? cedarEngine(),
     store,
     now: (worldId) => {
@@ -87,10 +138,12 @@ export async function runLive(opts: {
     /** The last turn slot each member took, by its index. */
     taken: number[];
     closed: boolean;
+    /** Set when the platform refused to show this world any more. */
+    lost: boolean;
   }
   const running: Running[] = [];
   for (const row of rows) {
-    const made = await client.makeWorld({
+    const made = await patient.makeWorld({
       studyVersion: frozen.plan.community.version,
       arm: row.arm,
       values: row.values,
@@ -107,106 +160,96 @@ export async function runLive(opts: {
     };
     store.worlds.push(world);
     nows.set(made.id, new Date(made.now));
-    const members = await seatMembers(made.id, row, frozen, client, gate, store);
-    running.push({ world, members, taken: members.map(() => -1), closed: false });
+    const members = await seatMembers(made.id, row, frozen, patient, gate, store);
+    running.push({ world, members, taken: members.map(() => -1), closed: false, lost: false });
     log(`${row.key}: made, ${members.length} residents`);
   }
-  const link = await client.makeJoinLink({
+  const link = await patient.makeJoinLink({
     worldIds: running.map((each) => each.world.worldId),
     fill: frozen.plan.fill,
   });
   opts.onReady?.({ joinLink: link.url, opensAt: times.opensAt, closesAt: times.closesAt });
-
-  /**
-   * Asks until the platform answers. A refusal is an answer, except one that says it was asked too
-   * often. Gives up only when stopped.
-   */
-  async function steady<T>(what: string, ask: () => Promise<T>): Promise<T | undefined> {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await ask();
-      } catch (error) {
-        // Asked too often is "not now", whatever code comes with it. Any other refusal is final.
-        const later = error instanceof CommonsRefusal && error.status === 429;
-        if (error instanceof CommonsRefusal && !later) throw error;
-        if (signal?.aborted) return undefined;
-        const ms = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)] ?? 60_000;
-        const why = error instanceof Error ? error.message : String(error);
-        log(`${what}: no answer (${why}). Trying again in ${ms / 1000}s.`);
-        await wait(ms, signal);
-      }
-    }
-  }
 
   const every = live.turnEveryMinutes * MINUTE;
   while (!signal?.aborted && running.some((each) => !each.closed)) {
     let nextDue = Number.POSITIVE_INFINITY;
     for (const each of running) {
       if (each.closed || signal?.aborted) continue;
-      const { worldId, key } = each.world;
-      const seen = await steady(key, () => client.readWorld(worldId));
-      if (!seen) continue;
-      const now = new Date(seen.now);
-      nows.set(worldId, now);
+      const { key } = each.world;
+      try {
+        const { worldId } = each.world;
+        const seen = await steady(key, () => opts.client.readWorld(worldId));
+        if (!seen) continue;
+        const now = new Date(seen.now);
+        nows.set(worldId, now);
 
-      if (seen.state === "running" || seen.state === "open") {
-        for (const [index, member] of each.members.entries()) {
-          if (signal?.aborted) break;
-          // Residents are spread over the gap between turns, so they don't all write at once.
-          const first = opens + (index * every) / each.members.length;
-          const slot = Math.floor((now.getTime() - first) / every);
-          if (slot < 0 || slot <= (each.taken[index] ?? -1)) continue;
-          // A slot missed because an earlier turn ran long is skipped, not made up.
-          each.taken[index] = slot;
-          const { record } = member;
-          try {
-            await minds.resident.takeTurn({
-              seat: { id: record.seatId, username: record.username, kind: record.kind },
-              worldId,
-              persona: member.persona,
-              goals: member.goals,
-              now,
-              acts: member.acts,
-              first: member.turns === 0,
-              catalog: gate.catalog(member.key),
-              rng: rng(`${frozen.plan.seed}/${each.world.copy}/live/${record.index}/${slot}`),
-              look: (action, input) => gate.look(member.key, action, input),
-              act: (action, input) => gate.act(member.key, action, input),
-            });
-          } catch (error) {
-            // One member's turn is lost. The world, and whoever is in it, goes on.
-            const why = error instanceof Error ? error.message : String(error);
-            log(`${key}: ${record.username} lost a turn (${why})`);
+        if (seen.state === "running" || seen.state === "open") {
+          for (const [index, member] of each.members.entries()) {
+            if (signal?.aborted) break;
+            // Residents are spread over the gap between turns, so they don't all write at once.
+            const first = opens + (index * every) / each.members.length;
+            const slot = Math.floor((now.getTime() - first) / every);
+            if (slot < 0 || slot <= (each.taken[index] ?? -1)) continue;
+            // A slot missed because an earlier turn ran long is skipped, not made up.
+            each.taken[index] = slot;
+            const { record } = member;
+            try {
+              await minds.resident.takeTurn({
+                seat: { id: record.seatId, username: record.username, kind: record.kind },
+                worldId,
+                persona: member.persona,
+                goals: member.goals,
+                now,
+                acts: member.acts,
+                first: member.turns === 0,
+                catalog: gate.catalog(member.key),
+                rng: rng(`${frozen.plan.seed}/${each.world.copy}/live/${record.index}/${slot}`),
+                look: (action, input) => gate.look(member.key, action, input),
+                act: (action, input) => gate.act(member.key, action, input),
+              });
+            } catch (error) {
+              // One member's turn is lost. The world, and whoever is in it, goes on.
+              const why = error instanceof Error ? error.message : String(error);
+              log(`${key}: ${record.username} lost a turn (${why})`);
+            }
+            member.turns += 1;
+            // A turn takes time. The gate should count from where the world is now.
+            const after = await steady(key, () => opts.client.readWorld(worldId));
+            if (after) nows.set(worldId, new Date(after.now));
           }
-          member.turns += 1;
-          // A turn takes time. The gate should count from where the world is now.
-          const after = await steady(key, () => client.readWorld(worldId));
-          if (after) nows.set(worldId, new Date(after.now));
         }
-      }
 
-      await steady(key, () => readRecord(client, store, worldId));
-      const latest = (nows.get(worldId) ?? now).getTime();
-      if (seen.state === "closed") {
+        await steady(key, () => readRecord(opts.client, store, worldId));
+        const latest = (nows.get(worldId) ?? now).getTime();
+        if (seen.state === "closed") {
+          each.closed = true;
+          log(`${key}: closed, ${store.events(worldId).length} events`);
+          continue;
+        }
+        for (const [index] of each.members.entries()) {
+          const first = opens + (index * every) / each.members.length;
+          const slot = Math.max(0, Math.floor((latest - first) / every) + 1);
+          nextDue = Math.min(nextDue, first + slot * every - latest);
+        }
+        nextDue = Math.min(nextDue, Date.parse(times.closesAt) - latest);
+      } catch (error) {
+        // A refusal that isn't "not now": the platform won't show this world any more. Leave it,
+        // and go on with the others, which may have people in them.
         each.closed = true;
-        log(`${key}: closed, ${store.events(worldId).length} events`);
-        continue;
+        each.lost = true;
+        const why = error instanceof Error ? error.message : String(error);
+        log(`${key}: left, because the platform refused (${why})`);
       }
-      for (const [index] of each.members.entries()) {
-        const first = opens + (index * every) / each.members.length;
-        const slot = Math.max(0, Math.floor((latest - first) / every) + 1);
-        nextDue = Math.min(nextDue, first + slot * every - latest);
-      }
-      nextDue = Math.min(nextDue, Date.parse(times.closesAt) - latest);
     }
     if (signal?.aborted || running.every((each) => each.closed)) break;
     await wait(Math.min(LONGEST_WAIT_MS, Math.max(1000, nextDue)), signal);
   }
 
   const stillOpen = running.filter((each) => !each.closed);
+  const lost = running.filter((each) => each.lost).map((each) => each.world.key);
   for (const each of stillOpen) {
     // One more read, so what happened before the stop is kept. Not retried: the run is ending.
-    await readRecord(client, store, each.world.worldId).catch(() => {});
+    await readRecord(opts.client, store, each.world.worldId).catch(() => {});
   }
-  return { joinLink: link.url, stillOpen: stillOpen.map((each) => each.world.key) };
+  return { joinLink: link.url, stillOpen: stillOpen.map((each) => each.world.key), lost };
 }

@@ -25,7 +25,9 @@ Why each:
   be a person who isn't one, in the data and in the room. Truman refused it and was right.
 - **Withdrawal.** A platform that deletes a withdrawn person's events shouldn't have to keep a
   stub of each to satisfy the contract. Counts in a world's record can now go down. The Long
-  Commons drops its own copy when it reads the withdrawal (`RunStore.addEvents`).
+  Commons drops its own copy when it reads the withdrawal (`RunStore.addEvents`): their events,
+  whenever they arrive, and the contents of any model call in that world that quoted them. Only an
+  event by a `participant` counts as a withdrawal.
 - **The cast.** A scripted post comes due by its time, and nothing runs at that moment on a
   platform that works out its feed when asked. Whoever made the world has the script already.
 
