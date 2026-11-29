@@ -1,4 +1,5 @@
 ---
+
 type: note
 project: Long Commons
 status: active
@@ -75,18 +76,19 @@ docs/guides/running-on-truman.md
 
 Settles ADR 111's six differences. Each is a rule in the contract's tests and in the fake.
 
-| Difference | Contract 0.2 says | Who changes |
-|---|---|---|
-| A world or seat outside the grant's study | 404 `not-found`, the same whether or not it exists. `wrong-study` (403) stays for making a world from another study's version | Truman (it answers 403). See question 1 |
-| Stand-ins outside simulated worlds | Refused, 422 `invalid` | The contract and the fake |
-| After a withdrawal | The person's earlier events are gone. One `member.withdrawn` event, class `withdraw`, stays. An old cursor still works. Your answer 13 | The contract and the fake |
-| The platform's scripted cast | May be in the record, needn't be | The contract's wording only |
-| `read_thread` | Never required. The tests use `feedAction` | Nothing |
-| `cursor` isn't `id` | Already so | Nothing |
+| Difference                                | Contract 0.2 says                                                                                                                      | Who changes                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| A world or seat outside the grant's study | 404 `not-found`, the same whether or not it exists. `wrong-study` (403) stays for making a world from another study's version          | Truman (it answers 403). See question 1 |
+| Stand-ins outside simulated worlds        | Refused, 422 `invalid`                                                                                                                 | The contract and the fake               |
+| After a withdrawal                        | The person's earlier events are gone. One `member.withdrawn` event, class `withdraw`, stays. An old cursor still works. Your answer 13 | The contract and the fake               |
+| The platform's scripted cast              | May be in the record, needn't be                                                                                                       | The contract's wording only             |
+| `read_thread`                             | Never required. The tests use `feedAction`                                                                                             | Nothing                                 |
+| `cursor` isn't `id`                       | Already so                                                                                                                             | Nothing                                 |
 
 **Files:** `packages/contract/src/version.ts`, `packages/contract-tests/src/sections/seats.ts`, `record.ts`, `packages/fake-platform/src/store.ts`, `docs/adr/0007-contract-0-2.md`, `docs/guides/` (the platform guide).
 
 **Interfaces:**
+
 - Produces: `CONTRACT_VERSION = "0.2"`. `RecordEvent.wiped` now means only "removed since", never "withdrawn".
 
 - [ ] **Step 1: Tests first, in `sections/seats.ts`.** New test `a stand-in is refused in a world that isn't simulated`: `makeSeat(w.id, {username: "someone", kind: "stand-in"})` on an `openNow()` world rejects with status 422, code `invalid`. Change the three tests that seat a stand-in in a real-time world (lines 64, 209, 217) to `kind: "resident"`.
@@ -103,6 +105,7 @@ Design plan v1 section 8: when the record shows a withdrawal, the Long Commons w
 **Files:** `packages/commons/src/store.ts`, `store.test.ts`.
 
 **Interfaces:**
+
 - Consumes: `RunStore.addEvents(worldKey, events, cursor)` from phase 1a.
 - Produces: `addEvents` drops, from that world's kept events, every event whose `actor.pseudonym` matches a `withdraw` event in the page, and keeps the `withdraw` event. Gate rows and model calls are untouched (they're about seats, never people).
 
@@ -117,6 +120,7 @@ The suite needs things only a platform can do: add a person, have them post, wit
 **Files:** `packages/contract-tests/src/harness.ts`, `suite.ts`, new `packages/truman-check/src/truman.ts`, `truman.test.ts`, `README.md`.
 
 **Interfaces:**
+
 - Produces: `runContractSuite(make)` reads `GET /about` once and runs `clockSection` only when `doors.clock` is true, `seatsSection` only when `seats`, `recordSection` only when `record`. A skipped section is reported as skipped with the door's name, not passed.
 - Produces: `PlatformUnderTest.otherStudyGrant` stays required.
 - `packages/truman-check` exports nothing. Its one test file calls `runContractSuite` with a `PlatformUnderTest` built from the environment: `TRUMAN_URL`, `TRUMAN_GRANT`, `TRUMAN_OTHER_GRANT`, `TRUMAN_STUDY_VERSION`, `TRUMAN_ARM`, `TRUMAN_DIR` (a checkout, for `pnpm study withdraw`). With `TRUMAN_URL` unset the file is one skipped test that says how to run it.
@@ -132,11 +136,13 @@ The suite needs things only a platform can do: add a person, have them post, wit
 **Files:** `packages/commons/src/plan/schema.ts`, `plan/table.ts`, new `worlds/live.ts`, `live.test.ts`, new `minds/plain-script.ts`, `cli.ts`, `docs/adr/0008-real-time-worlds.md`.
 
 **Interfaces:**
+
 - Consumes: `createGate`, `Minds`, `RunStore`, `RunStopped`, `table()` from phase 1a.
 - Produces, in `Plan`: `copies.live: z.int().min(0).default(0)`, and an optional block
   `live: { minutes: number > 0, arrivalsCloseMinutes: number >= 0, turnEveryMinutes: number > 0, leadSeconds: int >= 0 (default 30) }`, required when `copies.live > 0`.
 - Produces: `table(plan)` rows gain `mode: "simulated" | "live"`, and live rows have keys like `few-l1`.
 - Produces:
+
   ```ts
   runLive(opts: {
     plan: FrozenPlan; client: CommonsClient; store: RunStore; minds: Minds;
@@ -148,6 +154,7 @@ The suite needs things only a platform can do: add a person, have them post, wit
 - Produces: `pnpm commons live <plan> --out <dir> --platform-url <url> [--minds script|model]`.
 
 How a live run goes:
+
 1. Checks `about`: contract `0.2`, and doors worlds, seats, record. Not the clock.
 2. Makes every live world with `simulated: false`, opening `leadSeconds` after the platform's `now`, all at the same time, with residents seated to the arm. No stand-ins.
 3. Makes one join link over all of them with the plan's `fill`, and prints it. Anyone who follows it is a person in the study.
@@ -206,9 +213,10 @@ Not done by this plan. For whoever is working in that repository.
 ## Questions for you
 
 **1. 403 or 404 for a world outside the grant's study?** The contract (phase 0) answers 404 `not-found` whether or not it exists. Truman answers 403 `wrong-study` whether or not it exists. Both hide the same thing. One has to move.
+
 - **(a) 404, and Truman changes.** A lab that mistypes an ID is told it wasn't found, which is true. `wrong-study` keeps one meaning: you asked for another study's version. **My pick.**
 - **(b) 403, and the contract changes.** No change to Truman's open pull request. The contract's tests, the fake, and the guide change here.
-**Answer:** (a), keep 404 and Truman changes (2026-11-29).
+  **Answer:** (a), keep 404 and Truman changes (2026-11-29).
 
 **2. Is part 1 worth doing before the clock?** It gets the Long Commons talking to a real Truman, and finds contract problems cheaply. But the exit Design plan v1 cares about is full simulated worlds, and that needs the clock. The other order: design and build the clock in Truman first, then run on Truman once, simulated. My pick is part 1 first: the clock's design would be guessing less, and real-time worlds are needed anyway for the human copies.
 **Answer:** Part 1 first (2026-11-29).

@@ -8,14 +8,14 @@ different. Each needed an answer: the contract moves, or Truman does.
 
 ## Decision
 
-| Where they differed | Contract 0.2 | Who changed |
-|---|---|---|
-| A world or seat outside the grant's study | 404 `not-found`, the same whether or not it exists. 403 `wrong-study` is only for asking to make a world from another study's version | Truman 3, which answered 403. Dominic's call, 2026-11-29 |
-| A stand-in in a world that isn't simulated | Refused, 422 `invalid` | The contract |
-| After a person withdraws | Their earlier events leave the record. One `member.withdrawn` event of class `withdraw` stays. A cursor from before still works | The contract. Dominic's call, 2026-11-28 |
-| The platform's scripted cast | May be in the record, needn't be | The contract's wording |
-| An action that reads one thread | Never required | Nothing: the tests only use `feedAction` |
-| An event's `cursor` isn't its `id` | Already so | Nothing |
+| Where they differed                        | Contract 0.2                                                                                                                          | Who changed                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| A world or seat outside the grant's study  | 404 `not-found`, the same whether or not it exists. 403 `wrong-study` is only for asking to make a world from another study's version | Truman 3, which answered 403. Dominic's call, 2026-11-29 |
+| A stand-in in a world that isn't simulated | Refused, 422 `invalid`                                                                                                                | The contract                                             |
+| After a person withdraws                   | Their earlier events leave the record. One `member.withdrawn` event of class `withdraw` stays. A cursor from before still works       | The contract. Dominic's call, 2026-11-28                 |
+| The platform's scripted cast               | May be in the record, needn't be                                                                                                      | The contract's wording                                   |
+| An action that reads one thread            | Never required                                                                                                                        | Nothing: the tests only use `feedAction`                 |
+| An event's `cursor` isn't its `id`         | Already so                                                                                                                            | Nothing                                                  |
 
 Why each:
 
