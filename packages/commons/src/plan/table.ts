@@ -12,6 +12,8 @@ export interface WorldRow {
   simulated: boolean;
   values: Record<string, string>;
   residents: number;
+  /** Who sets its residents' limits. */
+  steering: "nobody" | "community";
   /** A simulated world's people are stand-ins. Any other world has none. */
   standIns: number;
   /** A live world's times are empty until it's run: it opens a little after the run starts. */
@@ -35,7 +37,7 @@ export function table(frozen: FrozenPlan): WorldRow[] {
     closesAt: new Date(opens + plan.worlds.days * 24 * HOUR).toISOString(),
   };
   const rows: WorldRow[] = [];
-  for (const [arm, { residents, values }] of Object.entries(plan.arms)) {
+  for (const [arm, { residents, values, steering }] of Object.entries(plan.arms)) {
     for (const mode of ["simulated", "live", "human"] as const) {
       for (let copy = 1; copy <= plan.copies[mode]; copy++) {
         rows.push({
@@ -46,6 +48,7 @@ export function table(frozen: FrozenPlan): WorldRow[] {
           simulated: mode === "simulated",
           values: { ...values },
           residents,
+          steering,
           standIns: mode === "simulated" ? plan.worlds.size : 0,
           ...(mode === "live" ? { opensAt: "", arrivalsCloseAt: "", closesAt: "" } : times),
         });

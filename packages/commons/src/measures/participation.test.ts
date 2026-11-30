@@ -11,6 +11,7 @@ const world: WorldRecord = {
   simulated: true,
   values: {},
   residents: 1,
+  steering: "nobody",
   standIns: 2,
   opensAt: "2027-01-04T00:00:00.000Z",
   arrivalsCloseAt: "2027-01-04T12:00:00.000Z",

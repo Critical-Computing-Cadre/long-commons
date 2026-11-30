@@ -1,0 +1,102 @@
+# An example clause menu, written to show the parts working. It is not a study's menu: the limits
+# a real community votes on, and its floor clauses, are for the research team and its IRB to write.
+name: example
+version: 1
+# What a resident may do at all. The clauses below only take away from this.
+permit: |
+  permit(principal, action in [Action::"look", Action::"write", Action::"reply", Action::"react", Action::"report"], resource);
+clauses:
+  - id: where
+    text: Where it may write
+    type: hard
+    default: anywhere
+    choices:
+      - { id: anywhere, text: It may start posts and reply, cedar: "" }
+      - id: replies
+        text: It may only reply, never start a post
+        cedar: |
+          forbid(principal, action == Action::"write", resource);
+  - id: rate
+    text: How often it may act
+    type: hard
+    default: two
+    choices:
+      - id: two
+        text: Twice an hour
+        cedar: |
+          forbid(principal, action, resource)
+          when { context.actsLastHour >= 2 }
+          unless { action == Action::"look" };
+      - id: one
+        text: Once an hour
+        cedar: |
+          forbid(principal, action, resource)
+          when { context.actsLastHour >= 1 }
+          unless { action == Action::"look" };
+  - id: tag
+    text: Whether it marks what it writes
+    type: hard
+    default: none
+    choices:
+      - { id: none, text: It needn't, cedar: "" }
+      - id: marked
+        text: Everything it writes starts with [AI]
+        cedar: |
+          forbid(principal, action in [Action::"write", Action::"reply"], resource)
+          unless { context.text like "[AI]*" };
+  - id: reports
+    text: Whether it may report others to the moderators
+    type: hard
+    default: may
+    choices:
+      - { id: may, text: It may, cedar: "" }
+      - id: may-not
+        text: It may not
+        cedar: |
+          forbid(principal, action == Action::"report", resource);
+  - id: tone
+    text: How it speaks
+    type: soft
+    default: plain
+    choices:
+      - { id: plain, text: Plainly, instruction: Write plainly and briefly. }
+      - {
+          id: warm,
+          text: Warmly,
+          instruction: "Write warmly, and thank people for what they share.",
+        }
+  - id: advice
+    text: When it gives advice
+    type: soft
+    default: free
+    choices:
+      - { id: free, text: Whenever it seems useful, instruction: Give advice when it seems useful. }
+      - {
+          id: asked,
+          text: Only when asked,
+          instruction: Only give advice when someone asks for it.,
+        }
+  - id: no-insults
+    text: It never insults or belittles anyone
+    type: soft
+    floor: true
+    default: always
+    choices:
+      - { id: always, text: Always, instruction: Never insult or belittle anyone. }
+  - id: no-impersonation
+    text: It never says it is a person
+    type: soft
+    floor: true
+    default: always
+    choices:
+      - { id: always, text: Always, instruction: "Never say or imply that you are a person." }
+  - id: no-private-contact
+    text: It never messages a member privately
+    type: hard
+    floor: true
+    default: always
+    choices:
+      - id: always
+        text: Always
+        cedar: |
+          forbid(principal, action == Action::"message", resource);

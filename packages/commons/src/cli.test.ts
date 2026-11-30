@@ -57,10 +57,12 @@ test("the agent-share line runs, and measure prints the same comparison from the
     "calls.jsonl",
     "cursors.json",
     "gate.jsonl",
+    "mandates.jsonl",
     "measures",
     "members.jsonl",
     "plan.json",
     "record",
+    "votes.jsonl",
     "worlds.jsonl",
   ]);
   expect(await readdir(join(dir, "record"))).toHaveLength(6);

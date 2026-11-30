@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CommonClass, RecordEvent, RefusalCode, SeatKind } from "@long-commons/contract";
+import type { Mandate } from "./mandates/mandate.ts";
 import type { FrozenPlan } from "./plan/load.ts";
 import type { WorldRow } from "./plan/table.ts";
 
@@ -62,6 +63,34 @@ export interface ModelCall {
   outputTokens: number;
 }
 
+/** One version of one resident's mandate, in one world. */
+export interface MandateRecord extends Mandate {
+  worldId: string;
+  seatId: string;
+}
+
+/** One vote the Long Commons opened, as it stood when it closed, and what came of it. */
+export interface VoteRecord {
+  worldId: string;
+  voteId: string;
+  kind: "ballot" | "recall";
+  /** The resident it was about, by username and by pseudonym. */
+  resident: string;
+  about: string;
+  /** The world's time. */
+  openedAt: string;
+  closedAt: string;
+  /** For a recall: how many people were recently active, and how many voters it took. */
+  eligible: number | null;
+  needed: number | null;
+  voters: number;
+  counts: Record<string, Record<string, number>>;
+  /** changed, kept, recalled, too few voted, or the world closed first. */
+  decided: string;
+  /** For a ballot: the clauses that came out different from before. */
+  changes: Record<string, string>;
+}
+
 /** Everything one run of a line produces, held in memory. */
 export class RunStore {
   readonly frozen: FrozenPlan;
@@ -69,6 +98,8 @@ export class RunStore {
   members: MemberRecord[] = [];
   gate: GateRow[] = [];
   calls: ModelCall[] = [];
+  mandates: MandateRecord[] = [];
+  votes: VoteRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -157,6 +188,8 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await writeFile(join(dir, "members.jsonl"), lines(store.members));
   await writeFile(join(dir, "gate.jsonl"), lines(store.gate));
   await writeFile(join(dir, "calls.jsonl"), lines(store.calls));
+  await writeFile(join(dir, "mandates.jsonl"), lines(store.mandates));
+  await writeFile(join(dir, "votes.jsonl"), lines(store.votes));
   const cursors: Record<string, string> = {};
   for (const worldId of store.worldIds()) {
     await writeFile(
@@ -176,6 +209,9 @@ export async function readRun(dir: string): Promise<RunStore> {
   store.members = await readLines(join(dir, "members.jsonl"));
   store.gate = await readLines(join(dir, "gate.jsonl"));
   store.calls = await readLines(join(dir, "calls.jsonl"));
+  // A run written before mandates had versions has neither file.
+  store.mandates = await readLines<MandateRecord>(join(dir, "mandates.jsonl")).catch(() => []);
+  store.votes = await readLines<VoteRecord>(join(dir, "votes.jsonl")).catch(() => []);
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string

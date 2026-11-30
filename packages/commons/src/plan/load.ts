@@ -4,13 +4,17 @@ import { dirname, resolve } from "node:path";
 import { parse } from "yaml";
 import type { z } from "zod";
 import { cedarEngine } from "../gate/policy.ts";
+import { checkMenu, MenuFile } from "../mandates/menu.ts";
 import { MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
 
 /** A plan with the files it points to, read and checked, and a version that names exactly this content. */
 export interface FrozenPlan {
   plan: Plan;
   residents: ResidentFile;
-  mandate: MandateFile;
+  /** Hand-written clauses, for a plan without a menu. */
+  mandate: MandateFile | null;
+  /** The clause menu each resident's mandate is chosen from, for a plan with one. */
+  menu: MenuFile | null;
   standIns: StandInFile;
   version: string;
 }
@@ -41,9 +45,9 @@ function sorted(value: unknown): unknown {
 }
 
 export function versionOf(parts: Omit<FrozenPlan, "version">): string {
-  const { plan, residents, mandate, standIns } = parts;
+  const { plan, residents, mandate, menu, standIns } = parts;
   return createHash("sha256")
-    .update(JSON.stringify(sorted([plan, residents, mandate, standIns])))
+    .update(JSON.stringify(sorted([plan, residents, mandate, standIns, ...(menu ? [menu] : [])])))
     .digest("hex")
     .slice(0, 12);
 }
@@ -92,12 +96,16 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     ResidentFile,
     problems,
   );
-  const mandate = await readInto(
-    beside(plan.residents.mandate),
-    `mandate (${plan.residents.mandate})`,
-    MandateFile,
-    problems,
-  );
+  const mandateAt = plan.residents.mandate;
+  const mandate =
+    mandateAt === undefined
+      ? null
+      : await readInto(beside(mandateAt), `mandate (${mandateAt})`, MandateFile, problems);
+  const menuAt = plan.residents.menu;
+  const menu =
+    menuAt === undefined
+      ? null
+      : await readInto(beside(menuAt), `menu (${menuAt})`, MenuFile, problems);
   const standIns = await readInto(
     beside(plan.standIns.from),
     `stand-ins (${plan.standIns.from})`,
@@ -106,10 +114,33 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
   );
   if (mandate) {
     for (const problem of cedarEngine().check(mandate.clauses)) {
-      problems.push(`mandate (${plan.residents.mandate}): clause ${problem}`);
+      problems.push(`mandate (${mandateAt}): clause ${problem}`);
     }
   }
-  if (!residents || !mandate || !standIns || problems.length > 0) throw new PlanProblems(problems);
-  const parts = { plan, residents, mandate, standIns };
+  if (menu) {
+    for (const problem of checkMenu(menu, cedarEngine())) {
+      problems.push(`menu (${menuAt}): ${problem}`);
+    }
+    for (const id of plan.steering?.ballot.limits ?? []) {
+      const clause = menu.clauses.find((candidate) => candidate.id === id);
+      if (!clause) {
+        problems.push(`plan: steering.ballot.limits: the menu has no clause called ${id}.`);
+      } else if (clause.floor) {
+        problems.push(
+          `plan: steering.ballot.limits: ${id} is a floor clause, which no vote can change.`,
+        );
+      }
+    }
+  }
+  if (
+    !residents ||
+    mandate === undefined ||
+    menu === undefined ||
+    !standIns ||
+    problems.length > 0
+  ) {
+    throw new PlanProblems(problems);
+  }
+  const parts = { plan, residents, mandate, menu, standIns };
   return { ...parts, version: versionOf(parts) };
 }
