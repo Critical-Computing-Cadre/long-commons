@@ -12,5 +12,5 @@ arms:
   many: { residents: 6 }
 copies: { simulated: 1 }
 residents: { from: ../residents/helper.yaml, mandate: ../mandates/default.yaml }
-standIns: { from: ../stand-ins/neighbours.yaml }
+standIns: { from: stand-ins.yaml }
 measures: [participation]

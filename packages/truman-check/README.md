@@ -51,6 +51,14 @@ or most of the second one fails with "Too many calls".
 
 ## Where Truman 3 stands
 
+**2026-11-29, with the clock,** against a simulation copy of Truman 3 (`pnpm simulation`, its
+pull request 215, ADR 116), contract 0.2: **49 pass, 0 fail, none skipped.** Truman has every door
+the contract tests. To run against a copy, start it with `pnpm simulation`, set `DATABASE_URL` to
+what `pnpm simulation url` prints for the setup commands above, and use its port (3200 unless set)
+in `TRUMAN_URL`.
+
+A Truman that isn't a simulation copy says its clock door is closed, and skips those eight tests:
+
 **2026-11-29, later,** against `main` with `commons-seats` merged (Truman's pull request 208),
 contract 0.2: **41 pass, 0 fail, 8 skipped.** The three failures below are fixed, and asked too
 often Truman now answers `too-many-calls`.
