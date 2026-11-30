@@ -20,6 +20,8 @@ export interface Model {
 
 /** Room for a model that thinks before it answers. The answer itself is one small JSON object. */
 const MAX_TOKENS = 16_000;
+/** How many votes a visit may cast before a vote counts as one of the things it may do. */
+const MAX_VOTES = 24;
 
 function system(turn: Turn): string {
   const actions = turn.catalog.map((action) => ({
@@ -33,6 +35,11 @@ function system(turn: Turn): string {
     `About you: ${turn.persona}`,
     ...(turn.goals.length > 0
       ? [`Your goals:\n${turn.goals.map((g) => `- ${g}`).join("\n")}`]
+      : []),
+    ...(turn.instructions && turn.instructions.length > 0
+      ? [
+          `Limits your community has set for you:\n${turn.instructions.map((line) => `- ${line}`).join("\n")}`,
+        ]
       : []),
     "You visit the community now and then. On a visit you can look around as much as you need, and do a few things.",
     `What you can look at and do, each with the JSON Schema of its input:\n${JSON.stringify(actions, null, 2)}`,
@@ -73,14 +80,22 @@ export function modelMind(model: Model, store: RunStore): Mind {
   return {
     async takeTurn(turn: Turn) {
       const prompt = system(turn);
+      // Voting is taking part in the community, not one of the things a visit is limited to.
+      const mayVote = turn.catalog.some((entry) => entry.kind === "act" && entry.class === "vote");
       const messages: Message[] = [
         {
           role: "user",
-          content: `It is ${turn.now.toISOString()}. This is a visit. You may do up to ${turn.acts} thing${turn.acts === 1 ? "" : "s"}. Start by looking.`,
+          content: `It is ${turn.now.toISOString()}. This is a visit. You may do up to ${turn.acts} thing${turn.acts === 1 ? "" : "s"}. Start by looking.${
+            mayVote
+              ? " There may be votes open: look at them, and vote if you have a view. Voting doesn't count toward what you may do."
+              : ""
+          }`,
         },
       ];
       let acts = 0;
-      for (let step = 0; step < turn.acts + 4 && acts < turn.acts; step++) {
+      let votes = 0;
+      // A vote is a step of its own, up to a cap, so voting never buys more looking.
+      for (let step = 0; step - votes < turn.acts + 4 && acts < turn.acts; step++) {
         const answer = await model.complete({ system: prompt, messages, maxTokens: MAX_TOKENS });
         store.calls.push({
           worldId: turn.worldId,
@@ -111,7 +126,8 @@ export function modelMind(model: Model, store: RunStore): Mind {
         } else if (action.kind === "look") {
           told = report(await turn.look(name, input));
         } else {
-          acts += 1;
+          if (action.class !== "vote" || votes >= MAX_VOTES) acts += 1;
+          else votes += 1;
           told = report(await turn.act(name, input));
         }
         messages.push({ role: "assistant", content: answer.text }, { role: "user", content: told });

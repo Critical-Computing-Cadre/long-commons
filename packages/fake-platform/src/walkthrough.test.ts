@@ -73,3 +73,31 @@ test("three arms, residents, stand-ins, a moved clock, and a count by arm", asyn
     many: { resident: 3, "stand-in": 2, cast: 3 },
   });
 });
+
+test("a member reading a resident's profile sees the document put on it", async () => {
+  const platform = createFakePlatform();
+  const client = createCommonsClient({
+    baseUrl: "http://fake.platform",
+    grant: platform.grantFor("commons"),
+    fetch: (request) => platform.app.fetch(request),
+  });
+  const opensAt = new Date(platform.now().getTime() - 1000).toISOString();
+  const world = await client.makeWorld({
+    studyVersion: "commons@1",
+    arm: "none",
+    size: 2,
+    opensAt,
+    arrivalsCloseAt: opensAt,
+    closesAt: new Date(Date.parse(opensAt) + 86_400_000).toISOString(),
+    simulated: true,
+  });
+  const helper = await client.makeSeat(world.id, { username: "helper", kind: "resident" });
+  const neighbour = await client.makeSeat(world.id, { username: "neighbour", kind: "stand-in" });
+  const read = () =>
+    client.look(neighbour.id, { action: "read_profile", input: { username: "helper" } });
+  expect((await read()).result).toEqual({ username: "helper", pseudonym: helper.pseudonym });
+  await client.setDocument(helper.id, { title: "Mandate, version 1", text: "May post." });
+  expect((await read()).result).toMatchObject({
+    document: { title: "Mandate, version 1", text: "May post." },
+  });
+});

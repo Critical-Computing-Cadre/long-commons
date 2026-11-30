@@ -13,10 +13,14 @@ import { commons, createFakePlatform, type FakePlatform } from "@long-commons/fa
 export const EXAMPLE = join(import.meta.dirname, "../../../examples/agent-share");
 export const EXAMPLE_PLAN = join(EXAMPLE, "plan.yaml");
 
-/** A copy of the example line that a test can break. */
-export async function copyOfExample(): Promise<string> {
+/** The second example line, with a clause menu and steering. */
+export const STEERING = join(import.meta.dirname, "../../../examples/steering");
+export const STEERING_PLAN = join(STEERING, "plan.yaml");
+
+/** A copy of an example line that a test can break. */
+export async function copyOfExample(from: string = EXAMPLE): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "commons-plan-"));
-  await cp(EXAMPLE, dir, { recursive: true });
+  await cp(from, dir, { recursive: true });
   return dir;
 }
 

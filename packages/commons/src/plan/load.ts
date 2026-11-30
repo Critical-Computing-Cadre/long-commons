@@ -4,13 +4,17 @@ import { dirname, resolve } from "node:path";
 import { parse } from "yaml";
 import type { z } from "zod";
 import { cedarEngine } from "../gate/policy.ts";
+import { checkMenu, MenuFile } from "../mandates/menu.ts";
 import { MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
 
 /** A plan with the files it points to, read and checked, and a version that names exactly this content. */
 export interface FrozenPlan {
   plan: Plan;
   residents: ResidentFile;
-  mandate: MandateFile;
+  /** Hand-written clauses, for a plan without a menu. */
+  mandate: MandateFile | null;
+  /** The clause menu each resident's mandate is chosen from, for a plan with one. */
+  menu: MenuFile | null;
   standIns: StandInFile;
   version: string;
 }
@@ -41,9 +45,20 @@ function sorted(value: unknown): unknown {
 }
 
 export function versionOf(parts: Omit<FrozenPlan, "version">): string {
-  const { plan, residents, mandate, standIns } = parts;
+  const { residents, mandate, menu, standIns } = parts;
+  // What a plan from before steering couldn't say is left out when it's the default, so such a
+  // plan keeps the version it always had.
+  const plan = {
+    ...parts.plan,
+    arms: Object.fromEntries(
+      Object.entries(parts.plan.arms).map(([name, { steering, ...arm }]) => [
+        name,
+        steering === "nobody" ? arm : { ...arm, steering },
+      ]),
+    ),
+  };
   return createHash("sha256")
-    .update(JSON.stringify(sorted([plan, residents, mandate, standIns])))
+    .update(JSON.stringify(sorted([plan, residents, mandate, standIns, ...(menu ? [menu] : [])])))
     .digest("hex")
     .slice(0, 12);
 }
@@ -92,12 +107,16 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     ResidentFile,
     problems,
   );
-  const mandate = await readInto(
-    beside(plan.residents.mandate),
-    `mandate (${plan.residents.mandate})`,
-    MandateFile,
-    problems,
-  );
+  const mandateAt = plan.residents.mandate;
+  const mandate =
+    mandateAt === undefined
+      ? null
+      : await readInto(beside(mandateAt), `mandate (${mandateAt})`, MandateFile, problems);
+  const menuAt = plan.residents.menu;
+  const menu =
+    menuAt === undefined
+      ? null
+      : await readInto(beside(menuAt), `menu (${menuAt})`, MenuFile, problems);
   const standIns = await readInto(
     beside(plan.standIns.from),
     `stand-ins (${plan.standIns.from})`,
@@ -106,10 +125,57 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
   );
   if (mandate) {
     for (const problem of cedarEngine().check(mandate.clauses)) {
-      problems.push(`mandate (${plan.residents.mandate}): clause ${problem}`);
+      problems.push(`mandate (${mandateAt}): clause ${problem}`);
     }
   }
-  if (!residents || !mandate || !standIns || problems.length > 0) throw new PlanProblems(problems);
-  const parts = { plan, residents, mandate, standIns };
+  if (menu) {
+    for (const problem of checkMenu(menu, cedarEngine())) {
+      problems.push(`menu (${menuAt}): ${problem}`);
+    }
+    for (const id of plan.steering?.ballot.limits ?? []) {
+      const clause = menu.clauses.find((candidate) => candidate.id === id);
+      if (!clause) {
+        problems.push(`plan: steering.ballot.limits: the menu has no clause called ${id}.`);
+      } else if (clause.floor) {
+        problems.push(
+          `plan: steering.ballot.limits: ${id} is a floor clause, which no vote can change.`,
+        );
+      }
+    }
+  }
+  const { steering } = plan;
+  if (steering) {
+    const hours = plan.worlds.days * 24;
+    const closes = steering.ballot.atHour + steering.ballot.openHours;
+    if (closes > hours) {
+      problems.push(
+        `plan: steering.ballot: the ballot closes at hour ${closes}, and a world closes at hour ${hours}. A ballot cut short decides nothing.`,
+      );
+    }
+    if (steering.recall.fromDay > Math.ceil(plan.worlds.days)) {
+      problems.push(
+        `plan: steering.recall.fromDay: a world lasts ${plan.worlds.days} days, so no recall could be raised.`,
+      );
+    }
+    if (steering.recall.min > plan.worlds.size) {
+      problems.push(
+        `plan: steering.recall.min: a world has ${plan.worlds.size} people, so no recall could pass.`,
+      );
+    }
+    const limits = steering.ballot.limits;
+    for (const id of new Set(limits.filter((limit, at) => limits.indexOf(limit) !== at))) {
+      problems.push(`plan: steering.ballot.limits: ${id} is there twice.`);
+    }
+  }
+  if (
+    !residents ||
+    mandate === undefined ||
+    menu === undefined ||
+    !standIns ||
+    problems.length > 0
+  ) {
+    throw new PlanProblems(problems);
+  }
+  const parts = { plan, residents, mandate, menu, standIns };
   return { ...parts, version: versionOf(parts) };
 }

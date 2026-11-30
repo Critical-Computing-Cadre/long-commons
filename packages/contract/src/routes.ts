@@ -7,12 +7,16 @@ import {
   JoinLink,
   LookRequest,
   LookResult,
+  Motions,
   NewJoinLink,
   NewSeat,
+  NewVote,
   NewWorld,
   RecordPage,
   Refusal,
   Seat,
+  SeatDocument,
+  Vote,
   World,
 } from "./schemas.ts";
 
@@ -35,6 +39,7 @@ const refusals = {
 
 const worldId = z.object({ worldId: z.string() });
 const seatId = z.object({ seatId: z.string() });
+const voteId = z.object({ worldId: z.string(), voteId: z.string() });
 
 type Method = "get" | "post" | "delete";
 
@@ -122,6 +127,36 @@ export const routes = {
     params: worldId,
     query: RecordQuery,
   }),
+
+  // The civic door. A platform without it has none of these.
+  setDocument: route(
+    "post",
+    "/seats/{seatId}/document",
+    "Put a document on a seat's profile, in place of any there",
+    Seat,
+    { params: seatId, body: SeatDocument },
+  ),
+  openVote: route("post", "/worlds/{worldId}/votes", "Open a vote for a world", Vote, {
+    params: worldId,
+    body: NewVote,
+  }),
+  readVote: route("get", "/worlds/{worldId}/votes/{voteId}", "Read a vote and its counts", Vote, {
+    params: voteId,
+  }),
+  closeVote: route(
+    "post",
+    "/worlds/{worldId}/votes/{voteId}/close",
+    "Close a vote before its time",
+    Vote,
+    { params: voteId },
+  ),
+  setMotions: route(
+    "post",
+    "/worlds/{worldId}/motions",
+    "Say what members of a world may raise, in place of any list there",
+    Motions,
+    { params: worldId, body: Motions },
+  ),
 
   moveClock: route("post", "/worlds/{worldId}/clock", "Move a simulated world's clock", World, {
     params: worldId,

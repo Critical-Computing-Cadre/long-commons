@@ -65,6 +65,12 @@ export async function runLive(opts: {
   const { live } = frozen.plan;
   const rows = table(frozen).filter((row) => row.mode === "live");
   if (!live || rows.length === 0) throw new Error("This plan has no live worlds to run.");
+  // Steering runs on a world's hours, which only the simulated manager counts so far.
+  if (frozen.menu) {
+    throw new Error(
+      "A plan whose residents have a clause menu can't run live yet. Run its simulated worlds.",
+    );
+  }
   /**
    * Asks until the platform answers. A refusal is an answer, except one that says it was asked too
    * often. Gives up only when stopped.

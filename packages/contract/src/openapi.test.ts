@@ -14,5 +14,5 @@ test("every route is under /commons/v0 and needs a grant", () => {
   };
   expect(Object.keys(doc.paths).every((p) => p.startsWith("/commons/v0/"))).toBe(true);
   expect(doc.security).toEqual([{ grant: [] }]);
-  expect(Object.keys(doc.paths)).toHaveLength(16);
+  expect(Object.keys(doc.paths)).toHaveLength(21);
 });

@@ -1,0 +1,21 @@
+# The second reference line: who steers the residents. In `fixed` worlds nobody does, and each
+# resident keeps the menu's defaults. In `community` worlds the people vote on four limits for
+# each resident on the first day, and can recall one from the second. The numbers for the ballot
+# and the recall are the ones in the Many Worlds proposal.
+line: steering
+community: { platform: fake, study: commons, version: "commons@1" }
+start: "2027-01-04T00:00:00Z"
+seed: 1
+worlds: { size: 6, days: 3, arrivalsCloseHours: 12 }
+arms:
+  fixed: { residents: 4 }
+  community: { residents: 4, steering: community }
+copies: { simulated: 2 }
+residents: { from: residents/helper.yaml, menu: menu.yaml }
+standIns: { from: stand-ins/neighbours.yaml }
+steering:
+  ballot: { atHour: 1, openHours: 24, limits: [where, rate, tag, tone] }
+  # A recall passes if a third of the people active in the last day vote, at least four of them,
+  # and more than half of those say recall.
+  recall: { fromDay: 2, oneIn: 3, min: 4, openHours: 24, activeHours: 24 }
+measures: [participation, steering, refusals]

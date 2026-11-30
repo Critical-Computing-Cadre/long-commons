@@ -12,6 +12,8 @@ export interface PolicyRequest {
   action: string;
   /** How many things this seat did in the hour before, by the world's clock. */
   actsLastHour: number;
+  /** What it's writing, if the action has a text. Empty otherwise. */
+  text: string;
 }
 
 export interface PolicyDecision {
@@ -31,7 +33,7 @@ export const NOT_PERMITTED = "not-permitted";
 
 /**
  * Cedar, run in this process. A seat is the principal, the common class is the action, the world
- * is the resource, and the context carries `actionName`, `kind`, and `actsLastHour`.
+ * is the resource, and the context carries `actionName`, `kind`, `actsLastHour`, and `text`.
  */
 export function cedarEngine(): PolicyEngine {
   return {
@@ -50,7 +52,7 @@ export function cedarEngine(): PolicyEngine {
             principal: { type: "Seat", id: "check" },
             action: { type: "Action", id: tried },
             resource: { type: "World", id: "check" },
-            context: { actionName: "check", kind: "resident", actsLastHour: 0 },
+            context: { actionName: "check", kind: "resident", actsLastHour: 0, text: "" },
             policies: { staticPolicies: { [name]: policy } },
             entities: [],
           });
@@ -76,6 +78,7 @@ export function cedarEngine(): PolicyEngine {
           actionName: request.action,
           kind: request.kind,
           actsLastHour: request.actsLastHour,
+          text: request.text,
         },
         policies: { staticPolicies: clauses },
         entities: [],

@@ -25,7 +25,32 @@ export const Arm = z.strictObject({
   residents: z.int().min(0),
   /** Named values the platform's study can read, beside the arm. */
   values: z.record(z.string(), z.string()).default({}),
+  /** Who sets the residents' limits in this arm's worlds. */
+  steering: z.enum(["nobody", "community"]).default("nobody"),
 });
+
+/** When the people of a world vote on their residents' limits, and how a recall passes. */
+export const Steering = z.strictObject({
+  ballot: z.strictObject({
+    /** Hours after a world opens. */
+    atHour: z.int().min(0),
+    openHours: z.number().positive(),
+    /** The clauses of the menu each resident's ballot has. */
+    limits: z.array(Slug).min(1),
+  }),
+  recall: z.strictObject({
+    /** The first day a recall can be raised. The day a world opens is day 1. */
+    fromDay: z.int().min(1),
+    /** One in this many of the recently active people have to vote. 3 is a third. */
+    oneIn: z.int().min(1),
+    /** And never fewer voters than this. */
+    min: z.int().min(1),
+    openHours: z.number().positive(),
+    /** Someone is recently active if they did anything in the last this many hours. */
+    activeHours: z.number().positive(),
+  }),
+});
+export type Steering = z.infer<typeof Steering>;
 
 /** The declaration of a line: every world it has, and what differs between them. */
 export const Plan = z
@@ -74,10 +99,37 @@ export const Plan = z
     batches: z.int().min(1).default(1),
     fill: z.enum(["balanced", "in-order"]).default("balanced"),
     /** Paths beside the plan file. */
-    residents: z.strictObject({ from: z.string().min(1), mandate: z.string().min(1) }),
+    residents: z
+      .strictObject({
+        from: z.string().min(1),
+        /** A file of Cedar clauses, written by hand. */
+        mandate: z.string().min(1).optional(),
+        /** Or a clause menu, which each resident's mandate is chosen from. */
+        menu: z.string().min(1).optional(),
+      })
+      .refine((residents) => (residents.mandate === undefined) !== (residents.menu === undefined), {
+        message: "Residents have a mandate or a menu, not both, and one of them.",
+      }),
     standIns: z.strictObject({ from: z.string().min(1) }),
-    measures: z.array(z.enum(["participation"])).min(1),
+    steering: Steering.optional(),
+    measures: z.array(z.enum(["participation", "steering", "refusals"])).min(1),
   })
+  .refine(
+    (plan) =>
+      plan.steering !== undefined ||
+      Object.values(plan.arms).every((arm) => arm.steering === "nobody"),
+    {
+      message: "An arm steered by its community needs a steering block: the ballot and the recall.",
+      path: ["steering"],
+    },
+  )
+  .refine(
+    (plan) =>
+      plan.residents.menu !== undefined ||
+      (plan.steering === undefined &&
+        Object.values(plan.arms).every((arm) => arm.steering === "nobody")),
+    { message: "Steering needs residents with a menu, not a mandate file.", path: ["steering"] },
+  )
   .refine((plan) => plan.copies.live === 0 || plan.live !== undefined, {
     message: "A plan with live copies needs a live block: how many minutes, and how often a turn.",
     path: ["live"],

@@ -8,13 +8,18 @@ import {
   JoinLink,
   type LookRequest,
   LookResult,
+  type Motion,
+  Motions,
   type NewJoinLink,
   type NewSeat,
+  type NewVote,
   type NewWorld,
   RecordPage,
   Refusal,
   type RefusalCode,
   Seat,
+  type SeatDocument,
+  Vote,
   World,
 } from "./schemas.ts";
 
@@ -58,6 +63,11 @@ export interface CommonsClient {
   removeSeat(seatId: string): Promise<Seat>;
   readRecord(worldId: string, query?: { after?: string; limit?: number }): Promise<RecordPage>;
   moveClock(worldId: string, to: string): Promise<World>;
+  setDocument(seatId: string, document: SeatDocument): Promise<Seat>;
+  openVote(worldId: string, vote: NewVote): Promise<Vote>;
+  readVote(worldId: string, voteId: string): Promise<Vote>;
+  closeVote(worldId: string, voteId: string): Promise<Vote>;
+  setMotions(worldId: string, motions: Motion[]): Promise<Motion[]>;
 }
 
 export function createCommonsClient(opts: {
@@ -135,5 +145,13 @@ export function createCommonsClient(opts: {
       return call("GET", `/worlds/${id(worldId)}/record${qs}`, RecordPage);
     },
     moveClock: (worldId, to) => call("POST", `/worlds/${id(worldId)}/clock`, World, { to }),
+    setDocument: (seatId, document) =>
+      call("POST", `/seats/${id(seatId)}/document`, Seat, document),
+    openVote: (worldId, vote) => call("POST", `/worlds/${id(worldId)}/votes`, Vote, vote),
+    readVote: (worldId, voteId) => call("GET", `/worlds/${id(worldId)}/votes/${id(voteId)}`, Vote),
+    closeVote: (worldId, voteId) =>
+      call("POST", `/worlds/${id(worldId)}/votes/${id(voteId)}/close`, Vote),
+    setMotions: async (worldId, motions) =>
+      (await call("POST", `/worlds/${id(worldId)}/motions`, Motions, { motions })).motions,
   };
 }

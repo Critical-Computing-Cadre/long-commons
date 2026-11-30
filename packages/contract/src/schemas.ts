@@ -75,12 +75,21 @@ const seatFields = {
 export const NewSeat = z.object(seatFields);
 export type NewSeat = z.infer<typeof NewSeat>;
 
+/** Something a seat's neighbours can read on its profile, such as a resident's mandate. */
+export const SeatDocument = z.object({
+  title: z.string().min(1).max(200),
+  text: z.string().max(20_000),
+});
+export type SeatDocument = z.infer<typeof SeatDocument>;
+
 export const Seat = z.strictObject({
   ...seatFields,
   id: z.string(),
   worldId: z.string(),
   pseudonym: z.string(),
   paused: z.boolean(),
+  /** Set through the civic door, if the platform has it. */
+  document: SeatDocument.optional(),
 });
 export type Seat = z.infer<typeof Seat>;
 
@@ -137,6 +146,53 @@ export const RecordPage = z.object({
 });
 export type RecordPage = z.infer<typeof RecordPage>;
 
+const voteFields = {
+  title: z.string().min(1).max(200),
+  /** The pseudonym of the member this vote is about, if it's about one. */
+  about: z.string().optional(),
+  /** What's being decided. A voter picks one choice for each item. */
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        text: z.string().min(1),
+        choices: z.array(z.object({ id: z.string().min(1), text: z.string().min(1) })).min(2),
+      }),
+    )
+    .min(1),
+  /** How many voters it takes to count, so the platform can show it. The caller decides what passed. */
+  needed: z.int().min(1).optional(),
+  /** By the world's clock. A vote also closes when its world does. */
+  closesAt: Time,
+};
+
+/** A vote for a world. People and stand-ins vote. Residents and the platform's cast don't. */
+export const NewVote = z.object(voteFields);
+export type NewVote = z.infer<typeof NewVote>;
+
+export const Vote = z.strictObject({
+  ...voteFields,
+  id: z.string(),
+  worldId: z.string(),
+  state: z.enum(["open", "closed"]),
+  /** How many members have voted on at least one item. */
+  voters: z.int().min(0),
+  /** For each item, how many chose each choice. A member's latest choice is the one counted. */
+  counts: z.record(z.string(), z.record(z.string(), z.int().min(0))),
+});
+export type Vote = z.infer<typeof Vote>;
+
+/** Something a member of a world may ask for, such as a recall. Raising one is an event. */
+export const Motion = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1).max(200),
+  about: z.string().optional(),
+});
+export type Motion = z.infer<typeof Motion>;
+
+export const Motions = z.object({ motions: z.array(Motion) });
+export type Motions = z.infer<typeof Motions>;
+
 export const About = z.object({
   contract: z.string(),
   platform: z.string(),
@@ -166,6 +222,8 @@ export const RefusalCode = z.enum([
   "rule",
   /** Asked too often. Nothing was done, and the same call can be made again later. */
   "too-many-calls",
+  /** The vote has closed. */
+  "vote-closed",
 ]);
 export type RefusalCode = z.infer<typeof RefusalCode>;
 

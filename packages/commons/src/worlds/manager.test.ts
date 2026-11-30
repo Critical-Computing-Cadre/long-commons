@@ -1,8 +1,11 @@
+import { createCommonsClient } from "@long-commons/contract";
+import { createFakePlatform } from "@long-commons/fake-platform";
 import { beforeAll, expect, test } from "vitest";
 import { forumResident, forumStandIn } from "../minds/forum-script.ts";
+import type { Mind } from "../minds/mind.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
-import { EXAMPLE_PLAN, fakeClient } from "../testing.ts";
+import { EXAMPLE_PLAN, fakeClient, STEERING_PLAN } from "../testing.ts";
 import { RunStopped, runLine } from "./manager.ts";
 
 const minds = () => ({ resident: forumResident(), standIn: forumStandIn() });
@@ -202,7 +205,7 @@ test("a stand-in's hour is the hour of the day, whenever the world opens", async
   const late = structuredClone(frozen);
   late.plan.start = "2027-01-04T06:00:00Z";
   late.plan.copies.simulated = 1;
-  late.plan.arms = { none: { residents: 0, values: {} } };
+  late.plan.arms = { none: { residents: 0, values: {}, steering: "nobody" } };
   const fresh = new RunStore(late);
   await runLine({ frozen: late, client: fakeClient().client, minds: minds(), store: fresh });
   const marta = fresh.members.find((member) => member.username === "marta");
@@ -235,6 +238,98 @@ test("a mind is handed a turn with no grant, no client, and no seat key in it", 
     store: new RunStore(one),
   });
   expect(new Set(seen)).toEqual(
-    new Set(["act,acts,catalog,first,goals,look,now,persona,rng,seat,worldId"]),
+    new Set(["act,acts,catalog,first,goals,instructions,look,now,persona,rng,seat,worldId"]),
   );
 });
+
+/** The steering example, cut to one copy of each arm. */
+async function steeringPlan(): Promise<FrozenPlan> {
+  const plan = structuredClone(await loadPlan(STEERING_PLAN));
+  plan.plan.copies.simulated = 1;
+  return plan;
+}
+
+test("a line with a menu gives every resident a mandate, and a community world holds its ballot", async () => {
+  const steered = await steeringPlan();
+  const fresh = new RunStore(steered);
+  await runLine({ frozen: steered, client: fakeClient().client, minds: minds(), store: fresh });
+  const versions = (key: string) => {
+    const world = fresh.worlds.find((each) => each.key === key);
+    return fresh.mandates
+      .filter((mandate) => mandate.worldId === world?.worldId && mandate.resident === "helper-1")
+      .map((mandate) => mandate.cause.kind);
+  };
+  expect(versions("fixed-s1")).toEqual(["start"]);
+  expect(versions("community-s1").slice(0, 2)).toEqual(["start", "ballot"]);
+  const community = fresh.worlds.find((each) => each.key === "community-s1");
+  const ballots = fresh.votes.filter(
+    (vote) => vote.worldId === community?.worldId && vote.kind === "ballot",
+  );
+  expect(ballots).toHaveLength(4);
+  expect(fresh.votes.some((vote) => vote.worldId !== community?.worldId)).toBe(false);
+  expect(fresh.gate.filter((row) => row.mandate === "helper-1@2").length).toBeGreaterThan(0);
+});
+
+test("a line with a menu is refused, before anything is made, where there's no civic door", async () => {
+  const steered = await steeringPlan();
+  const platform = createFakePlatform({
+    start: new Date("2027-01-03T00:00:00Z"),
+    civicDoor: false,
+  });
+  const client = createCommonsClient({
+    baseUrl: "http://fake.platform",
+    grant: platform.grantFor("commons"),
+    fetch: (request) => platform.app.fetch(request),
+  });
+  const fresh = new RunStore(steered);
+  await expect(runLine({ frozen: steered, client, minds: minds(), store: fresh })).rejects.toThrow(
+    /doesn't offer civic/,
+  );
+  expect(fresh.worlds).toEqual([]);
+});
+
+test("a recalled resident gets no more turns, and the others go on", async () => {
+  const steered = await steeringPlan();
+  steered.plan.arms = { community: steered.plan.arms.community ?? never() };
+  const fresh = new RunStore(steered);
+  const day = (now: Date) =>
+    Math.floor((now.getTime() - Date.parse(steered.plan.start)) / 86_400_000) + 1;
+  const standIn: Mind = {
+    async takeTurn(turn) {
+      if (day(turn.now) >= 2) await turn.act("raise_motion", { motionId: "recall-helper-1" });
+      const seen = await turn.look("read_votes", {});
+      const votes = seen.ok
+        ? (seen.result as { votes: { id: string; items: { id: string }[] }[] }).votes
+        : [];
+      for (const vote of votes) {
+        if (vote.items[0]?.id !== "recall") continue;
+        await turn.act("cast_vote", { voteId: vote.id, itemId: "recall", choiceId: "recall" });
+      }
+    },
+  };
+  const resident: Mind = {
+    async takeTurn(turn) {
+      await turn.act("post", { text: `[AI] Hello from ${turn.seat.username}.` });
+    },
+  };
+  await runLine({
+    frozen: steered,
+    client: fakeClient().client,
+    minds: { resident, standIn },
+    store: fresh,
+  });
+  const recall = fresh.votes.find((vote) => vote.kind === "recall" && vote.resident === "helper-1");
+  expect(recall).toMatchObject({ decided: "recalled", eligible: 6, needed: 4, voters: 6 });
+  const seat = (username: string) =>
+    fresh.members.find((member) => member.username === username)?.seatId;
+  const after = (username: string) =>
+    fresh.gate.filter((row) => row.seatId === seat(username) && row.at > (recall?.closedAt ?? ""))
+      .length;
+  expect(after("helper-1")).toBe(0);
+  expect(after("helper-2")).toBeGreaterThan(0);
+  expect(fresh.votes.filter((vote) => vote.kind === "recall")).toHaveLength(1);
+});
+
+function never(): never {
+  throw new Error("The steering example has no community arm.");
+}

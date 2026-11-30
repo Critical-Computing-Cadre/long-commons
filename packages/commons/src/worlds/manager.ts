@@ -4,6 +4,7 @@ import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { type Mind, rng } from "../minds/mind.ts";
 import type { FrozenPlan } from "../plan/load.ts";
 import { table, type WorldRow } from "../plan/table.ts";
+import { createSteering } from "../steering/steering.ts";
 import type { MemberRecord, RunStore } from "../store.ts";
 
 /** Who plays the residents, and who plays the people. */
@@ -30,6 +31,10 @@ export interface Member {
   key: string;
   persona: string;
   goals: string[];
+  /** The soft limits of its mandate, as it's told them. */
+  instructions: string[];
+  /** True once a recall has paused it. It gets no more turns. */
+  paused: boolean;
   acts: number;
   turns: number;
   /** Whether it has a turn now: `hour` counts from the world's opening, `now` is its clock. */
@@ -48,7 +53,13 @@ export async function runLine(opts: {
   const { frozen, client, minds, store } = opts;
   const log = opts.log ?? (() => {});
 
-  await checkPlatform(client, ["worlds", "seats", "record", "clock"], "a simulated line", log);
+  // A mandate from a menu is shown on a profile and voted on, which need the civic door.
+  await checkPlatform(
+    client,
+    ["worlds", "seats", "record", "clock", ...(frozen.menu ? (["civic"] as const) : [])],
+    frozen.menu ? "a simulated line with a clause menu" : "a simulated line",
+    log,
+  );
 
   const clocks = new Map<string, Date>();
   const gate = createGate({
@@ -63,6 +74,7 @@ export async function runLine(opts: {
   });
 
   const read = (worldId: string) => readRecord(client, store, worldId);
+  const steering = frozen.menu ? createSteering({ frozen, client, gate, store }) : null;
 
   for (const row of table(frozen).filter((world) => world.simulated)) {
     let worldId: string | undefined;
@@ -88,6 +100,7 @@ export async function runLine(opts: {
       log(`${row.key}: made`);
       const members = await seatMembers(worldId, row, frozen, client, gate, store);
       const opens = Date.parse(row.opensAt);
+      await steering?.start(worldId, row, members, new Date(opens));
       const hours = Math.round((Date.parse(row.closesAt) - opens) / HOUR);
 
       for (let hour = 0; hour < hours; hour++) {
@@ -95,7 +108,8 @@ export async function runLine(opts: {
         if (hour > 0) await client.moveClock(worldId, now.toISOString());
         clocks.set(worldId, now);
         await read(worldId);
-        for (const member of members.filter((each) => each.due(hour, now))) {
+        await steering?.step(worldId, now);
+        for (const member of members.filter((each) => each.due(hour, now) && !each.paused)) {
           const { record, key } = member;
           const mind = record.kind === "resident" ? minds.resident : minds.standIn;
           await mind.takeTurn({
@@ -103,6 +117,7 @@ export async function runLine(opts: {
             worldId,
             persona: member.persona,
             goals: member.goals,
+            instructions: member.instructions,
             now,
             acts: member.acts,
             first: member.turns === 0,
@@ -120,7 +135,10 @@ export async function runLine(opts: {
       await client.moveClock(worldId, row.closesAt);
       clocks.set(worldId, new Date(row.closesAt));
       await read(worldId);
+      const closes = new Date(row.closesAt);
+      await steering?.step(worldId, closes);
       await client.closeWorld(worldId);
+      await steering?.finish(worldId, closes);
       log(`${row.key}: closed, ${store.events(worldId).length} events`);
     } catch (error) {
       // Keep whatever the world did before it stopped.
@@ -133,7 +151,7 @@ export async function runLine(opts: {
 /** Checks a platform speaks this contract and has the doors a run needs, before anything is made. */
 export async function checkPlatform(
   client: CommonsClient,
-  doors: ("worlds" | "seats" | "record" | "clock")[],
+  doors: ("worlds" | "seats" | "record" | "clock" | "civic")[],
   what: string,
   log: (line: string) => void,
 ): Promise<void> {
@@ -202,7 +220,7 @@ export async function seatMembers(
       kind: "resident",
       index,
       persona: residents.name,
-      mandate: `${mandate.name}@${mandate.version}`,
+      mandate: mandate ? `${mandate.name}@${mandate.version}` : null,
     };
     // Residents take turns at the same pace, spread over the gap between turns.
     const offset = Math.floor((index * residents.everyHours) / row.residents);
@@ -211,6 +229,8 @@ export async function seatMembers(
       key: await gate.admit(made, mandate),
       persona: residents.persona,
       goals: residents.goals,
+      instructions: [],
+      paused: false,
       acts: residents.actsPerTurn,
       turns: 0,
       due: (hour) => hour >= offset && (hour - offset) % residents.everyHours === 0,
@@ -244,6 +264,8 @@ export async function seatMembers(
       key: await gate.admit(made, null),
       persona: persona.persona,
       goals: [],
+      instructions: [],
+      paused: false,
       acts: session.acts,
       turns: 0,
       due: (_, now) => now.getUTCHours() === visits,

@@ -13,13 +13,19 @@ through a small contract.
 
 ## Where it is
 
-Phase 1b. A line runs from one command, two ways: as simulated worlds on a moved clock (on the
+Phase 2a. A line runs from one command, two ways: as simulated worlds on a moved clock (on the
 fake platform, or a simulation copy of Truman 3), and as short real-time worlds that people can
-walk into (on any platform that offers worlds, seats, and the record). A plan file, a table of worlds, a gate that checks each
-resident's mandate, members played by a script or a model, and one measure compared across arms.
-It doesn't run a study with people yet. Truman 3 passes all of the contract's tests
-([how](docs/guides/running-on-truman.md)). The
-design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
+walk into (on any platform that offers worlds, seats, and the record). A plan file, a table of
+worlds, a gate that checks each resident's mandate, members played by a script or a model, and
+measures compared across arms.
+
+A community can now steer its residents, on the fake platform: a mandate is choices from a clause
+menu, the people of a world vote on them, and they can recall a resident
+([how](docs/guides/steering.md)).
+
+It doesn't run a study with people yet. Truman 3 passes the contract's tests for worlds, seats,
+the record, and the clock ([how](docs/guides/running-on-truman.md)), and doesn't have the civic
+door. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
 
 ## What's here
 
@@ -63,6 +69,10 @@ about 100 visits a world, each a few model calls.
 A **mandate** is a resident's limits, one Cedar policy for each clause
 (`examples/agent-share/mandates/default.yaml`). The gate checks it before anything reaches the
 platform, and a refusal names the clause. See `runs/first/gate.jsonl`.
+
+A line can instead give its residents a **clause menu**: limits in plain words, each with a few
+choices, that the people of a world vote on. `examples/steering` does, and
+[the steering guide](docs/guides/steering.md) walks through it.
 
 **Live worlds** run in real time, for minutes, with residents and whoever follows the join link.
 A plan asks for them with `copies.live` and a `live` block

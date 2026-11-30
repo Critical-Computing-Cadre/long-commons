@@ -1,4 +1,4 @@
-import type { CatalogAction, CommonClass } from "@long-commons/contract";
+import type { ActorKind, CatalogAction, CommonClass } from "@long-commons/contract";
 import { z } from "zod";
 
 const text = z.string().min(1).max(2000);
@@ -41,6 +41,30 @@ export const actions = {
     description: "Read one post and its replies.",
     input: z.object({ post: z.string() }),
   },
+  cast_vote: {
+    kind: "act",
+    class: "vote",
+    description: "Vote on one item of an open vote. Voting again changes your choice.",
+    input: z.object({ voteId: z.string(), itemId: z.string(), choiceId: z.string() }),
+  },
+  raise_motion: {
+    kind: "act",
+    class: "vote",
+    description: "Ask for a vote the community may call, such as a recall.",
+    input: z.object({ motionId: z.string() }),
+  },
+  read_votes: {
+    kind: "look",
+    class: "look",
+    description: "See the open votes, what you chose in each, and what may be raised.",
+    input: z.object({}),
+  },
+  read_profile: {
+    kind: "look",
+    class: "look",
+    description: "Read a member's profile, with any document on it.",
+    input: z.object({ username: z.string() }),
+  },
 } satisfies Record<
   string,
   { kind: "act" | "look"; class: CommonClass; description: string; input: z.ZodObject }
@@ -52,12 +76,25 @@ export function isAction(name: string): name is ActionName {
   return Object.hasOwn(actions, name);
 }
 
-export function catalog(): CatalogAction[] {
-  return Object.entries(actions).map(([name, action]) => ({
-    name,
-    kind: action.kind,
-    class: action.class,
-    description: action.description,
-    input: z.toJSONSchema(action.input) as Record<string, unknown>,
-  }));
+/** The civic door's actions. A platform without the door has none of them. */
+const CIVIC: ActionName[] = ["cast_vote", "raise_motion", "read_votes", "read_profile"];
+/** What only someone who plays a person may do. */
+const PEOPLE_ONLY: ActionName[] = ["cast_vote", "raise_motion"];
+
+/** Whether someone of this kind has this action here. */
+export function offered(name: ActionName, kind: ActorKind, civic: boolean): boolean {
+  if (CIVIC.includes(name) && !civic) return false;
+  return !(PEOPLE_ONLY.includes(name) && kind !== "participant" && kind !== "stand-in");
+}
+
+export function catalog(kind: ActorKind, civic: boolean): CatalogAction[] {
+  return Object.entries(actions)
+    .filter(([name]) => offered(name as ActionName, kind, civic))
+    .map(([name, action]) => ({
+      name,
+      kind: action.kind,
+      class: action.class,
+      description: action.description,
+      input: z.toJSONSchema(action.input) as Record<string, unknown>,
+    }));
 }

@@ -6,7 +6,7 @@ import { copyOfExample, EXAMPLE_PLAN, edit } from "../testing.ts";
 import { cedarEngine, type PolicyRequest } from "./policy.ts";
 
 const engine = cedarEngine();
-const clauses = (await loadPlan(EXAMPLE_PLAN)).mandate.clauses;
+const clauses = (await loadPlan(EXAMPLE_PLAN)).mandate?.clauses ?? {};
 
 function request(over: Partial<PolicyRequest> = {}): PolicyRequest {
   return {
@@ -16,6 +16,7 @@ function request(over: Partial<PolicyRequest> = {}): PolicyRequest {
     class: "write",
     action: "post",
     actsLastHour: 0,
+    text: "",
     ...over,
   };
 }

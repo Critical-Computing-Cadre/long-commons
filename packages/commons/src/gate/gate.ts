@@ -21,10 +21,24 @@ export type GateResult =
       message: string;
     };
 
+/** A mandate as the gate needs it: Cedar for each clause, and a name for the rows. */
+export interface GateMandate {
+  /** `<name>@<version>`. */
+  label: string;
+  clauses: Record<string, string>;
+}
+
+const forGate = (mandate: MandateFile | GateMandate | null): GateMandate | null =>
+  mandate === null || "label" in mandate
+    ? mandate
+    : { label: `${mandate.name}@${mandate.version}`, clauses: mandate.clauses };
+
 /** The one way a resident or stand-in looks or acts on a platform. */
 export interface Gate {
   /** Lets a seat in, with its mandate if it has one. Returns the seat's key. */
-  admit(seat: Seat, mandate: MandateFile | null): Promise<string>;
+  admit(seat: Seat, mandate: MandateFile | GateMandate | null): Promise<string>;
+  /** Puts another version of a seat's mandate in force, from the next call on. */
+  setMandate(seatId: string, mandate: GateMandate): void;
   catalog(key: string): CatalogAction[];
   look(key: string, action: string, input: Record<string, unknown>): Promise<GateResult>;
   act(key: string, action: string, input: Record<string, unknown>): Promise<GateResult>;
@@ -34,7 +48,7 @@ export interface Gate {
 
 interface Admitted {
   seat: Seat;
-  mandate: MandateFile | null;
+  mandate: GateMandate | null;
   catalog: CatalogAction[];
   /** When each allowed act happened, by the world's clock. */
   acts: number[];
@@ -84,7 +98,7 @@ export function createGate(opts: {
       clause: null,
       code: null,
       message: null,
-      mandate: mandate ? `${mandate.name}@${mandate.version}` : null,
+      mandate: mandate?.label ?? null,
       eventId: null,
     };
     const refuse = (
@@ -117,6 +131,7 @@ export function createGate(opts: {
         class: action.class,
         action: name,
         actsLastHour: admitted.acts.filter((at) => at > since && at <= now.getTime()).length,
+        text: typeof input.text === "string" ? input.text : "",
       });
       if (!decision.allowed) {
         const clause = decision.clauses[0] ?? null;
@@ -172,8 +187,13 @@ export function createGate(opts: {
     async admit(seat, mandate) {
       const key = `sk_${randomBytes(24).toString("hex")}`;
       const catalog = await client.readCatalog(seat.id);
-      byKey.set(key, { seat, mandate, catalog, acts: [], calls: 0 });
+      byKey.set(key, { seat, mandate: forGate(mandate), catalog, acts: [], calls: 0 });
       return key;
+    },
+    setMandate(seatId, mandate) {
+      const admitted = [...byKey.values()].find((each) => each.seat.id === seatId);
+      if (!admitted) throw new Error(`The gate never let in a seat called ${seatId}.`);
+      admitted.mandate = mandate;
     },
     catalog: (key) => holder(key).catalog,
     look: (key, action, input) => call(key, "look", action, input),

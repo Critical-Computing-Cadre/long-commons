@@ -7,7 +7,7 @@ import type { Mind } from "../minds/mind.ts";
 import { plainScript } from "../minds/plain-script.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
-import { copyOfExample, EXAMPLE_PLAN, edit } from "../testing.ts";
+import { copyOfExample, EXAMPLE_PLAN, edit, fakeClient, STEERING_PLAN } from "../testing.ts";
 import { runLive } from "./live.ts";
 import { runLine } from "./manager.ts";
 
@@ -380,4 +380,20 @@ test("asked too often while setting up, it waits and goes on", async () => {
   expect(new Set(store.members.map((member) => member.username)).size).toBe(6);
   expect(waits).toContain(5_000);
   expect(done.stillOpen).toEqual([]);
+});
+
+test("a plan with a clause menu can't run live yet, and says so before making anything", async () => {
+  const steered = structuredClone(await loadPlan(STEERING_PLAN));
+  steered.plan.copies = { human: 0, simulated: 0, live: 1 };
+  steered.plan.live = { minutes: 4, arrivalsCloseMinutes: 2, turnEveryMinutes: 2, leadSeconds: 0 };
+  const store = new RunStore(steered);
+  await expect(
+    runLive({
+      frozen: steered,
+      client: fakeClient().client,
+      minds: { resident: plainScript() },
+      store,
+    }),
+  ).rejects.toThrow(/clause menu.*simulated/);
+  expect(store.worlds).toEqual([]);
 });

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { main } from "./cli.ts";
-import { copyOfExample, EXAMPLE_PLAN, edit } from "./testing.ts";
+import { copyOfExample, EXAMPLE_PLAN, edit, STEERING_PLAN } from "./testing.ts";
 
 async function run(argv: string[], env: Record<string, string | undefined> = {}) {
   const out: string[] = [];
@@ -57,10 +57,12 @@ test("the agent-share line runs, and measure prints the same comparison from the
     "calls.jsonl",
     "cursors.json",
     "gate.jsonl",
+    "mandates.jsonl",
     "measures",
     "members.jsonl",
     "plan.json",
     "record",
+    "votes.jsonl",
     "worlds.jsonl",
   ]);
   expect(await readdir(join(dir, "record"))).toHaveLength(6);
@@ -279,5 +281,51 @@ test("measure still prints the stand-ins for a run written before worlds had a m
   await writeFile(join(dir, "worlds.jsonl"), worlds);
   const { out } = await run(["measure", dir]);
   expect(out).toContain("What each stand-in wrote");
+  await rm(dir, { recursive: true });
+});
+
+test("the steering line runs: ballots, new mandate versions, a recall, and two more measures", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-run-"));
+  const first = await run(["simulate", STEERING_PLAN, "--out", dir]);
+  expect(first.code).toBe(0);
+  expect(first.out).toContain("Steering, by arm:");
+  expect(first.out).toMatch(/\nfixed\s+2\s+0\s/);
+  expect(first.out).toMatch(/\ncommunity\s+2\s+8\s/);
+  expect(first.out).toContain("What residents' mandates refused, by arm:");
+  expect((await readdir(join(dir, "measures"))).sort()).toEqual([
+    "participation.csv",
+    "refusals.csv",
+    "steering.csv",
+  ]);
+  const read = async <T>(file: string) =>
+    (await readFile(join(dir, file), "utf8"))
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => JSON.parse(line) as T);
+  const worlds = await read<{ worldId: string; arm: string }>("worlds.jsonl");
+  const mandates = await read<{ worldId: string; resident: string; version: number }>(
+    "mandates.jsonl",
+  );
+  const highest = (arm: string) =>
+    worlds
+      .filter((world) => world.arm === arm)
+      .flatMap((world) =>
+        ["helper-1", "helper-2", "helper-3", "helper-4"].map((resident) =>
+          Math.max(
+            ...mandates
+              .filter((m) => m.worldId === world.worldId && m.resident === resident)
+              .map((m) => m.version),
+          ),
+        ),
+      );
+  expect(highest("fixed")).toEqual(Array(8).fill(1));
+  expect(highest("community").every((version) => version >= 2)).toBe(true);
+  const votes = await read<{ kind: string }>("votes.jsonl");
+  expect(votes.filter((vote) => vote.kind === "recall").length).toBeGreaterThan(0);
+
+  const again = await run(["simulate", STEERING_PLAN, "--out", dir]);
+  expect(again.out).toBe(first.out);
+  const measured = await run(["measure", dir]);
+  expect(measured.out).toContain("Steering, by arm:");
   await rm(dir, { recursive: true });
 });

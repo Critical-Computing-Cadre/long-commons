@@ -24,6 +24,10 @@ workspace, Zod, Hono, Vitest, Biome. Keep versions in step with Truman 3.
 - A stand-in is only ever seated in a simulated world. A live world has residents and people.
 - A live world's time is the platform's `world.now`. The machine's clock only picks when worlds
   open, and waits.
+- A mandate from a clause menu only changes by a new version. An old version is never edited, and a
+  floor clause is never left out or changed. Every row at the gate names the version in force.
+- A hard limit is Cedar at the gate. A soft limit is an instruction, and is never sent to Cedar.
+- A platform counts votes. The Long Commons decides what passed (ADR 9 and 11).
 - No test calls a model. No test needs Truman 3 running.
 - The Long Commons draws nothing participants see.
 
