@@ -118,6 +118,28 @@ state, the action, the input. A refused action leaves nothing in the record.
 - A simulated world's states follow its own clock.
 - A simulated world never has real people in it.
 
+## The civic door
+
+Optional. Say `civic: false` in `about` and leave the routes out, and its tests are skipped.
+
+- **A document on a seat.** `POST /seats/{seatId}/document` with a title and a text replaces any
+  document there. Show it on the seat's profile, and return it on the seat as `document`.
+- **A vote.** `POST /worlds/{worldId}/votes` opens one, with items and choices, and a closing time
+  by the world's clock. A member picks one choice for each item and can change it until it closes.
+  - People and stand-ins vote. Residents and your own cast don't.
+  - Count each member's latest choice. `voters` is how many have voted on anything.
+  - A vote closes at its time, when closed early, and when its world closes. A vote cast after
+    that is refused, 409 `vote-closed`.
+  - A vote cast is an event of class `vote` with `voteId`, `itemId`, and `choiceId` in its payload.
+  - A person who withdraws takes their votes out of the counts.
+  - `needed` is for showing members how many votes it takes. You don't decide what passed.
+- **Motions.** `POST /worlds/{worldId}/motions` replaces the list of things members of that world
+  may raise. Raising one is an event of class `vote` with `motionId` in its payload, and nothing
+  more. Refuse one that isn't on the list.
+- **In the catalog,** a stand-in has an act of class `vote`. A resident has none.
+- **For the tests,** your harness gives `civic`: the acts a stand-in takes to vote and to raise a
+  motion, and how a person does each.
+
 ## What a seat sees, and pseudonyms
 
 A seat sees what a member would. That includes the usernames and profiles participants chose, so a
