@@ -212,6 +212,40 @@ export function civicSection(make: MakePlatform): void {
       expect(read.counts.rate).toEqual({ two: 0, one: 1 });
     });
 
+    test("a vote for named members only is theirs alone to see and to cast", async (ctx) => {
+      const { client, p, civic, openNow } = await withCivic(ctx);
+      const w = await client.makeWorld(openNow());
+      const owner = await p.addParticipant(w.id);
+      const other = await p.addParticipant(w.id);
+      const vote = await client.openVote(
+        w.id,
+        limits(hoursAfter(w.opensAt, 24), { only: [owner.pseudonym] }),
+      );
+      expect(vote.only).toEqual([owner.pseudonym]);
+      await expect(civic.castVote(w.id, other.pseudonym, vote.id, "rate", "one")).rejects.toThrow();
+      await civic.castVote(w.id, owner.pseudonym, vote.id, "rate", "one");
+      expect((await client.readVote(w.id, vote.id)).counts.rate).toEqual({ two: 0, one: 1 });
+      await expect(
+        client.openVote(w.id, limits(hoursAfter(w.opensAt, 24), { only: ["nobody-here"] })),
+      ).rejects.toMatchObject({ status: 422, code: "invalid" });
+    });
+
+    test("a motion for named members only is theirs alone to raise", async (ctx) => {
+      const { client, p, civic, openNow } = await withCivic(ctx);
+      const w = await client.makeWorld(openNow());
+      const owner = await p.addParticipant(w.id);
+      const other = await p.addParticipant(w.id);
+      await client.setMotions(w.id, [
+        { id: "stop-helper", title: "Stop your helper", only: [owner.pseudonym] },
+      ]);
+      await expect(civic.raiseMotion(w.id, other.pseudonym, "stop-helper")).rejects.toThrow();
+      await civic.raiseMotion(w.id, owner.pseudonym, "stop-helper");
+      const raised = (await client.readRecord(w.id)).events.filter(
+        (e) => e.target?.type === "motion",
+      );
+      expect(raised.map((e) => e.actor.pseudonym)).toEqual([owner.pseudonym]);
+    });
+
     test("a stand-in votes, and a vote closes by its world's own clock", async (ctx) => {
       const { client, civic, inTheFuture } = await withCivic(ctx);
       if (!(await client.about()).doors.clock) ctx.skip("This platform has no clock door.");

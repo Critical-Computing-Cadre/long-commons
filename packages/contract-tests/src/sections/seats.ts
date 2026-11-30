@@ -199,6 +199,19 @@ export function seatsSection(make: MakePlatform): void {
       ).rejects.toMatchObject({ status: 422, code: "invalid" });
     });
 
+    test("in a simulated world a stand-in can own a seat", async () => {
+      const { client, inTheFuture } = await setUp(make);
+      if (!(await client.about()).doors.clock) return;
+      const w = await client.makeWorld(inTheFuture({ simulated: true }));
+      const person = await client.makeSeat(w.id, { username: "neighbour", kind: "stand-in" });
+      const delegate = await client.makeSeat(w.id, {
+        username: "delegate",
+        kind: "resident",
+        owner: person.pseudonym,
+      });
+      expect(delegate.owner).toBe(person.pseudonym);
+    });
+
     test("someone who withdrew can't act again, or be named as an owner", async () => {
       const { client, p, w } = await seated();
       const { pseudonym } = await p.addParticipant(w.id);

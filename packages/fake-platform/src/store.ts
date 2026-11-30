@@ -12,9 +12,11 @@ import type {
   NewSeat,
   NewVote,
   NewWorld,
+  Placed,
   RecordEvent,
   RecordPage,
   RefusalCode,
+  Scheduled,
   Seat,
   SeatDocument,
   Vote,
@@ -89,6 +91,8 @@ interface WorldRow {
   withdrawn: Set<string>;
   votes: Map<string, VoteRow>;
   motions: Motion[];
+  /** What's waiting to be written at a set time: under a seat's name, or by the cast. */
+  due: { at: number; id: string; seatId?: string; text: string; done: boolean }[];
 }
 
 interface LinkRow {
@@ -137,37 +141,124 @@ export class Store {
     return world.clock ?? this.now().getTime();
   }
 
-  /** Has the cast do whatever its schedule says is due by now. */
+  /** Has the cast do whatever its schedule says is due by now, and writes what was placed. */
   private catchUp(world: WorldRow): void {
     const opens = Date.parse(world.input.opensAt);
     const until = Math.min(this.worldNow(world), Date.parse(world.input.closesAt));
     for (;;) {
       const next = world.community.schedule[world.castDone];
+      const nextAt = next ? opens + next.hoursAfterOpen * 3_600_000 : Number.POSITIVE_INFINITY;
+      const placed = world.due
+        .filter((item) => !item.done)
+        .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))[0];
+      // Whichever is due first, so the record stays in the order things happened.
+      if (placed && placed.at <= until && placed.at <= nextAt) {
+        placed.done = true;
+        this.writeDue(world, placed);
+        continue;
+      }
       const by = world.community.cast.find((member) => member.pseudonym === next?.by);
-      const at = opens + (next?.hoursAfterOpen ?? 0) * 3_600_000;
-      if (!next || !by || at > until) return;
+      if (!next || !by || nextAt > until) return;
       world.castDone += 1;
-      const post: Post = {
-        id: this.nextId("post"),
-        by: { ...by, kind: "cast" },
-        text: next.text,
-        at,
-        likes: new Set(),
-      };
-      world.posts.push(post);
-      world.events.push({
-        id: this.nextId("event"),
-        cursor: this.nextCursor(world),
-        worldId: world.id,
-        at: new Date(at).toISOString(),
-        actor: { pseudonym: by.pseudonym, kind: "cast" },
-        action: "post",
-        class: "write",
-        target: { type: "post", id: post.id },
-        payload: { text: next.text },
-        wiped: false,
+      this.castWrites(world, by, next.text, nextAt);
+    }
+  }
+
+  private castWrites(
+    world: WorldRow,
+    by: { pseudonym: string; username: string },
+    text: string,
+    at: number,
+    watched?: string,
+  ): void {
+    const post: Post = {
+      id: this.nextId("post"),
+      by: { ...by, kind: "cast" },
+      text,
+      at,
+      likes: new Set(),
+    };
+    world.posts.push(post);
+    world.events.push({
+      id: this.nextId("event"),
+      cursor: this.nextCursor(world),
+      worldId: world.id,
+      at: new Date(at).toISOString(),
+      actor: { pseudonym: by.pseudonym, kind: "cast" },
+      action: "post",
+      class: "write",
+      target: { type: "post", id: post.id },
+      ...(watched !== undefined ? { watched } : {}),
+      payload: { text },
+      wiped: false,
+    });
+  }
+
+  /** Writes one placed or scheduled item, unless its seat can't write any more. */
+  private writeDue(world: WorldRow, item: WorldRow["due"][number]): void {
+    if (item.seatId === undefined) {
+      const script = world.community.watchable.find((each) => each.id === item.id);
+      const by = world.community.cast.find((member) => member.pseudonym === script?.by);
+      if (script && by) this.castWrites(world, by, script.text, item.at, item.id);
+      return;
+    }
+    const row = world.seats.get(item.seatId);
+    // A seat that was paused or removed when its item came due never writes it.
+    if (!row || row.removed || row.seat.paused) return;
+    const { pseudonym, kind, username } = row.seat;
+    const post: Post = {
+      id: this.nextId("post"),
+      by: { pseudonym, kind, username },
+      text: item.text,
+      at: item.at,
+      likes: new Set(),
+    };
+    world.posts.push(post);
+    world.events.push({
+      id: this.nextId("event"),
+      cursor: this.nextCursor(world),
+      worldId: world.id,
+      at: new Date(item.at).toISOString(),
+      actor: { pseudonym, kind },
+      action: "post",
+      class: "write",
+      target: { type: "post", id: post.id },
+      watched: item.id,
+      payload: { text: item.text },
+      wiped: false,
+    });
+  }
+
+  placeItem(study: string, seatId: string, item: Placed): Placed {
+    const { world } = this.seat(study, seatId);
+    if (Date.parse(item.at) > Date.parse(world.input.closesAt)) {
+      throw new Refused(422, "invalid", "Nothing can be placed for after its world closes.");
+    }
+    const already = world.due.some((each) => each.seatId === seatId && each.id === item.id);
+    if (!already) {
+      world.due.push({
+        at: Date.parse(item.at),
+        id: item.id,
+        seatId,
+        text: item.text,
+        done: false,
       });
     }
+    return item;
+  }
+
+  scheduleItems(study: string, worldId: string, items: Scheduled["items"]): Scheduled {
+    const world = this.world(study, worldId);
+    for (const item of items) {
+      if (!world.community.watchable.some((each) => each.id === item.id)) {
+        throw new Refused(422, "invalid", `This study's script has no item called ${item.id}.`);
+      }
+    }
+    for (const item of items) {
+      if (world.due.some((each) => each.seatId === undefined && each.id === item.id)) continue;
+      world.due.push({ at: Date.parse(item.at), id: item.id, text: "", done: false });
+    }
+    return { items };
   }
 
   private state(world: WorldRow): WorldState {
@@ -231,6 +322,7 @@ export class Store {
       withdrawn: new Set(),
       votes: new Map(),
       motions: [],
+      due: [],
     };
     const opens = Date.parse(input.opensAt);
     for (const line of community.history) {
@@ -338,7 +430,7 @@ export class Store {
         "A stand-in plays a person, so it can only be seated in a simulated world.",
       );
     }
-    if (input.owner !== undefined && !this.isMember(world, input.owner)) {
+    if (input.owner !== undefined && !this.isPerson(world, input.owner)) {
       throw new Refused(422, "invalid", "A seat's owner has to be a person in the same world.");
     }
     const seat: Seat = {
@@ -351,6 +443,25 @@ export class Store {
     world.seats.set(seat.id, { seat, removed: false });
     this.seatWorlds.set(seat.id, worldId);
     return seat;
+  }
+
+  /** Someone who is, or in a simulated world plays, a person here. */
+  private isPerson(world: WorldRow, pseudonym: string): boolean {
+    return (
+      this.isMember(world, pseudonym) ||
+      [...world.seats.values()].some(
+        (row) => !row.removed && row.seat.kind === "stand-in" && row.seat.pseudonym === pseudonym,
+      )
+    );
+  }
+
+  /** Refuses a list of the only members something is for, if it names someone who isn't here. */
+  private checkOnly(world: WorldRow, only: string[] | undefined): void {
+    for (const pseudonym of only ?? []) {
+      if (!this.isPerson(world, pseudonym)) {
+        throw new Refused(422, "invalid", `${pseudonym} isn't a person in this world.`);
+      }
+    }
   }
 
   /** A person in this world who hasn't withdrawn. */
@@ -421,6 +532,7 @@ export class Store {
     if (Date.parse(input.closesAt) > Date.parse(world.input.closesAt)) {
       throw new Refused(422, "invalid", "A vote can't close after its world does.");
     }
+    this.checkOnly(world, input.only);
     const vote: VoteRow = {
       id: this.nextId("vote"),
       input,
@@ -445,6 +557,7 @@ export class Store {
 
   setMotions(study: string, worldId: string, motions: Motion[]): { motions: Motion[] } {
     const world = this.world(study, worldId);
+    for (const motion of motions) this.checkOnly(world, motion.only);
     world.motions = motions;
     return { motions };
   }
@@ -546,7 +659,12 @@ export class Store {
       likes: post.likes.size,
       replies: visible.filter((reply) => reply.replyTo === post.id).length,
     });
-    const record = (target: { id: string }, result: unknown, type = "post"): ActResult => {
+    const record = (
+      target: { id: string },
+      result: unknown,
+      type = "post",
+      inReplyTo?: string,
+    ): ActResult => {
       const event: RecordEvent = {
         id: this.nextId("event"),
         cursor: this.nextCursor(world),
@@ -556,6 +674,7 @@ export class Store {
         action: name,
         class: actions[name].class,
         target: { type, id: target.id },
+        ...(inReplyTo !== undefined ? { inReplyTo: { type: "post", id: inReplyTo } } : {}),
         payload: rawInput,
         wiped: false,
       };
@@ -572,7 +691,7 @@ export class Store {
         ...(replyTo !== undefined ? { replyTo } : {}),
       };
       world.posts.push(post);
-      return record(post, { id: post.id });
+      return record(post, { id: post.id }, "post", replyTo);
     };
 
     switch (name) {
@@ -602,6 +721,9 @@ export class Store {
         const input = parse("cast_vote");
         const vote = world.votes.get(input.voteId);
         if (!vote) throw new Refused(422, "invalid", `There's no vote ${input.voteId} here.`);
+        if (vote.input.only && !vote.input.only.includes(actor.pseudonym)) {
+          throw new Refused(422, "invalid", `There's no vote ${input.voteId} here.`);
+        }
         if (!this.voteOpen(world, vote)) {
           throw new Refused(409, "vote-closed", "That vote has closed.");
         }
@@ -616,7 +738,11 @@ export class Store {
       }
       case "raise_motion": {
         const { motionId } = parse("raise_motion");
-        const motion = world.motions.find((candidate) => candidate.id === motionId);
+        const motion = world.motions.find(
+          (candidate) =>
+            candidate.id === motionId &&
+            (!candidate.only || candidate.only.includes(actor.pseudonym)),
+        );
         if (!motion) throw new Refused(422, "invalid", `Nothing called ${motionId} can be raised.`);
         return record(motion, { raised: true }, "motion");
       }
@@ -624,6 +750,7 @@ export class Store {
         parse("read_votes");
         const votes = [...world.votes.values()]
           .filter((vote) => this.voteOpen(world, vote))
+          .filter((vote) => !vote.input.only || vote.input.only.includes(actor.pseudonym))
           .map((vote) => ({
             id: vote.id,
             title: vote.input.title,
@@ -632,7 +759,10 @@ export class Store {
             closesAt: vote.input.closesAt,
             mine: Object.fromEntries(vote.ballots.get(actor.pseudonym) ?? []),
           }));
-        return { eventId: "", result: { votes, motions: world.motions } };
+        const motions = world.motions
+          .filter((motion) => !motion.only || motion.only.includes(actor.pseudonym))
+          .map(({ only: _, ...motion }) => motion);
+        return { eventId: "", result: { votes, motions } };
       }
       case "read_profile": {
         const { username } = parse("read_profile");
@@ -646,7 +776,11 @@ export class Store {
           ? {
               username,
               pseudonym: row.seat.pseudonym,
-              ...(row.seat.document ? { document: row.seat.document } : {}),
+              ...(row.seat.owner !== undefined ? { owner: row.seat.owner } : {}),
+              ...(row.seat.document &&
+              (!row.seat.document.only || row.seat.document.only.includes(actor.pseudonym))
+                ? { document: { title: row.seat.document.title, text: row.seat.document.text } }
+                : {}),
             }
           : { username, pseudonym: member?.pseudonym };
         return { eventId: "", result: profile };

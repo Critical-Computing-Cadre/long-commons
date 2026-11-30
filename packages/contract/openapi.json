@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Long Commons platform contract",
-    "version": "0.3",
+    "version": "0.4",
     "description": "What a platform offers the Long Commons: worlds on request, seats for outside members, the record, and a clock for simulated worlds."
   },
   "security": [
@@ -2132,6 +2132,13 @@
                         "text": {
                           "type": "string",
                           "maxLength": 20000
+                        },
+                        "only": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
                         }
                       },
                       "required": [
@@ -3170,6 +3177,13 @@
                         "text": {
                           "type": "string",
                           "maxLength": 20000
+                        },
+                        "only": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
                         }
                       },
                       "required": [
@@ -3448,6 +3462,13 @@
                         "text": {
                           "type": "string",
                           "maxLength": 20000
+                        },
+                        "only": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
                         }
                       },
                       "required": [
@@ -3726,6 +3747,13 @@
                         "text": {
                           "type": "string",
                           "maxLength": 20000
+                        },
+                        "only": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
                         }
                       },
                       "required": [
@@ -4057,6 +4085,25 @@
                             ],
                             "additionalProperties": false
                           },
+                          "inReplyTo": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "watched": {
+                            "type": "string"
+                          },
                           "payload": {
                             "type": "object",
                             "additionalProperties": {}
@@ -4315,6 +4362,13 @@
                   "text": {
                     "type": "string",
                     "maxLength": 20000
+                  },
+                  "only": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
                   }
                 },
                 "required": [
@@ -4376,6 +4430,13 @@
                         "text": {
                           "type": "string",
                           "maxLength": 20000
+                        },
+                        "only": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
                         }
                       },
                       "required": [
@@ -4661,6 +4722,13 @@
                     },
                     "minItems": 1
                   },
+                  "only": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  },
                   "needed": {
                     "type": "integer",
                     "minimum": 1
@@ -4735,6 +4803,13 @@
                           "text",
                           "choices"
                         ]
+                      },
+                      "minItems": 1
+                    },
+                    "only": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       },
                       "minItems": 1
                     },
@@ -5062,6 +5137,13 @@
                       },
                       "minItems": 1
                     },
+                    "only": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    },
                     "needed": {
                       "type": "integer",
                       "minimum": 1
@@ -5386,6 +5468,13 @@
                       },
                       "minItems": 1
                     },
+                    "only": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    },
                     "needed": {
                       "type": "integer",
                       "minimum": 1
@@ -5666,6 +5755,13 @@
                         },
                         "about": {
                           "type": "string"
+                        },
+                        "only": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
                         }
                       },
                       "required": [
@@ -5706,6 +5802,13 @@
                           },
                           "about": {
                             "type": "string"
+                          },
+                          "only": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 1
                           }
                         },
                         "required": [
@@ -5717,6 +5820,552 @@
                   },
                   "required": [
                     "motions"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No grant was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The grant is for another study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such world or seat in this study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The world or seat is in a state that doesn't allow this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request doesn't fit the contract, or the platform's rules refuse it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commons/v0/seats/{seatId}/placed": {
+      "post": {
+        "summary": "Have something written under a seat's name at a set time",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "seatId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000
+                  }
+                },
+                "required": [
+                  "id",
+                  "at",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 5000
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "at",
+                    "text"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No grant was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The grant is for another study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such world or seat in this study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The world or seat is in a state that doesn't allow this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request doesn't fit the contract, or the platform's rules refuse it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commons/v0/worlds/{worldId}/scheduled": {
+      "post": {
+        "summary": "Say which watched items of the study's script run in a world, and when",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "worldId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "at"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "at"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
                   ]
                 }
               }

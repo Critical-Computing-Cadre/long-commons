@@ -12,8 +12,10 @@ import {
   NewSeat,
   NewVote,
   NewWorld,
+  Placed,
   RecordPage,
   Refusal,
+  Scheduled,
   Seat,
   SeatDocument,
   Vote,
@@ -156,6 +158,22 @@ export const routes = {
     "Say what members of a world may raise, in place of any list there",
     Motions,
     { params: worldId, body: Motions },
+  ),
+
+  // The fifth door: what the study schedules for the measures to watch.
+  placeItem: route(
+    "post",
+    "/seats/{seatId}/placed",
+    "Have something written under a seat's name at a set time",
+    Placed,
+    { params: seatId, body: Placed },
+  ),
+  scheduleItems: route(
+    "post",
+    "/worlds/{worldId}/scheduled",
+    "Say which watched items of the study's script run in a world, and when",
+    Scheduled,
+    { params: worldId, body: Scheduled },
   ),
 
   moveClock: route("post", "/worlds/{worldId}/clock", "Move a simulated world's clock", World, {

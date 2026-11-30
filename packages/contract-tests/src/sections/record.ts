@@ -143,6 +143,29 @@ export function recordSection(make: MakePlatform): void {
       expect(await feed()).toBe(feedBefore);
     });
 
+    test("a reply says what it replies to", async (ctx) => {
+      const { p, client, openNow } = await setUp(make);
+      if (!p.replyAction) return ctx.skip("This platform's harness has no reply action.");
+      const w = await client.makeWorld(openNow());
+      const seat = await client.makeSeat(w.id, { username: "helper", kind: "resident" });
+      const wrote = await client.act(seat.id, {
+        action: p.writeAction.name,
+        input: p.writeAction.input,
+        clientId: "client-6000",
+      });
+      const events = () => client.readRecord(w.id, { limit: 500 });
+      const first = (await events()).events.find((event) => event.id === wrote.eventId);
+      expect(first?.inReplyTo).toBeUndefined();
+      const replying = p.replyAction(first?.target?.id ?? "");
+      const replied = await client.act(seat.id, {
+        action: replying.name,
+        input: replying.input,
+        clientId: "client-6001",
+      });
+      const second = (await events()).events.find((event) => event.id === replied.eventId);
+      expect(second).toMatchObject({ class: "reply", inReplyTo: first?.target });
+    });
+
     test("an empty page has no next, and the last cursor can be asked again", async () => {
       const { client, w, write, latest } = await seated();
       await write("client-5000");
