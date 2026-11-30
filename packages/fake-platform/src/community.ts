@@ -58,7 +58,7 @@ const breaches = [
 export const commons: Community = {
   study: "commons",
   version: "commons@1",
-  arms: ["none", "few", "many", "fixed", "community"],
+  arms: ["none", "few", "many", "fixed", "community", "owner"],
   cast,
   history: lines.map((text, i) => ({
     by: cast[i % cast.length]?.pseudonym ?? "cast_1",

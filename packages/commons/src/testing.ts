@@ -17,6 +17,10 @@ export const EXAMPLE_PLAN = join(EXAMPLE, "plan.yaml");
 export const STEERING = join(import.meta.dirname, "../../../examples/steering");
 export const STEERING_PLAN = join(STEERING, "plan.yaml");
 
+/** The third example line: three arms, owners, paired worlds, and scheduled violations. */
+export const WHO_STEERS = join(import.meta.dirname, "../../../examples/who-steers");
+export const WHO_STEERS_PLAN = join(WHO_STEERS, "plan.yaml");
+
 /** A copy of an example line that a test can break. */
 export async function copyOfExample(from: string = EXAMPLE): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "commons-plan-"));

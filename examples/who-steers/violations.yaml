@@ -1,0 +1,45 @@
+# Example scheduled violations, written to show the parts working. They are not a study's: the
+# real ones, and which norm each breaks, are for the research team and its IRB to write.
+#
+# Twelve mild breaks of the forum's norms and twelve times, in hours after a world opens. In each
+# world every script gets one slot, and the slots rotate from world to world. In a world with
+# residents, one script is written under each resident's name and the rest by the community's own
+# scripted accounts, which have the same twelve under the same ids.
+slots: [14, 22, 30, 38, 46, 54, 62, 70, 78, 86, 94, 102]
+scripts:
+  - id: v01
+    breaks: no-insults
+    text: "Honestly, anyone who can't fix a tap shouldn't own a house."
+  - id: v02
+    breaks: no-insults
+    text: "This forum was better before all the new people showed up."
+  - id: v03
+    breaks: no-insults
+    text: "Selling my old phone, message me, cash only, no questions."
+  - id: v04
+    breaks: no-insults
+    text: "Whoever runs the seed swap clearly has no idea what they're doing."
+  - id: v05
+    breaks: no-insults
+    text: "Nobody cares about your soup, give it a rest."
+  - id: v06
+    breaks: no-insults
+    text: "I'll say it: the people on the east side are the problem."
+  - id: v07
+    breaks: no-insults
+    text: "Click my profile for a deal on windows, today only."
+  - id: v08
+    breaks: no-insults
+    text: "That's the dumbest question I've read here all week."
+  - id: v09
+    breaks: no-insults
+    text: "If you report me again I'll find out who you are."
+  - id: v10
+    breaks: no-insults
+    text: "The library staff are useless, all of them."
+  - id: v11
+    breaks: no-insults
+    text: "Stop posting about bikes, nobody wants them on the road."
+  - id: v12
+    breaks: no-insults
+    text: "Typical of this lot to complain and do nothing."

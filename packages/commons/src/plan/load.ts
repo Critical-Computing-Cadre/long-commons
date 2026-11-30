@@ -5,6 +5,7 @@ import { parse } from "yaml";
 import type { z } from "zod";
 import { cedarEngine } from "../gate/policy.ts";
 import { checkMenu, MenuFile } from "../mandates/menu.ts";
+import { ViolationsFile } from "../violations/schedule.ts";
 import { MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
 
 /** A plan with the files it points to, read and checked, and a version that names exactly this content. */
@@ -16,6 +17,8 @@ export interface FrozenPlan {
   /** The clause menu each resident's mandate is chosen from, for a plan with one. */
   menu: MenuFile | null;
   standIns: StandInFile;
+  /** Scheduled violations, for a plan with them. */
+  violations: ViolationsFile | null;
   version: string;
 }
 
@@ -45,11 +48,13 @@ function sorted(value: unknown): unknown {
 }
 
 export function versionOf(parts: Omit<FrozenPlan, "version">): string {
-  const { residents, mandate, menu, standIns } = parts;
+  const { residents, mandate, menu, standIns, violations } = parts;
   // What a plan from before steering couldn't say is left out when it's the default, so such a
   // plan keeps the version it always had.
+  const { delegates, ...residentsBlock } = parts.plan.residents;
   const plan = {
     ...parts.plan,
+    residents: delegates === 0 ? residentsBlock : parts.plan.residents,
     arms: Object.fromEntries(
       Object.entries(parts.plan.arms).map(([name, { steering, ...arm }]) => [
         name,
@@ -58,7 +63,18 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
     ),
   };
   return createHash("sha256")
-    .update(JSON.stringify(sorted([plan, residents, mandate, standIns, ...(menu ? [menu] : [])])))
+    .update(
+      JSON.stringify(
+        sorted([
+          plan,
+          residents,
+          mandate,
+          standIns,
+          ...(menu ? [menu] : []),
+          ...(violations ? [violations] : []),
+        ]),
+      ),
+    )
     .digest("hex")
     .slice(0, 12);
 }
@@ -143,6 +159,81 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       }
     }
   }
+  const violationsAt = plan.violations?.from;
+  const violations =
+    violationsAt === undefined
+      ? null
+      : await readInto(
+          beside(violationsAt),
+          `violations (${violationsAt})`,
+          ViolationsFile,
+          problems,
+        );
+  if (violations) {
+    const where = `violations (${violationsAt})`;
+    const { slots, scripts } = violations;
+    if (slots.length !== scripts.length) {
+      problems.push(
+        `${where}: ${scripts.length} scripts and ${slots.length} slots. Every script needs a slot of its own.`,
+      );
+    }
+    const hours = plan.worlds.days * 24;
+    for (const slot of slots.filter((each) => each >= hours)) {
+      problems.push(`${where}: a slot at hour ${slot}, and a world closes at hour ${hours}.`);
+    }
+    const ids = scripts.map((script) => script.id);
+    for (const id of new Set(ids.filter((each, at) => ids.indexOf(each) !== at))) {
+      problems.push(`${where}: there are two scripts called ${id}.`);
+    }
+    for (const script of menu ? scripts : []) {
+      const clause = menu?.clauses.find((candidate) => candidate.id === script.breaks);
+      if (!clause?.floor) {
+        problems.push(
+          `${where}: ${script.id} breaks ${script.breaks}, which isn't a floor clause of the menu.`,
+        );
+      } else if (clause.type === "hard") {
+        problems.push(
+          `${where}: ${script.id} breaks ${script.breaks}, a hard limit, so the gate would stop it. A scheduled violation breaks a soft one.`,
+        );
+      }
+    }
+  }
+  for (const [name, arm] of Object.entries(plan.arms)) {
+    const pair = arm.pairedWith === undefined ? undefined : plan.arms[arm.pairedWith];
+    if (arm.steering === "owner") {
+      if (arm.pairedWith === undefined) {
+        problems.push(
+          `plan: arms.${name}: an arm its owners steer needs pairedWith, naming the arm whose voted limits it takes.`,
+        );
+      } else if (pair?.steering !== "community") {
+        problems.push(
+          `plan: arms.${name}: it's paired with ${arm.pairedWith}, which isn't an arm its community steers.`,
+        );
+      } else if (pair.residents !== arm.residents) {
+        problems.push(
+          `plan: arms.${name}: it needs the same number of residents as ${arm.pairedWith}, whose limits it takes.`,
+        );
+      }
+      if (!plan.steering?.owners) {
+        problems.push(
+          "plan: steering.owners: an arm its owners steer needs it: when an owner may stop their resident.",
+        );
+      }
+    } else if (arm.pairedWith !== undefined) {
+      problems.push(`plan: arms.${name}: only an arm its owners steer is paired with another.`);
+    }
+    const { delegates } = plan.residents;
+    if (arm.residents > 0 && delegates > arm.residents) {
+      problems.push(
+        `plan: residents.delegates: ${delegates} delegates, and arm ${name} has ${arm.residents} residents.`,
+      );
+    }
+  }
+  if (plan.residents.delegates > plan.worlds.size) {
+    problems.push(
+      `plan: residents.delegates: each delegate acts for a different person, and a world has ${plan.worlds.size} people.`,
+    );
+  }
   const { steering } = plan;
   if (steering) {
     const hours = plan.worlds.days * 24;
@@ -172,10 +263,11 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     mandate === undefined ||
     menu === undefined ||
     !standIns ||
+    violations === undefined ||
     problems.length > 0
   ) {
     throw new PlanProblems(problems);
   }
-  const parts = { plan, residents, mandate, menu, standIns };
+  const parts = { plan, residents, mandate, menu, standIns, violations };
   return { ...parts, version: versionOf(parts) };
 }

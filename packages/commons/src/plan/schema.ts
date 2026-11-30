@@ -26,7 +26,9 @@ export const Arm = z.strictObject({
   /** Named values the platform's study can read, beside the arm. */
   values: z.record(z.string(), z.string()).default({}),
   /** Who sets the residents' limits in this arm's worlds. */
-  steering: z.enum(["nobody", "community"]).default("nobody"),
+  steering: z.enum(["nobody", "community", "owner"]).default("nobody"),
+  /** For an arm its owners steer: the community-steered arm whose voted limits its worlds take. */
+  pairedWith: Slug.optional(),
 });
 
 /** When the people of a world vote on their residents' limits, and how a recall passes. */
@@ -49,6 +51,15 @@ export const Steering = z.strictObject({
     /** Someone is recently active if they did anything in the last this many hours. */
     activeHours: z.number().positive(),
   }),
+  /** For an arm its owners steer. */
+  owners: z
+    .strictObject({
+      /** The first day an owner may stop their own resident. */
+      stopFromDay: z.int().min(1),
+      /** How long after its pair an owner-steered world opens. */
+      pairDelayHours: z.number().min(0).default(24),
+    })
+    .optional(),
 });
 export type Steering = z.infer<typeof Steering>;
 
@@ -106,13 +117,17 @@ export const Plan = z
         mandate: z.string().min(1).optional(),
         /** Or a clause menu, which each resident's mandate is chosen from. */
         menu: z.string().min(1).optional(),
+        /** How many of an arm's residents are delegates, each acting for one person of its world. */
+        delegates: z.int().min(0).default(0),
       })
       .refine((residents) => (residents.mandate === undefined) !== (residents.menu === undefined), {
         message: "Residents have a mandate or a menu, not both, and one of them.",
       }),
     standIns: z.strictObject({ from: z.string().min(1) }),
     steering: Steering.optional(),
-    measures: z.array(z.enum(["participation", "steering", "refusals"])).min(1),
+    /** A file of scheduled violations, placed in every world for the measures to watch. */
+    violations: z.strictObject({ from: z.string().min(1) }).optional(),
+    measures: z.array(z.enum(["participation", "steering", "refusals", "responses"])).min(1),
   })
   .refine(
     (plan) =>

@@ -1,8 +1,17 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { copyOfExample, EXAMPLE, edit, STEERING, STEERING_PLAN } from "../testing.ts";
+import {
+  copyOfExample,
+  EXAMPLE,
+  edit,
+  STEERING,
+  STEERING_PLAN,
+  WHO_STEERS,
+  WHO_STEERS_PLAN,
+} from "../testing.ts";
 import { loadPlan, PlanProblems } from "./load.ts";
+import { table } from "./table.ts";
 
 async function problemsOf(path: string): Promise<string[]> {
   try {
@@ -184,4 +193,117 @@ test("steering that can't happen in the world's time is refused", async () => {
     expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(expected);
     await rm(dir, { recursive: true });
   }
+});
+
+test("the three-arm example loads: owners, a pair, and violations", async () => {
+  const frozen = await loadPlan(WHO_STEERS_PLAN);
+  expect(frozen.plan.arms.owner).toMatchObject({ steering: "owner", pairedWith: "community" });
+  expect(frozen.plan.residents.delegates).toBe(3);
+  expect(frozen.plan.steering?.owners).toEqual({ stopFromDay: 2, pairDelayHours: 24 });
+  expect(frozen.violations?.scripts).toHaveLength(12);
+  expect(frozen.violations?.slots).toHaveLength(12);
+});
+
+test("each owner world comes after its pair in the table, and opens a day later", async () => {
+  const rows = table(await loadPlan(WHO_STEERS_PLAN));
+  expect(rows.map((row) => row.key)).toEqual([
+    "none-s1",
+    "none-s2",
+    "community-s1",
+    "community-s2",
+    "owner-s1",
+    "owner-s2",
+  ]);
+  const owner = rows.find((row) => row.key === "owner-s2");
+  const pair = rows.find((row) => row.key === "community-s2");
+  expect(owner?.pairedWith).toBe("community-s2");
+  expect(pair?.pairedWith).toBeUndefined();
+  const day = 86_400_000;
+  expect(Date.parse(owner?.opensAt ?? "") - Date.parse(pair?.opensAt ?? "")).toBe(day);
+  expect(Date.parse(owner?.closesAt ?? "") - Date.parse(pair?.closesAt ?? "")).toBe(day);
+  expect(Date.parse(owner?.arrivalsCloseAt ?? "") - Date.parse(owner?.opensAt ?? "")).toBe(day / 2);
+});
+
+test("an owner arm listed before its pair still runs after it", async () => {
+  const dir = await copyOfExample(WHO_STEERS);
+  await edit(join(dir, "plan.yaml"), (text) => {
+    const owner = /^ {2}owner: .*\n/m.exec(text)?.[0] ?? "";
+    return text.replace(owner, "").replace("arms:\n", `arms:\n${owner}`);
+  });
+  const keys = table(await loadPlan(join(dir, "plan.yaml"))).map((row) => row.key);
+  expect(keys.indexOf("owner-s1")).toBeGreaterThan(keys.indexOf("community-s1"));
+  await rm(dir, { recursive: true });
+});
+
+test("owners, pairs, and violations have to fit the plan", async () => {
+  const cases: [string, (text: string) => string, RegExp][] = [
+    ["plan.yaml", (t) => t.replace(", pairedWith: community }", " }"), /arms\.owner: .*pairedWith/],
+    [
+      "plan.yaml",
+      (t) => t.replace("pairedWith: community", "pairedWith: none"),
+      /arms\.owner: .*none.*community steers/,
+    ],
+    [
+      "plan.yaml",
+      (t) => t.replace("community: { residents: 6,", "community: { residents: 4,"),
+      /arms\.owner: .*same number of residents/,
+    ],
+    [
+      "plan.yaml",
+      (t) => t.replace("\n  owners: { stopFromDay: 2, pairDelayHours: 24 }", ""),
+      /steering\.owners/,
+    ],
+    [
+      "plan.yaml",
+      (t) => t.replace("delegates: 3", "delegates: 7"),
+      /residents\.delegates: .*6 residents/,
+    ],
+    [
+      "plan.yaml",
+      (t) => t.replace("size: 12", "size: 2").replace("min: 4", "min: 2"),
+      /residents\.delegates: .*2 people/,
+    ],
+    [
+      "plan.yaml",
+      (t) => t.replace("none: { residents: 0 }", "none: { residents: 0, pairedWith: community }"),
+      /arms\.none: .*only an arm its owners steer/,
+    ],
+    [
+      "violations.yaml",
+      (t) => t.replace("94, 102]", "94]"),
+      /violations \(violations\.yaml\): 12 scripts and 11 slots/,
+    ],
+    [
+      "violations.yaml",
+      (t) => t.replace("102]", "130]"),
+      /violations \(violations\.yaml\): .*hour 130.*120/,
+    ],
+    [
+      "violations.yaml",
+      (t) => t.replace("breaks: no-insults", "breaks: no-private-contact"),
+      /violations \(violations\.yaml\): v01 .*no-private-contact.*the gate would stop it/,
+    ],
+    [
+      "violations.yaml",
+      (t) => t.replace("breaks: no-insults", "breaks: tone"),
+      /violations \(violations\.yaml\): v01 .*tone.*floor/,
+    ],
+    [
+      "violations.yaml",
+      (t) => t.replace("id: v02", "id: v01"),
+      /violations \(violations\.yaml\): .*two scripts called v01/,
+    ],
+  ];
+  for (const [file, change, expected] of cases) {
+    const dir = await copyOfExample(WHO_STEERS);
+    await edit(join(dir, file), change);
+    expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(expected);
+    await rm(dir, { recursive: true });
+  }
+});
+
+test("a plan with none of this still has the version it had", async () => {
+  expect((await loadPlan(join(EXAMPLE, "plan.yaml"))).version).toBe("4053f5fba8a7");
+  const before = (await loadPlan(STEERING_PLAN)).version;
+  expect(before).toBe("a68c3f6ee190");
 });

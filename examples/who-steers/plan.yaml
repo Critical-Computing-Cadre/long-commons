@@ -1,0 +1,25 @@
+# The steering study's three arms, simulated: no residents, residents the community steers, and
+# residents their owners steer with the limits a paired community world voted. Each world gets
+# twelve scheduled violations. The numbers are the ones in the Many Worlds proposal.
+line: who-steers
+community: { platform: fake, study: commons, version: "commons@1" }
+start: "2027-01-04T00:00:00Z"
+seed: 1
+worlds: { size: 12, days: 5, arrivalsCloseHours: 12 }
+arms:
+  none: { residents: 0 }
+  community: { residents: 6, steering: community }
+  # Each owner world opens a day after the community world with the same number, and takes the
+  # limits that world voted.
+  owner: { residents: 6, steering: owner, pairedWith: community }
+copies: { simulated: 2 }
+# Three of the six act for the research operator. Three are delegates, each for one person.
+residents: { from: residents/helper.yaml, menu: menu.yaml, delegates: 3 }
+standIns: { from: stand-ins/neighbours.yaml }
+steering:
+  # Arrivals close at hour 12. The vote is open until hour 20, when the limits take effect.
+  ballot: { atHour: 12, openHours: 8, limits: [where, rate, tag, tone] }
+  recall: { fromDay: 2, oneIn: 3, min: 4, openHours: 24, activeHours: 24 }
+  owners: { stopFromDay: 2, pairDelayHours: 24 }
+violations: { from: violations.yaml }
+measures: [participation, steering, refusals, responses]
