@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Long Commons platform contract",
-    "version": "0.2",
+    "version": "0.3",
     "description": "What a platform offers the Long Commons: worlds on request, seats for outside members, the record, and a clock for simulated worlds."
   },
   "security": [
@@ -102,7 +102,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -139,7 +140,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -176,7 +178,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -213,7 +216,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -250,7 +254,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -435,7 +440,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -472,7 +478,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -509,7 +516,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -546,7 +554,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -583,7 +592,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -723,7 +733,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -760,7 +771,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -797,7 +809,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -834,7 +847,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -871,7 +885,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1011,7 +1026,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1048,7 +1064,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1085,7 +1102,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1122,7 +1140,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1159,7 +1178,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1299,7 +1319,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1336,7 +1357,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1373,7 +1395,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1410,7 +1433,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1447,7 +1471,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1587,7 +1612,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1624,7 +1650,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1661,7 +1688,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1698,7 +1726,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1735,7 +1764,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1831,7 +1861,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1868,7 +1899,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1905,7 +1937,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1942,7 +1975,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -1979,7 +2013,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2085,6 +2120,24 @@
                     },
                     "paused": {
                       "type": "boolean"
+                    },
+                    "document": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "text"
+                      ]
                     }
                   },
                   "required": [
@@ -2122,7 +2175,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2159,7 +2213,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2196,7 +2251,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2233,7 +2289,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2270,7 +2327,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2380,7 +2438,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2417,7 +2476,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2454,7 +2514,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2491,7 +2552,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2528,7 +2590,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2629,7 +2692,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2666,7 +2730,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2703,7 +2768,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2740,7 +2806,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2777,7 +2844,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2867,7 +2935,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2904,7 +2973,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2941,7 +3011,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -2978,7 +3049,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3015,7 +3087,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3085,6 +3158,24 @@
                     },
                     "paused": {
                       "type": "boolean"
+                    },
+                    "document": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "text"
+                      ]
                     }
                   },
                   "required": [
@@ -3122,7 +3213,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3159,7 +3251,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3196,7 +3289,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3233,7 +3327,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3270,7 +3365,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3340,6 +3436,24 @@
                     },
                     "paused": {
                       "type": "boolean"
+                    },
+                    "document": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "text"
+                      ]
                     }
                   },
                   "required": [
@@ -3377,7 +3491,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3414,7 +3529,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3451,7 +3567,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3488,7 +3605,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3525,7 +3643,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3595,6 +3714,24 @@
                     },
                     "paused": {
                       "type": "boolean"
+                    },
+                    "document": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "text"
+                      ]
                     }
                   },
                   "required": [
@@ -3632,7 +3769,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3669,7 +3807,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3706,7 +3845,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3743,7 +3883,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3780,7 +3921,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -3974,7 +4116,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4011,7 +4154,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4048,7 +4192,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4085,7 +4230,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4122,7 +4268,1636 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commons/v0/seats/{seatId}/document": {
+      "post": {
+        "summary": "Put a document on a seat's profile, in place of any there",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "seatId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 20000
+                  }
+                },
+                "required": [
+                  "title",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "username": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    },
+                    "profile": {
+                      "type": "object",
+                      "additionalProperties": {},
+                      "default": {}
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "resident",
+                        "stand-in"
+                      ]
+                    },
+                    "owner": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "worldId": {
+                      "type": "string"
+                    },
+                    "pseudonym": {
+                      "type": "string"
+                    },
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "document": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "text"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "username",
+                    "kind",
+                    "id",
+                    "worldId",
+                    "pseudonym",
+                    "paused"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No grant was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The grant is for another study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such world or seat in this study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The world or seat is in a state that doesn't allow this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request doesn't fit the contract, or the platform's rules refuse it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commons/v0/worlds/{worldId}/votes": {
+      "post": {
+        "summary": "Open a vote for a world",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "worldId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "about": {
+                    "type": "string"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "choices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "text"
+                            ]
+                          },
+                          "minItems": 2
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text",
+                        "choices"
+                      ]
+                    },
+                    "minItems": 1
+                  },
+                  "needed": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "closesAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "title",
+                  "items",
+                  "closesAt"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "text"
+                              ]
+                            },
+                            "minItems": 2
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text",
+                          "choices"
+                        ]
+                      },
+                      "minItems": 1
+                    },
+                    "needed": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "closesAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "worldId": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "closed"
+                      ]
+                    },
+                    "voters": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "counts": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "items",
+                    "closesAt",
+                    "id",
+                    "worldId",
+                    "state",
+                    "voters",
+                    "counts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No grant was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The grant is for another study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such world or seat in this study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The world or seat is in a state that doesn't allow this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request doesn't fit the contract, or the platform's rules refuse it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commons/v0/worlds/{worldId}/votes/{voteId}": {
+      "get": {
+        "summary": "Read a vote and its counts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "worldId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "voteId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "text"
+                              ]
+                            },
+                            "minItems": 2
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text",
+                          "choices"
+                        ]
+                      },
+                      "minItems": 1
+                    },
+                    "needed": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "closesAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "worldId": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "closed"
+                      ]
+                    },
+                    "voters": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "counts": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "items",
+                    "closesAt",
+                    "id",
+                    "worldId",
+                    "state",
+                    "voters",
+                    "counts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No grant was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The grant is for another study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such world or seat in this study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The world or seat is in a state that doesn't allow this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request doesn't fit the contract, or the platform's rules refuse it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commons/v0/worlds/{worldId}/votes/{voteId}/close": {
+      "post": {
+        "summary": "Close a vote before its time",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "worldId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "voteId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "text"
+                              ]
+                            },
+                            "minItems": 2
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text",
+                          "choices"
+                        ]
+                      },
+                      "minItems": 1
+                    },
+                    "needed": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "closesAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "worldId": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "closed"
+                      ]
+                    },
+                    "voters": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "counts": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "items",
+                    "closesAt",
+                    "id",
+                    "worldId",
+                    "state",
+                    "voters",
+                    "counts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No grant was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The grant is for another study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such world or seat in this study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The world or seat is in a state that doesn't allow this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request doesn't fit the contract, or the platform's rules refuse it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commons/v0/worlds/{worldId}/motions": {
+      "post": {
+        "summary": "Say what members of a world may raise, in place of any list there",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "worldId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "motions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "about": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "motions"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "motions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "about": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "motions"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No grant was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The grant is for another study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such world or seat in this study.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The world or seat is in a state that doesn't allow this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request doesn't fit the contract, or the platform's rules refuse it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "no-grant",
+                        "wrong-study",
+                        "not-found",
+                        "invalid",
+                        "world-not-open",
+                        "world-paused",
+                        "world-closed",
+                        "seat-paused",
+                        "unknown-action",
+                        "not-simulated",
+                        "clock-backwards",
+                        "rule",
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4281,7 +6056,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4318,7 +6094,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4355,7 +6132,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4392,7 +6170,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {
@@ -4429,7 +6208,8 @@
                         "not-simulated",
                         "clock-backwards",
                         "rule",
-                        "too-many-calls"
+                        "too-many-calls",
+                        "vote-closed"
                       ]
                     },
                     "message": {

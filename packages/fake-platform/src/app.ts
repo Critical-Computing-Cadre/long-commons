@@ -4,12 +4,15 @@ import {
   BASE_PATH,
   CONTRACT_VERSION,
   LookRequest,
+  Motions,
   MoveClock,
   NewJoinLink,
   NewSeat,
+  NewVote,
   NewWorld,
   RecordQuery,
   type Refusal,
+  SeatDocument,
 } from "@long-commons/contract";
 import { Hono } from "hono";
 import type { z } from "zod";
@@ -54,10 +57,13 @@ export function createFakePlatform(
     clock?: () => Date;
     /** False for a platform like one that hasn't built the moved clock. */
     clockDoor?: boolean;
+    /** False for a platform without documents, votes, and motions. */
+    civicDoor?: boolean;
   } = {},
 ): FakePlatform {
   const clockDoor = opts.clockDoor ?? true;
-  const store = new Store({ ...opts, simulatedWorlds: clockDoor });
+  const civicDoor = opts.civicDoor ?? true;
+  const store = new Store({ ...opts, simulatedWorlds: clockDoor, civic: civicDoor });
   const grants = new Set<string>();
   const app = new Hono<Env>().basePath(BASE_PATH);
 
@@ -91,7 +97,7 @@ export function createFakePlatform(
         seats: true,
         record: true,
         clock: clockDoor,
-        civic: false,
+        civic: civicDoor,
         scheduled: false,
       },
     };
@@ -144,6 +150,33 @@ export function createFakePlatform(
       }),
     );
   });
+
+  // The same for the civic door.
+  if (civicDoor) {
+    app.post("/seats/:seatId/document", async (c) =>
+      c.json(
+        store.setDocument(c.var.study, c.req.param("seatId"), parse(SeatDocument, await body(c))),
+      ),
+    );
+    app.post("/worlds/:worldId/votes", async (c) =>
+      c.json(store.openVote(c.var.study, c.req.param("worldId"), parse(NewVote, await body(c)))),
+    );
+    app.get("/worlds/:worldId/votes/:voteId", (c) =>
+      c.json(store.readVote(c.var.study, c.req.param("worldId"), c.req.param("voteId"))),
+    );
+    app.post("/worlds/:worldId/votes/:voteId/close", (c) =>
+      c.json(store.closeVote(c.var.study, c.req.param("worldId"), c.req.param("voteId"))),
+    );
+    app.post("/worlds/:worldId/motions", async (c) =>
+      c.json(
+        store.setMotions(
+          c.var.study,
+          c.req.param("worldId"),
+          parse(Motions, await body(c)).motions,
+        ),
+      ),
+    );
+  }
 
   // A platform without the clock door has no such route at all.
   if (clockDoor) {

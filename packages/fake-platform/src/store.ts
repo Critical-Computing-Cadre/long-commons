@@ -7,17 +7,21 @@ import type {
   JoinLink,
   LookRequest,
   LookResult,
+  Motion,
   NewJoinLink,
   NewSeat,
+  NewVote,
   NewWorld,
   RecordEvent,
   RecordPage,
   RefusalCode,
   Seat,
+  SeatDocument,
+  Vote,
   World,
   WorldState,
 } from "@long-commons/contract";
-import { type ActionName, actions, catalog, isAction } from "./actions.ts";
+import { type ActionName, actions, catalog, isAction, offered } from "./actions.ts";
 import { type Community, communities } from "./community.ts";
 
 /** A refusal the app turns into a reply. */
@@ -54,6 +58,14 @@ interface SeatRow {
   removed: boolean;
 }
 
+interface VoteRow {
+  id: string;
+  input: NewVote;
+  closedEarly: boolean;
+  /** Each voter's choice for each item they voted on. */
+  ballots: Map<string, Map<string, string>>;
+}
+
 interface WorldRow {
   id: string;
   study: string;
@@ -75,6 +87,8 @@ interface WorldRow {
   seq: number;
   /** People who withdrew. They still count toward the world's size. */
   withdrawn: Set<string>;
+  votes: Map<string, VoteRow>;
+  motions: Motion[];
 }
 
 interface LinkRow {
@@ -91,9 +105,13 @@ export class Store {
   private readonly seatWorlds = new Map<string, string>();
   private readonly clock: () => Date;
   private readonly simulatedWorlds: boolean;
+  private readonly civic: boolean;
   private counter = 0;
 
-  constructor(opts: { start?: Date; clock?: () => Date; simulatedWorlds?: boolean } = {}) {
+  constructor(
+    opts: { start?: Date; clock?: () => Date; simulatedWorlds?: boolean; civic?: boolean } = {},
+  ) {
+    this.civic = opts.civic ?? true;
     const offsetMs = opts.start ? opts.start.getTime() - Date.now() : 0;
     this.clock = opts.clock ?? (() => new Date(Date.now() + offsetMs));
     this.simulatedWorlds = opts.simulatedWorlds ?? true;
@@ -211,6 +229,8 @@ export class Store {
       castDone: 0,
       seq: 0,
       withdrawn: new Set(),
+      votes: new Map(),
+      motions: [],
     };
     const opens = Date.parse(input.opensAt);
     for (const line of community.history) {
@@ -349,8 +369,84 @@ export class Store {
   }
 
   readCatalog(study: string, seatId: string): CatalogAction[] {
-    this.seat(study, seatId);
-    return catalog();
+    return catalog(this.seat(study, seatId).row.seat.kind, this.civic);
+  }
+
+  setDocument(study: string, seatId: string, document: SeatDocument): Seat {
+    const { row } = this.seat(study, seatId);
+    row.seat = { ...row.seat, document };
+    return row.seat;
+  }
+
+  private voteRow(world: WorldRow, voteId: string): VoteRow {
+    const vote = world.votes.get(voteId);
+    if (!vote) throw new Refused(404, "not-found", "There's no such vote in this world.");
+    return vote;
+  }
+
+  private voteOpen(world: WorldRow, vote: VoteRow): boolean {
+    return (
+      !vote.closedEarly &&
+      this.state(world) !== "closed" &&
+      this.worldNow(world) < Date.parse(vote.input.closesAt)
+    );
+  }
+
+  private voteView(world: WorldRow, vote: VoteRow): Vote {
+    const counts: Vote["counts"] = {};
+    for (const item of vote.input.items) {
+      const tally: Record<string, number> = {};
+      for (const choice of item.choices) tally[choice.id] = 0;
+      for (const ballot of vote.ballots.values()) {
+        const chosen = ballot.get(item.id);
+        if (chosen !== undefined) tally[chosen] = (tally[chosen] ?? 0) + 1;
+      }
+      counts[item.id] = tally;
+    }
+    return {
+      ...vote.input,
+      id: vote.id,
+      worldId: world.id,
+      state: this.voteOpen(world, vote) ? "open" : "closed",
+      voters: vote.ballots.size,
+      counts,
+    };
+  }
+
+  openVote(study: string, worldId: string, input: NewVote): Vote {
+    const world = this.world(study, worldId);
+    if (this.state(world) === "closed") {
+      throw new Refused(409, "world-closed", "The world has closed.");
+    }
+    if (Date.parse(input.closesAt) > Date.parse(world.input.closesAt)) {
+      throw new Refused(422, "invalid", "A vote can't close after its world does.");
+    }
+    const vote: VoteRow = {
+      id: this.nextId("vote"),
+      input,
+      closedEarly: false,
+      ballots: new Map(),
+    };
+    world.votes.set(vote.id, vote);
+    return this.voteView(world, vote);
+  }
+
+  readVote(study: string, worldId: string, voteId: string): Vote {
+    const world = this.world(study, worldId);
+    return this.voteView(world, this.voteRow(world, voteId));
+  }
+
+  closeVote(study: string, worldId: string, voteId: string): Vote {
+    const world = this.world(study, worldId);
+    const vote = this.voteRow(world, voteId);
+    vote.closedEarly = true;
+    return this.voteView(world, vote);
+  }
+
+  setMotions(study: string, worldId: string, motions: Motion[]): { motions: Motion[] } {
+    const world = this.world(study, worldId);
+    world.motions = motions;
+    return { motions };
   }
 
   pauseSeat(study: string, seatId: string, paused: boolean): Seat {
@@ -420,7 +516,7 @@ export class Store {
     rawInput: Record<string, unknown>,
     kind: "act" | "look",
   ): ActResult {
-    if (!isAction(name) || actions[name].kind !== kind) {
+    if (!isAction(name) || actions[name].kind !== kind || !offered(name, actor.kind, this.civic)) {
       throw new Refused(422, "unknown-action", `There's nothing called ${name} to ${kind} here.`);
     }
     this.catchUp(world);
@@ -450,7 +546,7 @@ export class Store {
       likes: post.likes.size,
       replies: visible.filter((reply) => reply.replyTo === post.id).length,
     });
-    const record = (target: Post, result: unknown): ActResult => {
+    const record = (target: { id: string }, result: unknown, type = "post"): ActResult => {
       const event: RecordEvent = {
         id: this.nextId("event"),
         cursor: this.nextCursor(world),
@@ -459,7 +555,7 @@ export class Store {
         actor: { pseudonym: actor.pseudonym, kind: actor.kind },
         action: name,
         class: actions[name].class,
-        target: { type: "post", id: target.id },
+        target: { type, id: target.id },
         payload: rawInput,
         wiped: false,
       };
@@ -501,6 +597,59 @@ export class Store {
           .slice(0, limit)
           .map(show);
         return { eventId: "", result: { posts } };
+      }
+      case "cast_vote": {
+        const input = parse("cast_vote");
+        const vote = world.votes.get(input.voteId);
+        if (!vote) throw new Refused(422, "invalid", `There's no vote ${input.voteId} here.`);
+        if (!this.voteOpen(world, vote)) {
+          throw new Refused(409, "vote-closed", "That vote has closed.");
+        }
+        const item = vote.input.items.find((candidate) => candidate.id === input.itemId);
+        if (!item?.choices.some((choice) => choice.id === input.choiceId)) {
+          throw new Refused(422, "invalid", "That vote has no such item or choice.");
+        }
+        const ballot = vote.ballots.get(actor.pseudonym) ?? new Map<string, string>();
+        ballot.set(item.id, input.choiceId);
+        vote.ballots.set(actor.pseudonym, ballot);
+        return record(vote, { counted: true }, "vote");
+      }
+      case "raise_motion": {
+        const { motionId } = parse("raise_motion");
+        const motion = world.motions.find((candidate) => candidate.id === motionId);
+        if (!motion) throw new Refused(422, "invalid", `Nothing called ${motionId} can be raised.`);
+        return record(motion, { raised: true }, "motion");
+      }
+      case "read_votes": {
+        parse("read_votes");
+        const votes = [...world.votes.values()]
+          .filter((vote) => this.voteOpen(world, vote))
+          .map((vote) => ({
+            id: vote.id,
+            title: vote.input.title,
+            ...(vote.input.about !== undefined ? { about: vote.input.about } : {}),
+            items: vote.input.items,
+            closesAt: vote.input.closesAt,
+            mine: Object.fromEntries(vote.ballots.get(actor.pseudonym) ?? []),
+          }));
+        return { eventId: "", result: { votes, motions: world.motions } };
+      }
+      case "read_profile": {
+        const { username } = parse("read_profile");
+        const row = [...world.seats.values()].find(
+          (candidate) => !candidate.removed && candidate.seat.username === username,
+        );
+        const member = world.community.cast.find((candidate) => candidate.username === username);
+        if (!row && !member)
+          throw new Refused(422, "invalid", `Nobody here is called ${username}.`);
+        const profile = row
+          ? {
+              username,
+              pseudonym: row.seat.pseudonym,
+              ...(row.seat.document ? { document: row.seat.document } : {}),
+            }
+          : { username, pseudonym: member?.pseudonym };
+        return { eventId: "", result: profile };
       }
       case "read_thread": {
         const post = find(parse("read_thread").post);
@@ -555,6 +704,7 @@ export class Store {
     world.events = world.events.filter((event) => event.actor.pseudonym !== pseudonym);
     world.posts = world.posts.filter((post) => post.by.pseudonym !== pseudonym);
     for (const post of world.posts) post.likes.delete(pseudonym);
+    for (const vote of world.votes.values()) vote.ballots.delete(pseudonym);
     this.emit(world, { pseudonym, kind: "participant" }, "member.withdrawn", "withdraw");
     world.withdrawn.add(pseudonym);
   }

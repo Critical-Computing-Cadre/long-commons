@@ -37,6 +37,30 @@ export interface PlatformUnderTest {
   writeAction: { name: string; input: Record<string, unknown> };
   /** An action of class "look" that shows a seat what was recently written. */
   feedAction: { name: string; input: Record<string, unknown> };
+  /**
+   * How members vote and raise motions here, for a platform with the civic door. The contract says
+   * what a vote is, and each platform has its own names for casting one.
+   */
+  civic?: {
+    /** The act a stand-in takes to vote. */
+    voteAction(
+      voteId: string,
+      itemId: string,
+      choiceId: string,
+    ): { name: string; input: Record<string, unknown> };
+    /** The act a stand-in takes to raise a motion. */
+    motionAction(motionId: string): { name: string; input: Record<string, unknown> };
+    /** Has a person vote. */
+    castVote(
+      worldId: string,
+      pseudonym: string,
+      voteId: string,
+      itemId: string,
+      choiceId: string,
+    ): Promise<void>;
+    /** Has a person raise a motion. */
+    raiseMotion(worldId: string, pseudonym: string, motionId: string): Promise<void>;
+  };
   /** When the platform's own cast acts in this study version, in hours after a world opens. */
   scheduled?: { hoursAfterOpen: number[] };
 }
