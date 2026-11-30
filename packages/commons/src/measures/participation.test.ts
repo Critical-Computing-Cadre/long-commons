@@ -213,3 +213,13 @@ test("someone who withdrew isn't counted once the copy has dropped their events"
   const people = row(participation(world, members, store.events("w1")), "participant");
   expect(people).toMatchObject({ members: 1, writes: 1 });
 });
+
+test("what the study placed under a member's name isn't something that member wrote", () => {
+  const rows = participation(world, members, [
+    event("r1", "resident", "write"),
+    event("r1", "resident", "write", { watched: "v01" }),
+    event("c1", "cast", "write", { watched: "v02" }),
+  ]);
+  expect(row(rows, "resident")).toMatchObject({ writes: 1, active: 1 });
+  expect(row(rows, "cast")).toBeUndefined();
+});

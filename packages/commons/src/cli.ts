@@ -5,6 +5,7 @@ import { type CommonsClient, createCommonsClient } from "@long-commons/contract"
 import { createFakePlatform } from "@long-commons/fake-platform";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
+import { compareResponses, responses, responsesCsv } from "./measures/responses.ts";
 import { compareSteering, steeringCsv, steeringRows } from "./measures/steering.ts";
 import { forumResident, forumStandIn } from "./minds/forum-script.ts";
 import { modelMind } from "./minds/model.ts";
@@ -101,11 +102,22 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   const asked = store.frozen.plan.measures;
   if (asked.includes("steering")) {
     const votes = store.worlds.flatMap((world) => steeringRows(world, store.votes));
+    const owned = (store.frozen.plan.residents.delegates ?? 0) > 0;
     await writeFile(join(dir, "measures", "steering.csv"), steeringCsv(votes));
     io.out("");
     grid("Steering, by arm:", [
-      ["arm", "worlds", "ballots", "voters each", "limits changed", "recalls", "recalled"],
-      ...compareSteering(store.worlds, store.votes).map((arm) => [
+      [
+        "arm",
+        "worlds",
+        "ballots",
+        "voters each",
+        "limits changed",
+        "recalls",
+        "recalled",
+        // A line without owners says nothing of them.
+        ...(owned ? ["drafts", "stopped by owner"] : []),
+      ],
+      ...compareSteering(store.worlds, store.votes, store.mandates).map((arm) => [
         arm.arm,
         String(arm.worlds),
         String(arm.ballots),
@@ -113,6 +125,26 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
         String(arm.limitsChanged),
         String(arm.recalls),
         String(arm.recalled),
+        ...(owned ? [String(arm.drafts), String(arm.stopped)] : []),
+      ]),
+    ]);
+  }
+  if (asked.includes("responses")) {
+    const rows = store.worlds.flatMap((world) =>
+      responses(world, store.violations, store.events(world.worldId)),
+    );
+    await writeFile(join(dir, "measures", "responses.csv"), responsesCsv(rows));
+    io.out("");
+    grid("Scheduled violations, and whether anyone replied to or reported them in a day:", [
+      ["arm", "under", "worlds", "scheduled", "written", "answered", "share"],
+      ...compareResponses(store.worlds, rows).map((arm) => [
+        arm.arm,
+        arm.source === "cast" ? "scripted accounts" : "residents",
+        String(arm.worlds),
+        String(arm.scheduled),
+        String(arm.posted),
+        String(arm.answered),
+        arm.share.toFixed(2),
       ]),
     ]);
   }

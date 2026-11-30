@@ -222,3 +222,14 @@ test("being able to vote doesn't give a visit more steps for anything else", asy
   await withVotes.mind.takeTurn(withVotes.turn);
   expect(withVotes.store.calls).toHaveLength(plain.store.calls.length);
 });
+
+test("a person who owns a delegate is told so, and nobody else is", async () => {
+  const owner = await setUp([say({ done: true })], { owns: "helper-for-marta" });
+  await owner.mind.takeTurn(owner.turn);
+  expect(owner.store.calls[0]?.system).toContain(
+    "helper-for-marta is an AI agent that acts for you",
+  );
+  const other = await setUp([say({ done: true })]);
+  await other.mind.takeTurn(other.turn);
+  expect(other.store.calls[0]?.system).not.toContain("acts for you");
+});

@@ -307,3 +307,14 @@ test("a plan with none of this still has the version it had", async () => {
   const before = (await loadPlan(STEERING_PLAN)).version;
   expect(before).toBe("a68c3f6ee190");
 });
+
+test("a plan with more residents than violation scripts is refused", async () => {
+  const dir = await copyOfExample(WHO_STEERS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace(/residents: 6/g, "residents: 13").replace("size: 12", "size: 13"),
+  );
+  expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(
+    /12 scripts, and an arm has 13 residents/,
+  );
+  await rm(dir, { recursive: true });
+});

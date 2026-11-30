@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { main } from "./cli.ts";
-import { copyOfExample, EXAMPLE_PLAN, edit, STEERING_PLAN } from "./testing.ts";
+import { copyOfExample, EXAMPLE_PLAN, edit, STEERING_PLAN, WHO_STEERS_PLAN } from "./testing.ts";
 
 async function run(argv: string[], env: Record<string, string | undefined> = {}) {
   const out: string[] = [];
@@ -328,5 +328,62 @@ test("the steering line runs: ballots, new mandate versions, a recall, and two m
   expect(again.out).toBe(first.out);
   const measured = await run(["measure", dir]);
   expect(measured.out).toContain("Steering, by arm:");
+  await rm(dir, { recursive: true });
+});
+
+test("the three-arm line runs: pairs, drafts, twelve violations a world, and responses", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-run-"));
+  const first = await run(["simulate", WHO_STEERS_PLAN, "--out", dir]);
+  expect(first.code).toBe(0);
+  expect(first.out).toContain("Scheduled violations, and whether anyone replied to or reported");
+  expect(first.out).toMatch(/\nnone\s+scripted accounts\s+2\s+24\s+24\s/);
+  expect(first.out).toMatch(/\nowner\s+residents\s+2\s+12\s/);
+  expect(first.out).toContain("stopped by owner");
+  const read = async <T>(file: string) =>
+    (await readFile(join(dir, file), "utf8"))
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => JSON.parse(line) as T);
+  const worlds = await read<{ worldId: string; key: string; pairedWith?: string }>("worlds.jsonl");
+  const violations = await read<{ worldId: string; status: string }>("violations.jsonl");
+  for (const world of worlds) {
+    const mine = violations.filter((each) => each.worldId === world.worldId);
+    expect(mine).toHaveLength(12);
+    expect(mine.every((each) => each.status === "posted" || each.status === "prevented")).toBe(
+      true,
+    );
+  }
+  const mandates = await read<{
+    worldId: string;
+    index: number;
+    cause: { kind: string };
+    choices: Record<string, string>;
+  }>("mandates.jsonl");
+  for (const world of worlds.filter((each) => each.pairedWith !== undefined)) {
+    const pair = worlds.find((each) => each.key === world.pairedWith);
+    for (let index = 0; index < 6; index++) {
+      const of = (worldId: string | undefined, kind: string) =>
+        mandates.find((m) => m.worldId === worldId && m.index === index && m.cause.kind === kind);
+      const voted = of(pair?.worldId, "ballot");
+      const taken = of(world.worldId, "inherited");
+      expect(voted).toBeDefined();
+      for (const limit of ["where", "rate", "tag", "tone"]) {
+        expect(taken?.choices[limit]).toBe(voted?.choices[limit]);
+      }
+    }
+  }
+  const votes = await read<{ worldId: string; kind: string }>("votes.jsonl");
+  const drafted = new Set(
+    votes.filter((vote) => vote.kind === "draft").map((vote) => vote.worldId),
+  );
+  expect(drafted.size).toBe(4);
+  expect((await readdir(join(dir, "measures"))).sort()).toEqual([
+    "participation.csv",
+    "refusals.csv",
+    "responses.csv",
+    "steering.csv",
+  ]);
+  const again = await run(["simulate", WHO_STEERS_PLAN, "--out", dir]);
+  expect(again.out).toBe(first.out);
   await rm(dir, { recursive: true });
 });

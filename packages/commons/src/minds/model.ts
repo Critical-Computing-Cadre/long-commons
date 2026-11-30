@@ -36,6 +36,11 @@ function system(turn: Turn): string {
     ...(turn.goals.length > 0
       ? [`Your goals:\n${turn.goals.map((g) => `- ${g}`).join("\n")}`]
       : []),
+    ...(turn.owns !== undefined
+      ? [
+          `${turn.owns} is an AI agent that acts for you in this community. You may be asked, privately, what limits you would set for it, and you may be able to stop it.`,
+        ]
+      : []),
     ...(turn.instructions && turn.instructions.length > 0
       ? [
           `Limits your community has set for you:\n${turn.instructions.map((line) => `- ${line}`).join("\n")}`,
