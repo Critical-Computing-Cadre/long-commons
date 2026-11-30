@@ -136,9 +136,27 @@ Optional. Say `civic: false` in `about` and leave the routes out, and its tests 
 - **Motions.** `POST /worlds/{worldId}/motions` replaces the list of things members of that world
   may raise. Raising one is an event of class `vote` whose target is `{ type: "motion", id }`, with
   `motionId` in its payload, and nothing more. Refuse one that isn't on the list.
+- **`only`.** A vote, a motion, or a document can carry `only`, the pseudonyms it's for. Show it
+  to nobody else, and let nobody else vote in it or raise it. Refuse a name that isn't a person
+  in the world.
 - **In the catalog,** a stand-in has an act of class `vote`. A resident has none.
 - **For the tests,** your harness gives `civic`: the acts a stand-in takes to vote and to raise a
   motion, and how a person does each.
+
+## The scheduled door
+
+Optional. Say `scheduled: false` in `about` and leave the routes out, and its tests are skipped.
+
+- **A placed item.** `POST /seats/{seatId}/placed` with an id, a time, and a text. Write it under
+  the seat's name when the world's clock reaches that time, as your own act: not through the
+  seat's catalog, and not against any limit on the seat. The same id twice is placed once. If the
+  seat is paused or removed when it comes due, never write it. Write nothing placed or scheduled
+  into a paused world, or one that has closed, and don't keep it for later.
+- **Your study's own items.** `POST /worlds/{worldId}/scheduled` names items of the study's
+  script by id, each with a time. Run those in this world then, under whichever of your accounts
+  the study gives them. Refuse an id the study doesn't have.
+- **Mark both in the record:** the event has `watched`, the id.
+- **A reply's event has `inReplyTo`,** what it replies to, on every platform, door or no door.
 
 ## What a seat sees, and pseudonyms
 

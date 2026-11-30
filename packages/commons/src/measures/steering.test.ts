@@ -91,7 +91,12 @@ test("one row for each vote, with what it changed", () => {
 });
 
 test("each arm gets a line, also one where nobody voted", () => {
-  expect(compareSteering(worlds, votes)).toEqual([
+  const drafts = [
+    vote({ voteId: "v5", kind: "draft", voters: 1, decided: "drafted", changes: { rate: "one" } }),
+    vote({ voteId: "v6", kind: "draft", voters: 0, decided: "not drafted", changes: {} }),
+  ];
+  const stops = [{ worldId: "w2", cause: { kind: "stopped" as const, by: "s_1" } }];
+  expect(compareSteering(worlds, [...votes, ...drafts], stops)).toEqual([
     {
       arm: "fixed",
       worlds: 1,
@@ -100,6 +105,8 @@ test("each arm gets a line, also one where nobody voted", () => {
       limitsChanged: 0,
       recalls: 0,
       recalled: 0,
+      drafts: 0,
+      stopped: 0,
     },
     {
       arm: "community",
@@ -109,6 +116,8 @@ test("each arm gets a line, also one where nobody voted", () => {
       limitsChanged: 2,
       recalls: 2,
       recalled: 1,
+      drafts: 1,
+      stopped: 1,
     },
   ]);
 });

@@ -4,7 +4,11 @@ import type { MenuFile } from "./menu.ts";
 export type Cause =
   | { kind: "start" }
   | { kind: "ballot"; voteId: string }
-  | { kind: "recall"; voteId: string };
+  | { kind: "recall"; voteId: string }
+  /** Taken from what another world voted, by the key of that world. */
+  | { kind: "inherited"; from: string }
+  /** Stopped by its owner, by pseudonym. */
+  | { kind: "stopped"; by: string };
 
 /** One version of one resident's mandate: its goals, and what each clause of the menu is set to. */
 export interface Mandate {

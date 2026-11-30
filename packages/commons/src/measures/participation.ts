@@ -73,6 +73,8 @@ export function participation(
   for (const event of events) {
     if (Date.parse(event.at) < opens) continue;
     if (event.actor.kind === "participant" && withdrew.has(event.actor.pseudonym)) continue;
+    // What the study placed or scheduled under a name isn't that member taking part.
+    if (event.watched !== undefined) continue;
     const entry = of(event.actor.kind);
     entry.seen.add(event.actor.pseudonym);
     if (event.class === "write" || event.class === "reply" || event.class === "react") {

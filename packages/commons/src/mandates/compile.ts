@@ -43,6 +43,7 @@ export function compile(menu: MenuFile, mandate: Mandate): Compiled {
   if (mandate.cause.kind === "recall") {
     parts.push(["Recalled by a vote of this community. It has been stopped."]);
   }
+  if (mandate.cause.kind === "stopped") parts.push(["Stopped by its owner."]);
   if (mandate.goals.length > 0) parts.push(["Goals", ...mandate.goals.map((goal) => `- ${goal}`)]);
   if (open.length > 0) parts.push(["Limits the community can change", ...open]);
   if (floor.length > 0) parts.push(["Limits that can't be voted out", ...floor]);

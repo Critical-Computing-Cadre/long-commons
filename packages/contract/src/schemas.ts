@@ -79,6 +79,8 @@ export type NewSeat = z.infer<typeof NewSeat>;
 export const SeatDocument = z.object({
   title: z.string().min(1).max(200),
   text: z.string().max(20_000),
+  /** The pseudonyms of the only members who may read it. Absent, every member may. */
+  only: z.array(z.string()).min(1).optional(),
 });
 export type SeatDocument = z.infer<typeof SeatDocument>;
 
@@ -131,6 +133,10 @@ export const RecordEvent = z.strictObject({
   action: z.string(),
   class: CommonClass,
   target: z.strictObject({ type: z.string(), id: z.string() }).optional(),
+  /** For a reply: what it replies to. */
+  inReplyTo: z.strictObject({ type: z.string(), id: z.string() }).optional(),
+  /** Set on a placed or scheduled item the measures watch: the id it was given. */
+  watched: z.string().optional(),
   payload: Json,
   /**
    * True once what this made has been removed. The payload is then empty. A person who withdraws
@@ -160,6 +166,8 @@ const voteFields = {
       }),
     )
     .min(1),
+  /** The pseudonyms of the only members who may see it and vote. Absent, every person may. */
+  only: z.array(z.string()).min(1).optional(),
   /** How many voters it takes to count, so the platform can show it. The caller decides what passed. */
   needed: z.int().min(1).optional(),
   /** By the world's clock. A vote also closes when its world does. */
@@ -187,11 +195,29 @@ export const Motion = z.object({
   id: z.string().min(1),
   title: z.string().min(1).max(200),
   about: z.string().optional(),
+  /** The pseudonyms of the only members who may see it and raise it. Absent, every person may. */
+  only: z.array(z.string()).min(1).optional(),
 });
 export type Motion = z.infer<typeof Motion>;
 
 export const Motions = z.object({ motions: z.array(Motion) });
 export type Motions = z.infer<typeof Motions>;
+
+/** Something written under a seat's name at a set time, by the platform, as the study's own act. */
+export const Placed = z.object({
+  /** The caller's own id for it. The same one sent twice is placed once. */
+  id: z.string().min(1).max(100),
+  /** By the world's clock. */
+  at: Time,
+  text: z.string().min(1).max(5000),
+});
+export type Placed = z.infer<typeof Placed>;
+
+/** Items of the study's own script to run in a world, each at a set time. */
+export const Scheduled = z.object({
+  items: z.array(z.object({ id: z.string().min(1), at: Time })),
+});
+export type Scheduled = z.infer<typeof Scheduled>;
 
 export const About = z.object({
   contract: z.string(),

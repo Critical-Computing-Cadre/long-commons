@@ -13,7 +13,7 @@ through a small contract.
 
 ## Where it is
 
-Phase 2a. A line runs from one command, two ways: as simulated worlds on a moved clock (on the
+Phase 2b. A line runs from one command, two ways: as simulated worlds on a moved clock (on the
 fake platform, or a simulation copy of Truman 3), and as short real-time worlds that people can
 walk into (on any platform that offers worlds, seats, and the record). A plan file, a table of
 worlds, a gate that checks each resident's mandate, members played by a script or a model, and
@@ -21,11 +21,12 @@ measures compared across arms.
 
 A community can now steer its residents, on the fake platform: a mandate is choices from a clause
 menu, the people of a world vote on them, and they can recall a resident
-([how](docs/guides/steering.md)).
+([how](docs/guides/steering.md)). The steering study's three arms run simulated, with owners,
+paired worlds, and scheduled violations ([how](docs/guides/who-steers.md)).
 
 It doesn't run a study with people yet. Truman 3 passes the contract's tests for worlds, seats,
 the record, and the clock ([how](docs/guides/running-on-truman.md)), and doesn't have the civic
-door. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
+door or the scheduled one. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
 
 ## What's here
 

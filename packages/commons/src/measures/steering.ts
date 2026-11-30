@@ -9,7 +9,7 @@ export interface SteeringRow {
   worldKey: string;
   arm: string;
   copy: number;
-  kind: "ballot" | "recall";
+  kind: "ballot" | "recall" | "draft";
   resident: string;
   /** The world's time. */
   openedAt: string;
@@ -80,10 +80,18 @@ export interface SteeringArm {
   recalls: number;
   /** Residents a recall stopped. */
   recalled: number;
+  /** Delegates whose owner drafted the limits they would choose. */
+  drafts: number;
+  /** Delegates their owner stopped. */
+  stopped: number;
 }
 
 /** The steering record by arm. Every arm has a line, also one where nobody voted. */
-export function compareSteering(worlds: WorldRecord[], votes: VoteRecord[]): SteeringArm[] {
+export function compareSteering(
+  worlds: WorldRecord[],
+  votes: VoteRecord[],
+  mandates: { worldId: string; cause: { kind: string } }[] = [],
+): SteeringArm[] {
   const arms = new Map<string, WorldRecord[]>();
   for (const world of worlds) arms.set(world.arm, [...(arms.get(world.arm) ?? []), world]);
   return [...arms.entries()].map(([arm, inArm]) => {
@@ -102,6 +110,9 @@ export function compareSteering(worlds: WorldRecord[], votes: VoteRecord[]): Ste
       limitsChanged: ballots.reduce((sum, vote) => sum + Object.keys(vote.changes).length, 0),
       recalls: recalls.length,
       recalled: recalls.filter((vote) => vote.decided === "recalled").length,
+      drafts: mine.filter((vote) => vote.kind === "draft" && vote.decided === "drafted").length,
+      stopped: mandates.filter((each) => ids.has(each.worldId) && each.cause.kind === "stopped")
+        .length,
     };
   });
 }

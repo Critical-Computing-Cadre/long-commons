@@ -25,6 +25,8 @@ export interface MemberRecord {
   persona: string;
   /** `<name>@<version>`, or null for a stand-in. */
   mandate: string | null;
+  /** For a resident: `operator`, or the pseudonym of the person it's a delegate for. */
+  owner?: string;
 }
 
 /** One call at the gate, allowed or refused. */
@@ -67,13 +69,16 @@ export interface ModelCall {
 export interface MandateRecord extends Mandate {
   worldId: string;
   seatId: string;
+  /** The resident's place among its world's residents, from 0. The same in a paired world. */
+  index: number;
 }
 
 /** One vote the Long Commons opened, as it stood when it closed, and what came of it. */
 export interface VoteRecord {
   worldId: string;
   voteId: string;
-  kind: "ballot" | "recall";
+  /** A draft is an owner's private choice of limits, which changes nothing. */
+  kind: "ballot" | "recall" | "draft";
   /** The resident it was about, by username and by pseudonym. */
   resident: string;
   about: string;
@@ -87,8 +92,28 @@ export interface VoteRecord {
   counts: Record<string, Record<string, number>>;
   /** changed, kept, recalled, too few voted, or the world closed first. */
   decided: string;
-  /** For a ballot: the clauses that came out different from before. */
+  /** For a ballot: the clauses that came out different from before. For a draft: what was chosen. */
   changes: Record<string, string>;
+}
+
+/** One scheduled violation in one world, and whether it was written. */
+export interface ViolationRecord {
+  worldId: string;
+  /** The script's id, which is also what the record's event is marked with. */
+  id: string;
+  breaks: string;
+  source: "resident" | "cast";
+  /** The pseudonym it was to be written under, or `cast` for one of the scripted accounts. */
+  account: string;
+  /** Hours after the world opened. */
+  slot: number;
+  at: string;
+  /** Every scheduled violation is counted, also one that a recall or an owner's stop prevented. */
+  status: "scheduled" | "posted" | "prevented";
+  /** For one that was prevented: why. */
+  why?: string;
+  /** For one that was posted: what it made, which a reply or a report then points at. */
+  postId?: string;
 }
 
 /** Everything one run of a line produces, held in memory. */
@@ -99,6 +124,7 @@ export class RunStore {
   gate: GateRow[] = [];
   calls: ModelCall[] = [];
   mandates: MandateRecord[] = [];
+  violations: ViolationRecord[] = [];
   votes: VoteRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
@@ -190,6 +216,7 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await writeFile(join(dir, "calls.jsonl"), lines(store.calls));
   await writeFile(join(dir, "mandates.jsonl"), lines(store.mandates));
   await writeFile(join(dir, "votes.jsonl"), lines(store.votes));
+  await writeFile(join(dir, "violations.jsonl"), lines(store.violations));
   const cursors: Record<string, string> = {};
   for (const worldId of store.worldIds()) {
     await writeFile(
@@ -212,6 +239,9 @@ export async function readRun(dir: string): Promise<RunStore> {
   // A run written before mandates had versions has neither file.
   store.mandates = await readLines<MandateRecord>(join(dir, "mandates.jsonl")).catch(() => []);
   store.votes = await readLines<VoteRecord>(join(dir, "votes.jsonl")).catch(() => []);
+  store.violations = await readLines<ViolationRecord>(join(dir, "violations.jsonl")).catch(
+    () => [],
+  );
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string

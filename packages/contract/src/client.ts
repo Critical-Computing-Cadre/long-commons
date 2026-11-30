@@ -14,9 +14,11 @@ import {
   type NewSeat,
   type NewVote,
   type NewWorld,
+  Placed,
   RecordPage,
   Refusal,
   type RefusalCode,
+  Scheduled,
   Seat,
   type SeatDocument,
   Vote,
@@ -68,6 +70,8 @@ export interface CommonsClient {
   readVote(worldId: string, voteId: string): Promise<Vote>;
   closeVote(worldId: string, voteId: string): Promise<Vote>;
   setMotions(worldId: string, motions: Motion[]): Promise<Motion[]>;
+  placeItem(seatId: string, item: Placed): Promise<Placed>;
+  scheduleItems(worldId: string, items: Scheduled["items"]): Promise<Scheduled["items"]>;
 }
 
 export function createCommonsClient(opts: {
@@ -153,5 +157,8 @@ export function createCommonsClient(opts: {
       call("POST", `/worlds/${id(worldId)}/votes/${id(voteId)}/close`, Vote),
     setMotions: async (worldId, motions) =>
       (await call("POST", `/worlds/${id(worldId)}/motions`, Motions, { motions })).motions,
+    placeItem: (seatId, item) => call("POST", `/seats/${id(seatId)}/placed`, Placed, item),
+    scheduleItems: async (worldId, items) =>
+      (await call("POST", `/worlds/${id(worldId)}/scheduled`, Scheduled, { items })).items,
   };
 }

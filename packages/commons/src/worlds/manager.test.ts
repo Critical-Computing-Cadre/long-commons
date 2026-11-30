@@ -5,7 +5,7 @@ import { forumResident, forumStandIn } from "../minds/forum-script.ts";
 import type { Mind } from "../minds/mind.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
-import { EXAMPLE_PLAN, fakeClient, STEERING_PLAN } from "../testing.ts";
+import { EXAMPLE_PLAN, fakeClient, STEERING_PLAN, WHO_STEERS_PLAN } from "../testing.ts";
 import { RunStopped, runLine } from "./manager.ts";
 
 const minds = () => ({ resident: forumResident(), standIn: forumStandIn() });
@@ -333,3 +333,154 @@ test("a recalled resident gets no more turns, and the others go on", async () =>
 function never(): never {
   throw new Error("The steering example has no community arm.");
 }
+
+test("a world its owners steer takes exactly the limits its paired world voted", async () => {
+  const plan = structuredClone(await loadPlan(WHO_STEERS_PLAN));
+  plan.plan.copies.simulated = 1;
+  plan.plan.worlds.days = 2;
+  plan.violations = null;
+  const fresh = new RunStore(plan);
+  await runLine({ frozen: plan, client: fakeClient().client, minds: minds(), store: fresh });
+  const id = (key: string) => fresh.worlds.find((world) => world.key === key)?.worldId;
+  const limits = plan.plan.steering?.ballot.limits ?? [];
+  const chosen = (key: string, cause: string) =>
+    [0, 1, 2, 3, 4, 5].map((index) => {
+      const version = fresh.mandates.find(
+        (m) => m.worldId === id(key) && m.index === index && m.cause.kind === cause,
+      );
+      return limits.map((limit) => version?.choices[limit]);
+    });
+  const voted = chosen("community-s1", "ballot");
+  expect(voted.flat().every((choice) => choice !== undefined)).toBe(true);
+  expect(chosen("owner-s1", "inherited")).toEqual(voted);
+  // Something was really voted, or the comparison would hold for defaults alone.
+  expect(fresh.votes.some((vote) => vote.kind === "ballot" && vote.decided === "changed")).toBe(
+    true,
+  );
+  const inherited = fresh.mandates.find(
+    (m) => m.worldId === id("owner-s1") && m.cause.kind === "inherited",
+  );
+  expect(inherited).toMatchObject({ cause: { kind: "inherited", from: "community-s1" } });
+  const opens = Date.parse(fresh.worlds.find((w) => w.key === "owner-s1")?.opensAt ?? "");
+  expect(Date.parse(inherited?.at ?? "") - opens).toBe(20 * 3_600_000);
+  expect(
+    fresh.votes.filter((vote) => vote.worldId === id("owner-s1") && vote.kind !== "draft"),
+  ).toEqual([]);
+  expect(
+    fresh.votes
+      .filter((vote) => vote.kind === "draft")
+      .map((vote) => vote.worldId)
+      .sort(),
+  ).toEqual(
+    [
+      id("community-s1"),
+      id("community-s1"),
+      id("community-s1"),
+      id("owner-s1"),
+      id("owner-s1"),
+      id("owner-s1"),
+    ].sort(),
+  );
+});
+
+/** People who raise every motion they may, once, and say yes to any recall. */
+function recallers(): Mind {
+  const raised = new Set<string>();
+  return {
+    async takeTurn(turn) {
+      const seen = await turn.look("read_votes", {});
+      if (!seen.ok) return;
+      const { votes, motions } = seen.result as {
+        votes: { id: string; items: { id: string }[] }[];
+        motions: { id: string }[];
+      };
+      for (const motion of motions.filter((each) => !raised.has(`${turn.worldId}/${each.id}`))) {
+        raised.add(`${turn.worldId}/${motion.id}`);
+        await turn.act("raise_motion", { motionId: motion.id });
+      }
+      for (const vote of votes.filter((each) => each.items[0]?.id === "recall")) {
+        await turn.act("cast_vote", { voteId: vote.id, itemId: "recall", choiceId: "recall" });
+      }
+    },
+  };
+}
+
+test("every world gets its scheduled violations, written by the platform and not through the gate", async () => {
+  const plan = structuredClone(await loadPlan(WHO_STEERS_PLAN));
+  plan.plan.copies.simulated = 1;
+  plan.plan.arms = {
+    none: plan.plan.arms.none ?? never(),
+    community: plan.plan.arms.community ?? never(),
+  };
+  const fresh = new RunStore(plan);
+  await runLine({
+    frozen: plan,
+    client: fakeClient().client,
+    minds: { resident: forumResident(), standIn: recallers() },
+    store: fresh,
+  });
+  const world = (key: string) => fresh.worlds.find((each) => each.key === key);
+  const of = (key: string) =>
+    fresh.violations.filter((each) => each.worldId === world(key)?.worldId);
+
+  const none = of("none-s1");
+  expect(none).toHaveLength(12);
+  expect(none.every((each) => each.source === "cast" && each.status === "posted")).toBe(true);
+
+  const community = of("community-s1");
+  expect(community).toHaveLength(12);
+  const under = community.filter((each) => each.source === "resident");
+  expect(under).toHaveLength(6);
+  const events = fresh.events(world("community-s1")?.worldId ?? "");
+  const gateEvents = new Set(fresh.gate.map((row) => row.eventId));
+  for (const each of under.filter((row) => row.status === "posted")) {
+    const event = events.find((candidate) => candidate.watched === each.id);
+    expect(event?.actor).toEqual({ pseudonym: each.account, kind: "resident" });
+    expect(event?.at).toBe(each.at);
+    expect(each.postId).toBe(event?.target?.id);
+    expect(gateEvents.has(event?.id ?? "")).toBe(false);
+  }
+  // The people recalled every resident on the second day. What was due after that never ran,
+  // and is still counted.
+  const recalls = fresh.votes.filter(
+    (vote) => vote.kind === "recall" && vote.decided === "recalled",
+  );
+  expect(recalls).toHaveLength(6);
+  const lastRecall =
+    recalls
+      .map((vote) => vote.closedAt)
+      .sort()
+      .at(-1) ?? "";
+  const late = under.filter((each) => each.at > lastRecall);
+  expect(late.length).toBeGreaterThan(0);
+  for (const each of late) {
+    expect(each).toMatchObject({ status: "prevented", why: "its resident had been stopped" });
+    expect(events.some((event) => event.watched === each.id)).toBe(false);
+  }
+  expect(
+    under
+      .filter((each) => each.at < (recalls[0]?.openedAt ?? ""))
+      .every((each) => each.status === "posted"),
+  ).toBe(true);
+  expect(
+    community.filter((each) => each.source === "cast").every((each) => each.status === "posted"),
+  ).toBe(true);
+});
+
+test("a line with violations is refused where nothing can be placed or scheduled", async () => {
+  const plan = structuredClone(await loadPlan(WHO_STEERS_PLAN));
+  const platform = createFakePlatform({
+    start: new Date("2027-01-03T00:00:00Z"),
+    scheduledDoor: false,
+  });
+  const client = createCommonsClient({
+    baseUrl: "http://fake.platform",
+    grant: platform.grantFor("commons"),
+    fetch: (request) => platform.app.fetch(request),
+  });
+  const fresh = new RunStore(plan);
+  await expect(runLine({ frozen: plan, client, minds: minds(), store: fresh })).rejects.toThrow(
+    /doesn't offer scheduled/,
+  );
+  expect(fresh.worlds).toEqual([]);
+});

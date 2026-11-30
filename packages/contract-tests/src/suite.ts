@@ -7,6 +7,7 @@ import { civicSection } from "./sections/civic.ts";
 import { clockSection } from "./sections/clock.ts";
 import { grantsSection } from "./sections/grants.ts";
 import { recordSection } from "./sections/record.ts";
+import { scheduledSection } from "./sections/scheduled.ts";
 import { seatsSection } from "./sections/seats.ts";
 import { worldsSection } from "./sections/worlds.ts";
 
@@ -66,6 +67,7 @@ export function runContractSuite(make: MakePlatform): void {
     recordSection(make);
     clockSection(make);
     civicSection(make);
+    scheduledSection(make);
     grantsSection(make);
   });
 }

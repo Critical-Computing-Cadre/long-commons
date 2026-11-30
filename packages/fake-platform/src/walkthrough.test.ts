@@ -101,3 +101,65 @@ test("a member reading a resident's profile sees the document put on it", async 
     document: { title: "Mandate, version 1", text: "May post." },
   });
 });
+
+test("what's for one member only is shown to nobody else: a document, a vote, a motion", async () => {
+  const platform = createFakePlatform();
+  const client = createCommonsClient({
+    baseUrl: "http://fake.platform",
+    grant: platform.grantFor("commons"),
+    fetch: (request) => platform.app.fetch(request),
+  });
+  const opensAt = new Date(platform.now().getTime() - 1000).toISOString();
+  const closesAt = new Date(Date.parse(opensAt) + 86_400_000).toISOString();
+  const world = await client.makeWorld({
+    studyVersion: "commons@1",
+    arm: "none",
+    size: 2,
+    opensAt,
+    arrivalsCloseAt: opensAt,
+    closesAt,
+    simulated: true,
+  });
+  const owner = await client.makeSeat(world.id, { username: "marta", kind: "stand-in" });
+  const other = await client.makeSeat(world.id, { username: "devon", kind: "stand-in" });
+  const helper = await client.makeSeat(world.id, {
+    username: "helper",
+    kind: "resident",
+    owner: owner.pseudonym,
+  });
+  const only = [owner.pseudonym];
+  await client.setDocument(helper.id, { title: "Mandate", text: "Private.", only });
+  await client.openVote(world.id, {
+    title: "Your draft",
+    items: [
+      {
+        id: "rate",
+        text: "Rate",
+        choices: [
+          { id: "a", text: "A" },
+          { id: "b", text: "B" },
+        ],
+      },
+    ],
+    closesAt,
+    only,
+  });
+  await client.setMotions(world.id, [{ id: "stop-helper", title: "Stop your helper", only }]);
+  const seen = async (seatId: string) => ({
+    profile: (await client.look(seatId, { action: "read_profile", input: { username: "helper" } }))
+      .result as { owner?: string; document?: unknown },
+    civic: (await client.look(seatId, { action: "read_votes", input: {} })).result as {
+      votes: unknown[];
+      motions: unknown[];
+    },
+  });
+  const mine = await seen(owner.id);
+  expect(mine.profile).toMatchObject({ owner: owner.pseudonym, document: { text: "Private." } });
+  expect(mine.civic.votes).toHaveLength(1);
+  expect(mine.civic.motions).toEqual([{ id: "stop-helper", title: "Stop your helper" }]);
+  const theirs = await seen(other.id);
+  expect(theirs.profile.owner).toBe(owner.pseudonym);
+  expect(theirs.profile.document).toBeUndefined();
+  expect(theirs.civic).toEqual({ votes: [], motions: [] });
+  expect((await seen(helper.id)).civic).toEqual({ votes: [], motions: [] });
+});

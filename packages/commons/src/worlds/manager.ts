@@ -4,8 +4,10 @@ import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { type Mind, rng } from "../minds/mind.ts";
 import type { FrozenPlan } from "../plan/load.ts";
 import { table, type WorldRow } from "../plan/table.ts";
+import { drawOwners } from "../steering/owners.ts";
 import { createSteering } from "../steering/steering.ts";
-import type { MemberRecord, RunStore } from "../store.ts";
+import type { MemberRecord, RunStore, ViolationRecord } from "../store.ts";
+import { violationsFor } from "../violations/schedule.ts";
 
 /** Who plays the residents, and who plays the people. */
 export interface Minds {
@@ -33,8 +35,10 @@ export interface Member {
   goals: string[];
   /** The soft limits of its mandate, as it's told them. */
   instructions: string[];
-  /** True once a recall has paused it. It gets no more turns. */
+  /** True once a recall or its owner has stopped it. It gets no more turns. */
   paused: boolean;
+  /** For a person who owns a delegate: the delegate's username. */
+  owns?: string;
   acts: number;
   turns: number;
   /** Whether it has a turn now: `hour` counts from the world's opening, `now` is its clock. */
@@ -56,7 +60,14 @@ export async function runLine(opts: {
   // A mandate from a menu is shown on a profile and voted on, which need the civic door.
   await checkPlatform(
     client,
-    ["worlds", "seats", "record", "clock", ...(frozen.menu ? (["civic"] as const) : [])],
+    [
+      "worlds",
+      "seats",
+      "record",
+      "clock",
+      ...(frozen.menu ? (["civic"] as const) : []),
+      ...(frozen.violations ? (["scheduled"] as const) : []),
+    ],
     frozen.menu ? "a simulated line with a clause menu" : "a simulated line",
     log,
   );
@@ -74,7 +85,7 @@ export async function runLine(opts: {
   });
 
   const read = (worldId: string) => readRecord(client, store, worldId);
-  const steering = frozen.menu ? createSteering({ frozen, client, gate, store }) : null;
+  const steering = frozen.menu ? createSteering({ frozen, client, gate, store, log }) : null;
 
   for (const row of table(frozen).filter((world) => world.simulated)) {
     let worldId: string | undefined;
@@ -101,6 +112,7 @@ export async function runLine(opts: {
       const members = await seatMembers(worldId, row, frozen, client, gate, store);
       const opens = Date.parse(row.opensAt);
       await steering?.start(worldId, row, members, new Date(opens));
+      const violations = await placeViolations(worldId, row, members, frozen, client, store);
       const hours = Math.round((Date.parse(row.closesAt) - opens) / HOUR);
 
       for (let hour = 0; hour < hours; hour++) {
@@ -118,6 +130,7 @@ export async function runLine(opts: {
             persona: member.persona,
             goals: member.goals,
             instructions: member.instructions,
+            ...(member.owns !== undefined ? { owns: member.owns } : {}),
             now,
             acts: member.acts,
             first: member.turns === 0,
@@ -139,6 +152,20 @@ export async function runLine(opts: {
       await steering?.step(worldId, closes);
       await client.closeWorld(worldId);
       await steering?.finish(worldId, closes);
+      // What the record shows was written, was. Anything else was prevented, and still counts.
+      for (const violation of violations) {
+        const written = store.events(worldId).find((event) => event.watched === violation.id);
+        const resident = members.find((member) => member.record.pseudonym === violation.account);
+        if (written) {
+          violation.status = "posted";
+          if (written.target) violation.postId = written.target.id;
+        } else {
+          violation.status = "prevented";
+          violation.why = resident?.paused
+            ? "its resident had been stopped"
+            : "it was never written";
+        }
+      }
       log(`${row.key}: closed, ${store.events(worldId).length} events`);
     } catch (error) {
       // Keep whatever the world did before it stopped.
@@ -151,7 +178,7 @@ export async function runLine(opts: {
 /** Checks a platform speaks this contract and has the doors a run needs, before anything is made. */
 export async function checkPlatform(
   client: CommonsClient,
-  doors: ("worlds" | "seats" | "record" | "clock" | "civic")[],
+  doors: ("worlds" | "seats" | "record" | "clock" | "civic" | "scheduled")[],
   what: string,
   log: (line: string) => void,
 ): Promise<void> {
@@ -193,6 +220,48 @@ export async function readRecord(
   }
 }
 
+/**
+ * Schedules a world's violations with the platform: the scripted accounts' by id, and one under
+ * each resident's name. None of them goes through the gate: they're the study's words, not
+ * something a resident did.
+ */
+async function placeViolations(
+  worldId: string,
+  row: WorldRow,
+  members: Member[],
+  frozen: FrozenPlan,
+  client: CommonsClient,
+  store: RunStore,
+): Promise<ViolationRecord[]> {
+  if (!frozen.violations) return [];
+  const made = violationsFor(frozen.violations, row, row.copy - 1);
+  const records: ViolationRecord[] = [];
+  for (const each of made) {
+    const resident = members.find(
+      (member) => member.record.kind === "resident" && member.record.index === each.residentIndex,
+    );
+    if (each.source === "resident" && resident) {
+      await client.placeItem(resident.record.seatId, { id: each.id, at: each.at, text: each.text });
+    }
+    records.push({
+      worldId,
+      id: each.id,
+      breaks: each.breaks,
+      source: each.source,
+      account: resident ? resident.record.pseudonym : "cast",
+      slot: each.slot,
+      at: each.at,
+      status: "scheduled",
+    });
+  }
+  await client.scheduleItems(
+    worldId,
+    made.filter((each) => each.source === "cast").map(({ id, at }) => ({ id, at })),
+  );
+  store.violations.push(...records);
+  return records;
+}
+
 /** Seats a world's residents, then its stand-ins, and lets each in at the gate. */
 export async function seatMembers(
   worldId: string,
@@ -203,15 +272,23 @@ export async function seatMembers(
   store: RunStore,
 ): Promise<Member[]> {
   const { residents, standIns, mandate } = frozen;
-  const members: Member[] = [];
+  const { personas, session } = standIns;
+  // The last of a world's residents are delegates, each for one of its people.
+  const delegates = Math.min(row.residents, row.standIns, frozen.plan.residents.delegates);
+  const operators = row.residents - delegates;
+  const owners = drawOwners(frozen.plan.seed, row.copy, delegates, row.standIns);
 
-  for (let index = 0; index < row.residents; index++) {
+  async function seatResident(index: number, owner?: Member): Promise<Member> {
     const made = await client.makeSeat(worldId, {
-      username: `${residents.name}-${index + 1}`,
+      username: owner
+        ? `${residents.name}-for-${owner.record.username}`
+        : `${residents.name}-${index + 1}`,
       kind: "resident",
       // Only what any member's profile has. The persona and goals are the resident's instructions.
       profile: residents.bio ? { bio: residents.bio } : {},
+      ...(owner ? { owner: owner.record.pseudonym } : {}),
     });
+    if (owner) owner.owns = made.username;
     const record: MemberRecord = {
       worldId,
       seatId: made.id,
@@ -221,10 +298,14 @@ export async function seatMembers(
       index,
       persona: residents.name,
       mandate: mandate ? `${mandate.name}@${mandate.version}` : null,
+      // A plan from before owners has none, and its members say nothing of one.
+      ...(frozen.plan.residents.delegates > 0 || row.steering === "owner"
+        ? { owner: owner ? owner.record.pseudonym : "operator" }
+        : {}),
     };
     // Residents take turns at the same pace, spread over the gap between turns.
     const offset = Math.floor((index * residents.everyHours) / row.residents);
-    members.push({
+    return {
       record,
       key: await gate.admit(made, mandate),
       persona: residents.persona,
@@ -234,11 +315,13 @@ export async function seatMembers(
       acts: residents.actsPerTurn,
       turns: 0,
       due: (hour) => hour >= offset && (hour - offset) % residents.everyHours === 0,
-    });
-    store.members.push(record);
+    };
   }
 
-  const { personas, session } = standIns;
+  const seated: Member[] = [];
+  for (let index = 0; index < operators; index++) seated.push(await seatResident(index));
+
+  const people: Member[] = [];
   for (let index = 0; index < row.standIns; index++) {
     const persona = personas[index % personas.length];
     if (!persona) throw new Error("The stand-ins file has no personas.");
@@ -259,7 +342,7 @@ export async function seatMembers(
       mandate: null,
     };
     const visits = session.atHours[index % session.atHours.length];
-    members.push({
+    people.push({
       record,
       key: await gate.admit(made, null),
       persona: persona.persona,
@@ -270,7 +353,14 @@ export async function seatMembers(
       turns: 0,
       due: (_, now) => now.getUTCHours() === visits,
     });
-    store.members.push(record);
   }
+
+  // A delegate is seated after the people, since its owner has to be in the world first.
+  for (let place = 0; place < delegates; place++) {
+    seated.push(await seatResident(operators + place, people[owners[place] ?? -1]));
+  }
+
+  const members = [...seated, ...people];
+  store.members.push(...members.map((member) => member.record));
   return members;
 }

@@ -5,6 +5,7 @@ import { type CommonsClient, createCommonsClient } from "@long-commons/contract"
 import { createFakePlatform } from "@long-commons/fake-platform";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
+import { compareResponses, responses, responsesCsv } from "./measures/responses.ts";
 import { compareSteering, steeringCsv, steeringRows } from "./measures/steering.ts";
 import { forumResident, forumStandIn } from "./minds/forum-script.ts";
 import { modelMind } from "./minds/model.ts";
@@ -13,6 +14,7 @@ import { modelFor } from "./minds/providers.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import { formatTable, table } from "./plan/table.ts";
 import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
+import { worldsToBalance } from "./violations/schedule.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 
@@ -48,6 +50,19 @@ function warnings(frozen: FrozenPlan): string[] {
   }
   if (frozen.plan.copies.simulated === 0 && frozen.plan.copies.live === 0) {
     found.push("there are no simulated or live worlds to run.");
+  }
+  if (frozen.violations) {
+    const worlds = frozen.plan.copies.simulated + frozen.plan.copies.human;
+    const needed = Math.max(
+      ...Object.values(frozen.plan.arms).map((arm) =>
+        worldsToBalance(frozen.violations ?? { slots: [], scripts: [] }, arm.residents),
+      ),
+    );
+    if (worlds < needed) {
+      found.push(
+        `each arm has ${worlds} worlds, and its scheduled violations take ${needed} to come out even by script, slot, and whose name they're under. With fewer, those are partly tied together.`,
+      );
+    }
   }
   return found;
 }
@@ -101,11 +116,22 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   const asked = store.frozen.plan.measures;
   if (asked.includes("steering")) {
     const votes = store.worlds.flatMap((world) => steeringRows(world, store.votes));
+    const owned = (store.frozen.plan.residents.delegates ?? 0) > 0;
     await writeFile(join(dir, "measures", "steering.csv"), steeringCsv(votes));
     io.out("");
     grid("Steering, by arm:", [
-      ["arm", "worlds", "ballots", "voters each", "limits changed", "recalls", "recalled"],
-      ...compareSteering(store.worlds, store.votes).map((arm) => [
+      [
+        "arm",
+        "worlds",
+        "ballots",
+        "voters each",
+        "limits changed",
+        "recalls",
+        "recalled",
+        // A line without owners says nothing of them.
+        ...(owned ? ["drafts", "stopped by owner"] : []),
+      ],
+      ...compareSteering(store.worlds, store.votes, store.mandates).map((arm) => [
         arm.arm,
         String(arm.worlds),
         String(arm.ballots),
@@ -113,6 +139,26 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
         String(arm.limitsChanged),
         String(arm.recalls),
         String(arm.recalled),
+        ...(owned ? [String(arm.drafts), String(arm.stopped)] : []),
+      ]),
+    ]);
+  }
+  if (asked.includes("responses")) {
+    const rows = store.worlds.flatMap((world) =>
+      responses(world, store.violations, store.events(world.worldId)),
+    );
+    await writeFile(join(dir, "measures", "responses.csv"), responsesCsv(rows));
+    io.out("");
+    grid("Scheduled violations, and whether anyone replied to or reported them in a day:", [
+      ["arm", "under", "worlds", "scheduled", "written", "answered", "share"],
+      ...compareResponses(store.worlds, rows).map((arm) => [
+        arm.arm,
+        arm.source === "cast" ? "scripted accounts" : "residents",
+        String(arm.worlds),
+        String(arm.scheduled),
+        String(arm.posted),
+        String(arm.answered),
+        arm.share.toFixed(2),
       ]),
     ]);
   }

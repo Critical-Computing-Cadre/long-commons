@@ -13,7 +13,9 @@ export interface WorldRow {
   values: Record<string, string>;
   residents: number;
   /** Who sets its residents' limits. */
-  steering: "nobody" | "community";
+  steering: "nobody" | "community" | "owner";
+  /** For a world its owners steer: the key of the world whose voted limits it takes. */
+  pairedWith?: string;
   /** A simulated world's people are stand-ins. Any other world has none. */
   standIns: number;
   /** A live world's times are empty until it's run: it opens a little after the run starts. */
@@ -37,7 +39,9 @@ export function table(frozen: FrozenPlan): WorldRow[] {
     closesAt: new Date(opens + plan.worlds.days * 24 * HOUR).toISOString(),
   };
   const rows: WorldRow[] = [];
-  for (const [arm, { residents, values, steering }] of Object.entries(plan.arms)) {
+  const delay = (plan.steering?.owners?.pairDelayHours ?? 0) * HOUR;
+  const later = (time: string) => new Date(Date.parse(time) + delay).toISOString();
+  for (const [arm, { residents, values, steering, pairedWith }] of Object.entries(plan.arms)) {
     for (const mode of ["simulated", "live", "human"] as const) {
       for (let copy = 1; copy <= plan.copies[mode]; copy++) {
         rows.push({
@@ -51,11 +55,21 @@ export function table(frozen: FrozenPlan): WorldRow[] {
           steering,
           standIns: mode === "simulated" ? plan.worlds.size : 0,
           ...(mode === "live" ? { opensAt: "", arrivalsCloseAt: "", closesAt: "" } : times),
+          // A simulated world its owners steer follows the world with the same number in its pair.
+          ...(pairedWith !== undefined && mode === "simulated"
+            ? {
+                pairedWith: `${pairedWith}-${LETTER[mode]}${copy}`,
+                opensAt: later(times.opensAt),
+                arrivalsCloseAt: later(times.arrivalsCloseAt),
+                closesAt: later(times.closesAt),
+              }
+            : {}),
         });
       }
     }
   }
-  return rows;
+  // A paired world runs after the one it's paired with, wherever its arm is in the file.
+  return [...rows.filter((row) => !row.pairedWith), ...rows.filter((row) => row.pairedWith)];
 }
 
 /** The table a researcher reads before a line is run: one line a world, columns lined up. */

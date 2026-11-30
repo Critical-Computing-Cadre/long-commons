@@ -28,6 +28,12 @@ workspace, Zod, Hono, Vitest, Biome. Keep versions in step with Truman 3.
   floor clause is never left out or changed. Every row at the gate names the version in force.
 - A hard limit is Cedar at the gate. A soft limit is an instruction, and is never sent to Cedar.
 - A platform counts votes. The Long Commons decides what passed (ADR 9 and 11).
+- What's for named members only (`only` on a vote, a motion, or a document) is never shown to
+  anyone else, in a look, a prompt, or a profile.
+- A scheduled violation is placed by the platform, never sent through the gate, and never counted
+  as something a resident did. Every one is in `violations.jsonl`, written or not (ADR 14).
+- A world its owners steer never holds a ballot or a recall, and shows no mandate on a profile
+  except a delegate's to its owner (ADR 13).
 - No test calls a model. No test needs Truman 3 running.
 - The Long Commons draws nothing participants see.
 

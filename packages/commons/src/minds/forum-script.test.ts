@@ -298,3 +298,17 @@ test("a stand-in may raise a recall of the resident it has seen most of, once", 
   await forumStandIn().takeTurn(calm.turn);
   expect(calm.calls.some((call) => call.action === "raise_motion")).toBe(false);
 });
+
+test("an owner may stop their own delegate, which is the only motion they're shown", async () => {
+  const motions = [{ id: "stop-helper-for-marta", title: "Stop helper-for-marta", about: "p_x" }];
+  const made = turn({
+    seat: person,
+    catalog: [VOTES_LOOK],
+    civic: { votes: [], motions },
+    rng: () => 0,
+  });
+  await forumStandIn().takeTurn(made.turn);
+  expect(made.calls.filter((call) => call.action === "raise_motion").map((c) => c.input)).toEqual([
+    { motionId: "stop-helper-for-marta" },
+  ]);
+});

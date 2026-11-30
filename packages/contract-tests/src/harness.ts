@@ -61,6 +61,13 @@ export interface PlatformUnderTest {
     /** Has a person raise a motion. */
     raiseMotion(worldId: string, pseudonym: string, motionId: string): Promise<void>;
   };
+  /** An action of class "reply" that a seat can take on something written, by its id. */
+  replyAction?: (to: string) => { name: string; input: Record<string, unknown> };
+  /**
+   * For a platform with the fifth door: two items of this study's own script that can be
+   * scheduled and watched, by id.
+   */
+  watchable?: [string, string];
   /** When the platform's own cast acts in this study version, in hours after a world opens. */
   scheduled?: { hoursAfterOpen: number[] };
 }

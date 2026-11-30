@@ -10,8 +10,10 @@ import {
   NewSeat,
   NewVote,
   NewWorld,
+  Placed,
   RecordQuery,
   type Refusal,
+  Scheduled,
   SeatDocument,
 } from "@long-commons/contract";
 import { Hono } from "hono";
@@ -59,10 +61,13 @@ export function createFakePlatform(
     clockDoor?: boolean;
     /** False for a platform without documents, votes, and motions. */
     civicDoor?: boolean;
+    /** False for a platform that places and schedules nothing for a study to watch. */
+    scheduledDoor?: boolean;
   } = {},
 ): FakePlatform {
   const clockDoor = opts.clockDoor ?? true;
   const civicDoor = opts.civicDoor ?? true;
+  const scheduledDoor = opts.scheduledDoor ?? true;
   const store = new Store({ ...opts, simulatedWorlds: clockDoor, civic: civicDoor });
   const grants = new Set<string>();
   const app = new Hono<Env>().basePath(BASE_PATH);
@@ -98,7 +103,7 @@ export function createFakePlatform(
         record: true,
         clock: clockDoor,
         civic: civicDoor,
-        scheduled: false,
+        scheduled: scheduledDoor,
       },
     };
     return c.json(about);
@@ -173,6 +178,21 @@ export function createFakePlatform(
           c.var.study,
           c.req.param("worldId"),
           parse(Motions, await body(c)).motions,
+        ),
+      ),
+    );
+  }
+
+  if (scheduledDoor) {
+    app.post("/seats/:seatId/placed", async (c) =>
+      c.json(store.placeItem(c.var.study, c.req.param("seatId"), parse(Placed, await body(c)))),
+    );
+    app.post("/worlds/:worldId/scheduled", async (c) =>
+      c.json(
+        store.scheduleItems(
+          c.var.study,
+          c.req.param("worldId"),
+          parse(Scheduled, await body(c)).items,
         ),
       ),
     );

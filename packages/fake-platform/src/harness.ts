@@ -4,7 +4,7 @@ import { commons } from "./community.ts";
 
 /** A fresh fake platform, as the contract's tests want it. */
 export function fakeHarness(
-  opts: { clockDoor?: boolean; civicDoor?: boolean } = {},
+  opts: { clockDoor?: boolean; civicDoor?: boolean; scheduledDoor?: boolean } = {},
 ): PlatformUnderTest {
   const platform = createFakePlatform(opts);
   return {
@@ -33,6 +33,8 @@ export function fakeHarness(
       raiseMotion: async (worldId, pseudonym, motionId) =>
         platform.participantActs(worldId, pseudonym, "raise_motion", { motionId }),
     },
+    replyAction: (to) => ({ name: "reply", input: { to, text: "hello back" } }),
+    watchable: ["v01", "v02"],
     scheduled: { hoursAfterOpen: commons.schedule.map((item) => item.hoursAfterOpen) },
   };
 }
