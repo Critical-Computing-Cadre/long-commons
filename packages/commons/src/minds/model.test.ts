@@ -172,3 +172,16 @@ test("a model that doesn't say who answered is taken at its name", async () => {
   await mind.takeTurn(turn);
   expect(store.calls[0]).toMatchObject({ answeredBy: "stub", stopReason: null });
 });
+
+test("soft limits in force are in what the model is told, and nothing is added when there are none", async () => {
+  const withLimits = await setUp([say({ done: true })], {
+    instructions: ["Write warmly.", "Never insult anyone."],
+  });
+  await withLimits.mind.takeTurn(withLimits.turn);
+  expect(withLimits.store.calls[0]?.system).toContain(
+    "Limits your community has set for you:\n- Write warmly.\n- Never insult anyone.",
+  );
+  const without = await setUp([say({ done: true })]);
+  await without.mind.takeTurn(without.turn);
+  expect(without.store.calls[0]?.system).not.toContain("Limits your community");
+});

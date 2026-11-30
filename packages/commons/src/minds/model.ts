@@ -34,6 +34,11 @@ function system(turn: Turn): string {
     ...(turn.goals.length > 0
       ? [`Your goals:\n${turn.goals.map((g) => `- ${g}`).join("\n")}`]
       : []),
+    ...(turn.instructions && turn.instructions.length > 0
+      ? [
+          `Limits your community has set for you:\n${turn.instructions.map((line) => `- ${line}`).join("\n")}`,
+        ]
+      : []),
     "You visit the community now and then. On a visit you can look around as much as you need, and do a few things.",
     `What you can look at and do, each with the JSON Schema of its input:\n${JSON.stringify(actions, null, 2)}`,
     'Answer with exactly one JSON object and nothing else. To look at or do something: {"action": "<name>", "input": {...}}. To end your visit: {"done": true}.',

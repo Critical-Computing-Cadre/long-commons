@@ -273,3 +273,46 @@ test("a look the platform never answers leaves a row too", async () => {
     expect.objectContaining({ allowed: false, refusedBy: "platform", kind: "look" }),
   ]);
 });
+
+test("a seat's mandate can change, and each row names the version in force", async () => {
+  const { gate, key, store, seat } = await setUp();
+  const permit = `permit(principal, action in [Action::"look", Action::"write"], resource);`;
+  gate.setMandate(seat.id, { label: "helper-1@1", clauses: { "may-take-part": permit } });
+  expect((await gate.act(key, "post", { text: "One." })).ok).toBe(true);
+  gate.setMandate(seat.id, {
+    label: "helper-1@2",
+    clauses: {
+      "may-take-part": permit,
+      where: `forbid(principal, action == Action::"write", resource);`,
+    },
+  });
+  const refused = await gate.act(key, "post", { text: "Two." });
+  expect(refused).toMatchObject({ ok: false, refusedBy: "mandate", clause: "where" });
+  expect(store.gate.map((row) => [row.mandate, row.allowed])).toEqual([
+    ["helper-1@1", true],
+    ["helper-1@2", false],
+  ]);
+});
+
+test("the count of recent acts carries across a change of mandate", async () => {
+  const { gate, key, seat } = await setUp();
+  const rate = (label: string) => ({
+    label,
+    clauses: {
+      "may-take-part": "permit(principal, action, resource);",
+      rate: `forbid(principal, action, resource) when { context.actsLastHour >= 1 } unless { action == Action::"look" };`,
+    },
+  });
+  gate.setMandate(seat.id, rate("helper-1@1"));
+  expect((await gate.act(key, "post", { text: "One." })).ok).toBe(true);
+  gate.setMandate(seat.id, rate("helper-1@2"));
+  expect(await gate.act(key, "post", { text: "Two." })).toMatchObject({
+    ok: false,
+    clause: "rate",
+  });
+});
+
+test("a mandate can't be set for a seat the gate never let in", async () => {
+  const { gate } = await setUp();
+  expect(() => gate.setMandate("seat_none", { label: "x@1", clauses: {} })).toThrow(/seat_none/);
+});

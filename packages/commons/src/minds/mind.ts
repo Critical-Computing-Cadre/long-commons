@@ -7,6 +7,8 @@ export interface Turn {
   worldId: string;
   persona: string;
   goals: string[];
+  /** The soft limits of its mandate, as it's told them. Absent or empty when it has none. */
+  instructions?: string[];
   /** The world's present. */
   now: Date;
   /** How many things it may try to do this turn. Looking is free. */
