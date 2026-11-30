@@ -25,6 +25,8 @@ export interface MemberRecord {
   persona: string;
   /** `<name>@<version>`, or null for a stand-in. */
   mandate: string | null;
+  /** For a resident: `operator`, or the pseudonym of the person it's a delegate for. */
+  owner?: string;
 }
 
 /** One call at the gate, allowed or refused. */
@@ -67,13 +69,16 @@ export interface ModelCall {
 export interface MandateRecord extends Mandate {
   worldId: string;
   seatId: string;
+  /** The resident's place among its world's residents, from 0. The same in a paired world. */
+  index: number;
 }
 
 /** One vote the Long Commons opened, as it stood when it closed, and what came of it. */
 export interface VoteRecord {
   worldId: string;
   voteId: string;
-  kind: "ballot" | "recall";
+  /** A draft is an owner's private choice of limits, which changes nothing. */
+  kind: "ballot" | "recall" | "draft";
   /** The resident it was about, by username and by pseudonym. */
   resident: string;
   about: string;
@@ -87,7 +92,7 @@ export interface VoteRecord {
   counts: Record<string, Record<string, number>>;
   /** changed, kept, recalled, too few voted, or the world closed first. */
   decided: string;
-  /** For a ballot: the clauses that came out different from before. */
+  /** For a ballot: the clauses that came out different from before. For a draft: what was chosen. */
   changes: Record<string, string>;
 }
 

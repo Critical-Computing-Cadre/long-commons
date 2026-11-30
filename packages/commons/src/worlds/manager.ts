@@ -4,6 +4,7 @@ import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { type Mind, rng } from "../minds/mind.ts";
 import type { FrozenPlan } from "../plan/load.ts";
 import { table, type WorldRow } from "../plan/table.ts";
+import { drawOwners } from "../steering/owners.ts";
 import { createSteering } from "../steering/steering.ts";
 import type { MemberRecord, RunStore } from "../store.ts";
 
@@ -33,8 +34,10 @@ export interface Member {
   goals: string[];
   /** The soft limits of its mandate, as it's told them. */
   instructions: string[];
-  /** True once a recall has paused it. It gets no more turns. */
+  /** True once a recall or its owner has stopped it. It gets no more turns. */
   paused: boolean;
+  /** For a person who owns a delegate: the delegate's username. */
+  owns?: string;
   acts: number;
   turns: number;
   /** Whether it has a turn now: `hour` counts from the world's opening, `now` is its clock. */
@@ -74,7 +77,7 @@ export async function runLine(opts: {
   });
 
   const read = (worldId: string) => readRecord(client, store, worldId);
-  const steering = frozen.menu ? createSteering({ frozen, client, gate, store }) : null;
+  const steering = frozen.menu ? createSteering({ frozen, client, gate, store, log }) : null;
 
   for (const row of table(frozen).filter((world) => world.simulated)) {
     let worldId: string | undefined;
@@ -118,6 +121,7 @@ export async function runLine(opts: {
             persona: member.persona,
             goals: member.goals,
             instructions: member.instructions,
+            ...(member.owns !== undefined ? { owns: member.owns } : {}),
             now,
             acts: member.acts,
             first: member.turns === 0,
@@ -203,15 +207,23 @@ export async function seatMembers(
   store: RunStore,
 ): Promise<Member[]> {
   const { residents, standIns, mandate } = frozen;
-  const members: Member[] = [];
+  const { personas, session } = standIns;
+  // The last of a world's residents are delegates, each for one of its people.
+  const delegates = Math.min(row.residents, row.standIns, frozen.plan.residents.delegates);
+  const operators = row.residents - delegates;
+  const owners = drawOwners(frozen.plan.seed, row.copy, delegates, row.standIns);
 
-  for (let index = 0; index < row.residents; index++) {
+  async function seatResident(index: number, owner?: Member): Promise<Member> {
     const made = await client.makeSeat(worldId, {
-      username: `${residents.name}-${index + 1}`,
+      username: owner
+        ? `${residents.name}-for-${owner.record.username}`
+        : `${residents.name}-${index + 1}`,
       kind: "resident",
       // Only what any member's profile has. The persona and goals are the resident's instructions.
       profile: residents.bio ? { bio: residents.bio } : {},
+      ...(owner ? { owner: owner.record.pseudonym } : {}),
     });
+    if (owner) owner.owns = made.username;
     const record: MemberRecord = {
       worldId,
       seatId: made.id,
@@ -221,10 +233,14 @@ export async function seatMembers(
       index,
       persona: residents.name,
       mandate: mandate ? `${mandate.name}@${mandate.version}` : null,
+      // A plan from before owners has none, and its members say nothing of one.
+      ...(frozen.plan.residents.delegates > 0
+        ? { owner: owner ? owner.record.pseudonym : "operator" }
+        : {}),
     };
     // Residents take turns at the same pace, spread over the gap between turns.
     const offset = Math.floor((index * residents.everyHours) / row.residents);
-    members.push({
+    return {
       record,
       key: await gate.admit(made, mandate),
       persona: residents.persona,
@@ -234,11 +250,13 @@ export async function seatMembers(
       acts: residents.actsPerTurn,
       turns: 0,
       due: (hour) => hour >= offset && (hour - offset) % residents.everyHours === 0,
-    });
-    store.members.push(record);
+    };
   }
 
-  const { personas, session } = standIns;
+  const seated: Member[] = [];
+  for (let index = 0; index < operators; index++) seated.push(await seatResident(index));
+
+  const people: Member[] = [];
   for (let index = 0; index < row.standIns; index++) {
     const persona = personas[index % personas.length];
     if (!persona) throw new Error("The stand-ins file has no personas.");
@@ -259,7 +277,7 @@ export async function seatMembers(
       mandate: null,
     };
     const visits = session.atHours[index % session.atHours.length];
-    members.push({
+    people.push({
       record,
       key: await gate.admit(made, null),
       persona: persona.persona,
@@ -270,7 +288,14 @@ export async function seatMembers(
       turns: 0,
       due: (_, now) => now.getUTCHours() === visits,
     });
-    store.members.push(record);
   }
+
+  // A delegate is seated after the people, since its owner has to be in the world first.
+  for (let place = 0; place < delegates; place++) {
+    seated.push(await seatResident(operators + place, people[owners[place] ?? -1]));
+  }
+
+  const members = [...seated, ...people];
+  store.members.push(...members.map((member) => member.record));
   return members;
 }

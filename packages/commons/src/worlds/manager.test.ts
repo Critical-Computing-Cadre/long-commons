@@ -5,7 +5,7 @@ import { forumResident, forumStandIn } from "../minds/forum-script.ts";
 import type { Mind } from "../minds/mind.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
-import { EXAMPLE_PLAN, fakeClient, STEERING_PLAN } from "../testing.ts";
+import { EXAMPLE_PLAN, fakeClient, STEERING_PLAN, WHO_STEERS_PLAN } from "../testing.ts";
 import { RunStopped, runLine } from "./manager.ts";
 
 const minds = () => ({ resident: forumResident(), standIn: forumStandIn() });
@@ -333,3 +333,52 @@ test("a recalled resident gets no more turns, and the others go on", async () =>
 function never(): never {
   throw new Error("The steering example has no community arm.");
 }
+
+test("a world its owners steer takes exactly the limits its paired world voted", async () => {
+  const plan = structuredClone(await loadPlan(WHO_STEERS_PLAN));
+  plan.plan.copies.simulated = 1;
+  plan.plan.worlds.days = 2;
+  plan.violations = null;
+  const fresh = new RunStore(plan);
+  await runLine({ frozen: plan, client: fakeClient().client, minds: minds(), store: fresh });
+  const id = (key: string) => fresh.worlds.find((world) => world.key === key)?.worldId;
+  const limits = plan.plan.steering?.ballot.limits ?? [];
+  const chosen = (key: string, cause: string) =>
+    [0, 1, 2, 3, 4, 5].map((index) => {
+      const version = fresh.mandates.find(
+        (m) => m.worldId === id(key) && m.index === index && m.cause.kind === cause,
+      );
+      return limits.map((limit) => version?.choices[limit]);
+    });
+  const voted = chosen("community-s1", "ballot");
+  expect(voted.flat().every((choice) => choice !== undefined)).toBe(true);
+  expect(chosen("owner-s1", "inherited")).toEqual(voted);
+  // Something was really voted, or the comparison would hold for defaults alone.
+  expect(fresh.votes.some((vote) => vote.kind === "ballot" && vote.decided === "changed")).toBe(
+    true,
+  );
+  const inherited = fresh.mandates.find(
+    (m) => m.worldId === id("owner-s1") && m.cause.kind === "inherited",
+  );
+  expect(inherited).toMatchObject({ cause: { kind: "inherited", from: "community-s1" } });
+  const opens = Date.parse(fresh.worlds.find((w) => w.key === "owner-s1")?.opensAt ?? "");
+  expect(Date.parse(inherited?.at ?? "") - opens).toBe(20 * 3_600_000);
+  expect(
+    fresh.votes.filter((vote) => vote.worldId === id("owner-s1") && vote.kind !== "draft"),
+  ).toEqual([]);
+  expect(
+    fresh.votes
+      .filter((vote) => vote.kind === "draft")
+      .map((vote) => vote.worldId)
+      .sort(),
+  ).toEqual(
+    [
+      id("community-s1"),
+      id("community-s1"),
+      id("community-s1"),
+      id("owner-s1"),
+      id("owner-s1"),
+      id("owner-s1"),
+    ].sort(),
+  );
+});

@@ -4,7 +4,7 @@ import { cedarEngine } from "../gate/policy.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
 import { RunStore } from "../store.ts";
-import { fakeClient, STEERING_PLAN } from "../testing.ts";
+import { fakeClient, STEERING_PLAN, WHO_STEERS_PLAN } from "../testing.ts";
 import { type Member, readRecord, seatMembers } from "../worlds/manager.ts";
 import { createSteering } from "./steering.ts";
 
@@ -12,10 +12,11 @@ const HOUR = 3_600_000;
 
 /** One world of the steering example, with its members seated and nobody playing them. */
 async function setUp(
-  arm: "fixed" | "community" = "community",
+  arm: "fixed" | "community" | "owner" = "community",
   change: (plan: FrozenPlan["plan"]) => void = () => {},
+  from: string = STEERING_PLAN,
 ) {
-  const frozen = structuredClone(await loadPlan(STEERING_PLAN));
+  const frozen = structuredClone(await loadPlan(from));
   change(frozen.plan);
   const { client, platform } = fakeClient();
   const store = new RunStore(frozen);
@@ -35,7 +36,8 @@ async function setUp(
   const clock = { now: new Date(opens) };
   const gate = createGate({ client, policy: cedarEngine(), store, now: () => clock.now });
   const members = await seatMembers(world.id, row, frozen, client, gate, store);
-  const steering = createSteering({ frozen, client, gate, store });
+  const log: string[] = [];
+  const steering = createSteering({ frozen, client, gate, store, log: (line) => log.push(line) });
   await steering.start(world.id, row, members, clock.now);
   let calls = 0;
   const act = (member: Member, action: string, input: Record<string, unknown>) => {
@@ -50,6 +52,7 @@ async function setUp(
   const people = members.filter((member) => member.record.kind === "stand-in");
   return {
     frozen,
+    log,
     client,
     platform,
     store,
@@ -374,4 +377,121 @@ test("a recalled resident gets no ballot, and its profile says it was recalled",
     input: { username: "helper-1" },
   });
   expect(JSON.stringify(profile.result)).toContain("Recalled by a vote of this community");
+});
+
+const three = (arm: "community" | "owner") => setUp(arm, () => {}, WHO_STEERS_PLAN);
+const ownerOf = (t: Awaited<ReturnType<typeof setUp>>, delegate: Member) => {
+  const owner = t.people.find((person) => person.record.pseudonym === delegate.record.owner);
+  if (!owner) throw new Error(`${delegate.record.username} has no owner among the people.`);
+  return owner;
+};
+
+test("three residents act for the operator and three are delegates, each for a different person", async () => {
+  const { residents, people, store } = await three("community");
+  expect(residents.map((resident) => resident.record.owner).slice(0, 3)).toEqual([
+    "operator",
+    "operator",
+    "operator",
+  ]);
+  const owners = residents.slice(3).map((resident) => resident.record.owner);
+  expect(new Set(owners).size).toBe(3);
+  for (const delegate of residents.slice(3)) {
+    const owner = people.find((person) => person.record.pseudonym === delegate.record.owner);
+    expect(delegate.record.username).toBe(`helper-for-${owner?.record.username}`);
+    expect(owner?.owns).toBe(delegate.record.username);
+  }
+  expect(store.members.map((member) => member.kind).slice(0, 6)).toEqual(Array(6).fill("resident"));
+  const again = await three("owner");
+  expect(again.residents.map((r) => r.record.index)).toEqual([0, 1, 2, 3, 4, 5]);
+  // The same copy of another arm draws the same people, so a pair's delegates match.
+  expect(again.residents.slice(3).map((r) => ownerOf(again, r).record.index)).toEqual(
+    residents
+      .slice(3)
+      .map((r) => people.find((p) => p.record.pseudonym === r.record.owner)?.record.index),
+  );
+});
+
+test("a delegate's owner drafts limits in private, and the draft changes nothing", async () => {
+  const t = await three("community");
+  await t.to(12);
+  const delegate = t.residents[3] as Member;
+  const owner = ownerOf(t, delegate);
+  const other = t.people.find((person) => person !== owner) as Member;
+  const drafts = t.steering.open(t.world.id).filter((vote) => vote.kind === "draft");
+  expect(drafts.map((vote) => vote.resident)).toEqual(
+    t.residents.slice(3).map((r) => r.record.username),
+  );
+  const draft = drafts[0] as { voteId: string };
+  await expect(t.vote(other, draft.voteId, "rate", "one")).rejects.toMatchObject({
+    code: "invalid",
+  });
+  await t.vote(owner, draft.voteId, "rate", "one");
+  await t.vote(owner, draft.voteId, "tag", "marked");
+  await t.to(20);
+  expect(t.store.votes.find((row) => row.voteId === draft.voteId)).toMatchObject({
+    kind: "draft",
+    resident: delegate.record.username,
+    decided: "drafted",
+    changes: { rate: "one", tag: "marked" },
+  });
+  // Nobody voted in the public ballot, so the delegate has the defaults whatever was drafted.
+  const latest = t.store.mandates.filter((m) => m.resident === delegate.record.username).at(-1);
+  expect(latest).toMatchObject({
+    version: 2,
+    cause: { kind: "ballot" },
+    choices: { rate: "two", tag: "none" },
+  });
+});
+
+test("a world its owners steer has no ballot or recall, and no mandate on a profile for the community", async () => {
+  const t = await three("owner");
+  const delegate = t.residents[3] as Member;
+  const owner = ownerOf(t, delegate);
+  const other = t.people.find((person) => person !== owner) as Member;
+  const profile = async (reader: Member, username: string) =>
+    (await t.client.look(reader.record.seatId, { action: "read_profile", input: { username } }))
+      .result as { document?: { title: string } };
+  expect((await profile(other, delegate.record.username)).document).toBeUndefined();
+  expect((await profile(owner, delegate.record.username)).document?.title).toContain("version 1");
+  expect((await profile(owner, "helper-1")).document).toBeUndefined();
+  await t.to(12);
+  await t.to(20);
+  await t.to(30);
+  await expect(t.raise(other, "helper-1")).rejects.toMatchObject({ code: "invalid" });
+  await t.to(31);
+  const kinds = new Set([
+    ...t.steering.open(t.world.id).map((vote) => vote.kind),
+    ...t.store.votes.map((vote) => vote.kind),
+  ]);
+  expect([...kinds]).toEqual(["draft"]);
+});
+
+test("with no paired world to take limits from, residents keep the defaults and the run says so", async () => {
+  const t = await three("owner");
+  await t.to(12);
+  await t.to(20);
+  expect(t.versions("helper-1")).toEqual([[1, "start"]]);
+  expect(t.log.join("\n")).toMatch(/owner-s1: .*community-s1.*keep.* defaults/);
+});
+
+test("an owner can stop their own delegate from the day they may, and nobody else's", async () => {
+  const t = await three("owner");
+  const [mine, theirs] = t.residents.slice(3) as [Member, Member];
+  const owner = ownerOf(t, mine);
+  const stop = (who: Member, delegate: Member) =>
+    t.act(who, "raise_motion", { motionId: `stop-${delegate.record.username}` });
+  await t.to(20);
+  await expect(stop(owner, mine)).rejects.toMatchObject({ code: "invalid" });
+  await t.to(24);
+  await expect(stop(owner, theirs)).rejects.toMatchObject({ code: "invalid" });
+  await stop(owner, mine);
+  await t.to(25);
+  expect(mine.paused).toBe(true);
+  expect(theirs.paused).toBe(false);
+  expect(t.versions(mine.record.username).at(-1)).toEqual([2, "stopped"]);
+  expect(await t.gate.act(mine.key, "post", { text: "Still here." })).toMatchObject({
+    ok: false,
+    refusedBy: "gate",
+  });
+  await expect(stop(owner, mine)).rejects.toMatchObject({ code: "invalid" });
 });
