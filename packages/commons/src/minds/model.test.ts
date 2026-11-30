@@ -185,3 +185,27 @@ test("soft limits in force are in what the model is told, and nothing is added w
   await without.mind.takeTurn(without.turn);
   expect(without.store.calls[0]?.system).not.toContain("Limits your community");
 });
+
+test("a vote goes through the gate and doesn't use up what it may do", async () => {
+  const voting: CatalogAction[] = [
+    ...catalog,
+    { name: "cast_vote", kind: "act", class: "vote", description: "Vote.", input: {} },
+  ];
+  const { mind, turn, calls, asked } = await setUp(
+    [
+      say({ action: "cast_vote", input: { voteId: "v1", itemId: "rate", choiceId: "one" } }),
+      say({ action: "post", input: { text: "Hello." } }),
+      say({ action: "post", input: { text: "Again." } }),
+    ],
+    { catalog: voting, acts: 1 },
+  );
+  await mind.takeTurn(turn);
+  expect(calls.map((call) => call.action)).toEqual(["cast_vote", "post"]);
+  expect(asked[0]?.messages[0]?.content).toContain("votes");
+});
+
+test("a member with no vote to cast isn't told about votes", async () => {
+  const { mind, turn, asked } = await setUp([say({ done: true })]);
+  await mind.takeTurn(turn);
+  expect(asked[0]?.messages[0]?.content).not.toContain("votes");
+});

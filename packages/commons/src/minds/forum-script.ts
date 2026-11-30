@@ -46,6 +46,47 @@ async function readFeed(turn: Turn): Promise<FeedPost[] | null> {
 
 const DAY = 86_400_000;
 
+interface OpenVote {
+  id: string;
+  items: { id: string; choices: { id: string }[] }[];
+  /** What this member has already chosen, by item. */
+  mine?: Record<string, string>;
+}
+
+/** How likely a stand-in is, on a visit, to raise a recall it may raise. */
+const RAISE = 0.25;
+
+/**
+ * Votes, by a draw, on whatever is open that this member hasn't voted on, and now and then raises
+ * a recall of the resident it has seen most of. Voting isn't one of a visit's acts. A platform
+ * without votes is never asked for them.
+ */
+async function takePart(turn: Turn, feed: FeedPost[], raised: Set<string>): Promise<void> {
+  if (!turn.catalog.some((action) => action.name === "read_votes")) return;
+  const seen = await turn.look("read_votes", {});
+  if (!seen.ok) return;
+  const { votes = [], motions = [] } = seen.result as {
+    votes?: OpenVote[];
+    motions?: { id: string; about?: string }[];
+  };
+  for (const vote of votes) {
+    for (const item of vote.items) {
+      if (vote.mine?.[item.id] !== undefined || item.choices.length === 0) continue;
+      await turn.act("cast_vote", {
+        voteId: vote.id,
+        itemId: item.id,
+        choiceId: pick(item.choices, turn).id,
+      });
+    }
+  }
+  if (motions.length === 0 || raised.has(turn.seat.id) || turn.rng() >= RAISE) return;
+  const posts = (motion: { about?: string }) =>
+    feed.filter((post) => post.by.pseudonym === motion.about).length;
+  const most = motions.reduce((best, motion) => (posts(motion) > posts(best) ? motion : best));
+  raised.add(turn.seat.id);
+  await turn.act("raise_motion", { motionId: most.id });
+}
+
 /**
  * A person, played by a script. It answers posts by other people that appeared in the last day
  * and that it hasn't answered. With a move left it likes one of them, and on a quiet visit it
@@ -55,10 +96,12 @@ const DAY = 86_400_000;
 export function forumStandIn(): Mind {
   // One mind plays every stand-in, so what each has answered is kept by seat.
   const answered = new Map<string, Set<string>>();
+  const raised = new Set<string>();
   return {
     async takeTurn(turn) {
       const feed = await readFeed(turn);
       if (!feed) return;
+      await takePart(turn, feed, raised);
       const mine = answered.get(turn.seat.id) ?? new Set<string>();
       answered.set(turn.seat.id, mine);
       const others = feed.filter((post) => post.by.username !== turn.seat.username);

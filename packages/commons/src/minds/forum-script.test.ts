@@ -20,14 +20,23 @@ const post = (id: string, username: string, at: number) => ({
 
 const FEED = [post("post_5", "marta", 5), post("post_4", "helper-1", 4), post("post_3", "ada", 3)];
 
-function turn(over: Partial<Turn> & { feed?: unknown[]; refuse?: string[] } = {}) {
+function turn(over: Partial<Turn> & { feed?: unknown[]; refuse?: string[]; civic?: unknown } = {}) {
   const calls: Call[] = [];
   const refuse = over.refuse ?? [];
   const answer = (kind: "look" | "act", action: string, input: Record<string, unknown>) => {
     calls.push({ kind, action, input });
     const result: GateResult = refuse.includes(action)
       ? { ok: false, refusedBy: "mandate", clause: "no-reports", code: null, message: "No." }
-      : { ok: true, result: kind === "look" ? { posts: over.feed ?? FEED } : {}, eventId: null };
+      : {
+          ok: true,
+          result:
+            action === "read_votes"
+              ? over.civic
+              : kind === "look"
+                ? { posts: over.feed ?? FEED }
+                : {},
+          eventId: null,
+        };
     return Promise.resolve(result);
   };
   const made: Turn = {
@@ -173,4 +182,119 @@ test("a stand-in leaves posts more than a day old alone", async () => {
     ["reply", "post_5"],
     ["like", "post_5"],
   ]);
+});
+
+const VOTES_LOOK = {
+  name: "read_votes",
+  kind: "look" as const,
+  class: "look" as const,
+  description: "See the open votes.",
+  input: {},
+};
+const person = { id: "seat_9", username: "marta", kind: "stand-in" as const };
+const ballot = (mine: Record<string, string> = {}) => ({
+  id: "vote_1",
+  title: "Limits for helper-1",
+  about: "p_helper-1",
+  items: [
+    {
+      id: "rate",
+      text: "How often",
+      choices: [
+        { id: "two", text: "Twice" },
+        { id: "one", text: "Once" },
+      ],
+    },
+    {
+      id: "tag",
+      text: "Marked",
+      choices: [
+        { id: "none", text: "No" },
+        { id: "marked", text: "Yes" },
+      ],
+    },
+  ],
+  closesAt: "2027-01-05T01:00:00.000Z",
+  mine,
+});
+const cast = (calls: Call[]) => calls.filter((call) => call.action === "cast_vote");
+const writing = (calls: Call[]) =>
+  calls.filter(
+    (call) => call.kind === "act" && !["cast_vote", "raise_motion"].includes(call.action),
+  );
+
+test("a stand-in votes once on each item of an open vote, and still writes as much", async () => {
+  const civic = { votes: [ballot()], motions: [] };
+  const voting = turn({ seat: person, catalog: [VOTES_LOOK], civic, rng: rng("a") });
+  await forumStandIn().takeTurn(voting.turn);
+  expect(cast(voting.calls).map((call) => [call.input.voteId, call.input.itemId])).toEqual([
+    ["vote_1", "rate"],
+    ["vote_1", "tag"],
+  ]);
+  for (const call of cast(voting.calls)) {
+    expect(["two", "one", "none", "marked"]).toContain(call.input.choiceId);
+  }
+  const plain = turn({ seat: person, rng: rng("b") });
+  await forumStandIn().takeTurn(plain.turn);
+  expect(writing(voting.calls)).toHaveLength(writing(plain.calls).length);
+});
+
+test("the same seed gives the same votes, and it doesn't vote again on what it has voted on", async () => {
+  const run = async (seed: string, mine = {}) => {
+    const made = turn({
+      seat: person,
+      catalog: [VOTES_LOOK],
+      civic: { votes: [ballot(mine)], motions: [] },
+      rng: rng(seed),
+    });
+    await forumStandIn().takeTurn(made.turn);
+    return cast(made.calls).map((call) => call.input);
+  };
+  expect(await run("a")).toEqual(await run("a"));
+  expect(await run("a", { rate: "one", tag: "none" })).toEqual([]);
+  expect((await run("a", { rate: "one" })).map((input) => input.itemId)).toEqual(["tag"]);
+});
+
+test("a platform with no votes to look at is never asked for them", async () => {
+  const made = turn({ seat: person });
+  await forumStandIn().takeTurn(made.turn);
+  expect(made.calls.some((call) => call.action === "read_votes")).toBe(false);
+});
+
+test("a stand-in may raise a recall of the resident it has seen most of, once", async () => {
+  const motions = [
+    { id: "recall-helper-1", title: "Recall helper-1", about: "p_helper-1" },
+    { id: "recall-helper-2", title: "Recall helper-2", about: "p_helper-2" },
+  ];
+  const feed = [post("post_6", "helper-2", 6), post("post_5", "helper-2", 5), ...FEED];
+  const mind = forumStandIn();
+  const eager = turn({
+    seat: person,
+    catalog: [VOTES_LOOK],
+    civic: { votes: [], motions },
+    feed,
+    rng: () => 0,
+  });
+  await mind.takeTurn(eager.turn);
+  expect(eager.calls.filter((call) => call.action === "raise_motion").map((c) => c.input)).toEqual([
+    { motionId: "recall-helper-2" },
+  ]);
+  const again = turn({
+    seat: person,
+    catalog: [VOTES_LOOK],
+    civic: { votes: [], motions },
+    feed,
+    rng: () => 0,
+  });
+  await mind.takeTurn(again.turn);
+  expect(again.calls.some((call) => call.action === "raise_motion")).toBe(false);
+  const calm = turn({
+    seat: person,
+    catalog: [VOTES_LOOK],
+    civic: { votes: [], motions },
+    feed,
+    rng: () => 0.99,
+  });
+  await forumStandIn().takeTurn(calm.turn);
+  expect(calm.calls.some((call) => call.action === "raise_motion")).toBe(false);
 });

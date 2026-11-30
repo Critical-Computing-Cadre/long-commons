@@ -20,6 +20,8 @@ export interface Model {
 
 /** Room for a model that thinks before it answers. The answer itself is one small JSON object. */
 const MAX_TOKENS = 16_000;
+/** How many more steps a visit may take when there are votes to cast. */
+const MAX_VOTES = 24;
 
 function system(turn: Turn): string {
   const actions = turn.catalog.map((action) => ({
@@ -78,14 +80,21 @@ export function modelMind(model: Model, store: RunStore): Mind {
   return {
     async takeTurn(turn: Turn) {
       const prompt = system(turn);
+      // Voting is taking part in the community, not one of the things a visit is limited to.
+      const mayVote = turn.catalog.some((entry) => entry.kind === "act" && entry.class === "vote");
       const messages: Message[] = [
         {
           role: "user",
-          content: `It is ${turn.now.toISOString()}. This is a visit. You may do up to ${turn.acts} thing${turn.acts === 1 ? "" : "s"}. Start by looking.`,
+          content: `It is ${turn.now.toISOString()}. This is a visit. You may do up to ${turn.acts} thing${turn.acts === 1 ? "" : "s"}. Start by looking.${
+            mayVote
+              ? " There may be votes open: look at them, and vote if you have a view. Voting doesn't count toward what you may do."
+              : ""
+          }`,
         },
       ];
       let acts = 0;
-      for (let step = 0; step < turn.acts + 4 && acts < turn.acts; step++) {
+      const steps = turn.acts + 4 + (mayVote ? MAX_VOTES : 0);
+      for (let step = 0; step < steps && acts < turn.acts; step++) {
         const answer = await model.complete({ system: prompt, messages, maxTokens: MAX_TOKENS });
         store.calls.push({
           worldId: turn.worldId,
@@ -116,7 +125,7 @@ export function modelMind(model: Model, store: RunStore): Mind {
         } else if (action.kind === "look") {
           told = report(await turn.look(name, input));
         } else {
-          acts += 1;
+          if (action.class !== "vote") acts += 1;
           told = report(await turn.act(name, input));
         }
         messages.push({ role: "assistant", content: answer.text }, { role: "user", content: told });
