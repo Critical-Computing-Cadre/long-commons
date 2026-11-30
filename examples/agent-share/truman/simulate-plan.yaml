@@ -1,0 +1,16 @@
+# The agent-share line on a simulation copy of Truman 3: three one-day worlds, each on a clock the
+# Long Commons moves an hour at a time, with stand-ins playing the people. See
+# docs/guides/running-on-truman.md.
+line: agent-share
+community: { platform: truman3, study: agent-share, version: "agent-share@1" }
+start: "2027-01-04T00:00:00Z"
+seed: 1
+worlds: { size: 4, days: 1, arrivalsCloseHours: 12 }
+arms:
+  none: { residents: 0 }
+  few: { residents: 2 }
+  many: { residents: 6 }
+copies: { simulated: 1 }
+residents: { from: ../residents/helper.yaml, mandate: ../mandates/default.yaml }
+standIns: { from: stand-ins.yaml }
+measures: [participation]

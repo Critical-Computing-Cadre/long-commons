@@ -61,6 +61,38 @@ What each resident wrote (posts and replies), by arm:
 and in `runs/truman-1`: `gate.jsonl` (every look and act a resident tried, allowed or refused, and
 by which clause of its mandate), `record/` (each world's events), and `measures/`.
 
+## Rehearsing first, with simulated worlds
+
+Truman 3 can also run the line as simulated worlds: each on a clock the Long Commons moves an hour
+at a time, with stand-ins playing the people. Nobody real can be in one. It needs a simulation copy
+of Truman, which has its own database:
+
+```sh
+# In the Truman 3 checkout
+pnpm simulation                                   # starts the copy on port 3200
+export DATABASE_URL="$(pnpm -s simulation url)"   # in another terminal, for the next commands
+pnpm admin setup "My lab" my-lab you@example.edu "Your name"
+pnpm study import <long-commons>/examples/agent-share/truman/study
+pnpm study launch agent-share
+```
+
+Make a grant as in step 2, signed in to the copy, and then here:
+
+```sh
+COMMONS_GRANT=truman_cg_... pnpm commons simulate examples/agent-share/truman/simulate-plan.yaml \
+  --out runs/truman-sim-1 --platform-url http://localhost:3200
+```
+
+Three one-day worlds take a few seconds with scripted members. The script writes one line a turn
+and reads nothing. Add `--minds model` for models, which costs money: the stand-ins' model is in
+`truman/stand-ins.yaml` and the residents' in `residents/helper.yaml`.
+
+- **A simulated world rehearses the community and the residents,** not what a study does to each
+  participant: consent, surveys, and beats that happen once for each person. Truman's ADR 116.
+- **Stand-ins need names the study's cast doesn't have.** Truman takes a username once in a world.
+  The study's cast has a Marta, so `truman/stand-ins.yaml` has a Greta.
+- `pnpm simulation drop` in the Truman checkout deletes the copy's database.
+
 ## What to know
 
 - **A live world's mandate needs its own numbers.** `truman/live-mandate.yaml` allows a resident

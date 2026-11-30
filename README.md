@@ -13,11 +13,12 @@ through a small contract.
 
 ## Where it is
 
-Phase 1b, part 1. A line runs from one command, two ways: as simulated worlds on a moved clock
-(on the fake platform), and as short real-time worlds that people can walk into (on any platform
-that offers worlds, seats, and the record). A plan file, a table of worlds, a gate that checks each
+Phase 1b. A line runs from one command, two ways: as simulated worlds on a moved clock (on the
+fake platform, or a simulation copy of Truman 3), and as short real-time worlds that people can
+walk into (on any platform that offers worlds, seats, and the record). A plan file, a table of worlds, a gate that checks each
 resident's mandate, members played by a script or a model, and one measure compared across arms.
-It doesn't run a study with people yet. Truman 3 is building the contract's first three doors. The
+It doesn't run a study with people yet. Truman 3 passes all of the contract's tests
+([how](docs/guides/running-on-truman.md)). The
 design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
 
 ## What's here
