@@ -55,6 +55,8 @@ interface OpenVote {
 
 /** How likely a stand-in is, on a visit, to raise a recall it may raise. */
 const RAISE = 0.25;
+/** How often a scripted stand-in says yes to a recall before drawing evenly. */
+const RECALL_LEAN = 0.5;
 
 /**
  * Votes, by a draw, on whatever is open that this member hasn't voted on, and now and then raises
@@ -72,10 +74,15 @@ async function takePart(turn: Turn, feed: FeedPost[], raised: Set<string>): Prom
   for (const vote of votes) {
     for (const item of vote.items) {
       if (vote.mine?.[item.id] !== undefined || item.choices.length === 0) continue;
+      // On a recall the script leans toward yes, so a scripted run shows one passing now and then.
+      const choice =
+        item.id === "recall" && turn.rng() < RECALL_LEAN
+          ? item.choices[0]
+          : pick(item.choices, turn);
       await turn.act("cast_vote", {
         voteId: vote.id,
         itemId: item.id,
-        choiceId: pick(item.choices, turn).id,
+        choiceId: (choice ?? pick(item.choices, turn)).id,
       });
     }
   }

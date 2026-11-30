@@ -1,0 +1,178 @@
+import { expect, test } from "vitest";
+import type { GateRow, MemberRecord, VoteRecord, WorldRecord } from "../store.ts";
+import { compareRefusals, refusals, refusalsCsv } from "./refusals.ts";
+import { compareSteering, steeringCsv, steeringRows } from "./steering.ts";
+
+const world = (key: string, arm: string, worldId: string): WorldRecord => ({
+  key,
+  arm,
+  copy: 1,
+  mode: "simulated",
+  simulated: true,
+  values: {},
+  residents: 2,
+  steering: arm === "community" ? "community" : "nobody",
+  standIns: 6,
+  opensAt: "2027-01-04T00:00:00.000Z",
+  arrivalsCloseAt: "2027-01-04T12:00:00.000Z",
+  closesAt: "2027-01-07T00:00:00.000Z",
+  worldId,
+  line: "steering",
+  planVersion: "abc123abc123",
+});
+const worlds = [world("fixed-s1", "fixed", "w1"), world("community-s1", "community", "w2")];
+
+const vote = (over: Partial<VoteRecord>): VoteRecord => ({
+  worldId: "w2",
+  voteId: "v1",
+  kind: "ballot",
+  resident: "helper-1",
+  about: "r_1",
+  openedAt: "2027-01-04T01:00:00.000Z",
+  closedAt: "2027-01-05T01:00:00.000Z",
+  eligible: null,
+  needed: null,
+  voters: 4,
+  counts: {},
+  decided: "changed",
+  changes: { rate: "one", tone: "warm" },
+  ...over,
+});
+const votes = [
+  vote({}),
+  vote({ voteId: "v2", resident: "helper-2", voters: 2, decided: "kept", changes: {} }),
+  vote({
+    voteId: "v3",
+    kind: "recall",
+    eligible: 6,
+    needed: 4,
+    voters: 5,
+    decided: "recalled",
+    changes: {},
+  }),
+  vote({
+    voteId: "v4",
+    kind: "recall",
+    resident: "helper-2",
+    eligible: 6,
+    needed: 4,
+    voters: 3,
+    decided: "too few voted",
+    changes: {},
+  }),
+];
+
+test("one row for each vote, with what it changed", () => {
+  const rows = worlds.flatMap((each) => steeringRows(each, votes));
+  expect(rows).toHaveLength(4);
+  expect(rows[0]).toMatchObject({
+    line: "steering",
+    worldKey: "community-s1",
+    arm: "community",
+    kind: "ballot",
+    resident: "helper-1",
+    voters: 4,
+    decided: "changed",
+    changed: "rate=one tone=warm",
+  });
+  expect(rows[2]).toMatchObject({ kind: "recall", eligible: 6, needed: 4, decided: "recalled" });
+  const csv = steeringCsv(rows).split("\n");
+  expect(csv[0]).toContain("worldKey,arm,copy,kind,resident");
+  expect(csv).toHaveLength(6);
+  expect(csv[3]).toContain(",recall,helper-1,");
+});
+
+test("each arm gets a line, also one where nobody voted", () => {
+  expect(compareSteering(worlds, votes)).toEqual([
+    {
+      arm: "fixed",
+      worlds: 1,
+      ballots: 0,
+      votersPerBallot: 0,
+      limitsChanged: 0,
+      recalls: 0,
+      recalled: 0,
+    },
+    {
+      arm: "community",
+      worlds: 1,
+      ballots: 2,
+      votersPerBallot: 3,
+      limitsChanged: 2,
+      recalls: 2,
+      recalled: 1,
+    },
+  ]);
+});
+
+const member = (seatId: string, kind: MemberRecord["kind"], worldId: string): MemberRecord => ({
+  worldId,
+  seatId,
+  pseudonym: `p_${seatId}`,
+  username: seatId,
+  kind,
+  index: 0,
+  persona: "x",
+  mandate: null,
+});
+const members = [
+  member("s1", "resident", "w2"),
+  member("s2", "stand-in", "w2"),
+  member("s3", "resident", "w1"),
+];
+const row = (over: Partial<GateRow>): GateRow => ({
+  worldId: "w2",
+  seatId: "s1",
+  at: "2027-01-04T02:00:00.000Z",
+  action: "post",
+  class: "write",
+  kind: "act",
+  allowed: false,
+  refusedBy: "mandate",
+  clause: "rate",
+  code: null,
+  message: "No.",
+  mandate: "helper-1@2",
+  eventId: null,
+  ...over,
+});
+const gate = [
+  row({}),
+  row({}),
+  row({ clause: "tag" }),
+  row({ mandate: "helper-1@1" }),
+  row({ allowed: true, refusedBy: null, clause: null }),
+  row({ refusedBy: "platform", clause: null, code: "rule" }),
+  row({ seatId: "s2", refusedBy: "gate", clause: null, mandate: null }),
+  row({ worldId: "w1", seatId: "s3", clause: "rate", mandate: "helper-1@1" }),
+];
+
+test("refusals are counted by who refused, the clause, and the mandate's version", () => {
+  const rows = worlds.flatMap((each) => refusals(each, members, gate));
+  const found = (over: object) =>
+    rows.filter((each) =>
+      Object.entries(over).every(([k, v]) => each[k as keyof typeof each] === v),
+    );
+  expect(found({ worldKey: "community-s1", clause: "rate", mandate: "helper-1@2" })[0]?.count).toBe(
+    2,
+  );
+  expect(found({ worldKey: "community-s1", clause: "rate", mandate: "helper-1@1" })[0]?.count).toBe(
+    1,
+  );
+  expect(found({ worldKey: "community-s1", refusedBy: "platform" })[0]).toMatchObject({
+    reason: "rule",
+    count: 1,
+  });
+  expect(found({ kind: "stand-in" })[0]).toMatchObject({ refusedBy: "gate", count: 1 });
+  expect(found({ worldKey: "fixed-s1" })).toHaveLength(1);
+  expect(rows.reduce((sum, each) => sum + each.count, 0)).toBe(7);
+  expect(refusalsCsv(rows).split("\n")[0]).toContain("kind,refusedBy,reason,clause,mandate,count");
+});
+
+test("by arm: what residents' mandates refused, clause by clause", () => {
+  const rows = worlds.flatMap((each) => refusals(each, members, gate));
+  expect(compareRefusals(worlds, rows)).toEqual([
+    { arm: "fixed", worlds: 1, clauses: { rate: 1 } },
+    { arm: "community", worlds: 1, clauses: { rate: 3, tag: 1 } },
+  ]);
+});

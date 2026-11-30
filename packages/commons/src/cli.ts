@@ -4,6 +4,8 @@ import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
+import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
+import { compareSteering, steeringCsv, steeringRows } from "./measures/steering.ts";
 import { forumResident, forumStandIn } from "./minds/forum-script.ts";
 import { modelMind } from "./minds/model.ts";
 import { plainScript } from "./minds/plain-script.ts";
@@ -58,8 +60,8 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   await mkdir(join(dir, "measures"), { recursive: true });
   await writeFile(join(dir, "measures", "participation.csv"), toCsv(rows));
 
-  const print = (title: string, kind: "stand-in" | "resident" | "participant") => {
-    const cells = [
+  const print = (title: string, kind: "stand-in" | "resident" | "participant") =>
+    grid(title, [
       ["arm", "worlds", "members", "per member", "sd"],
       ...compareArms(rows, kind).map((arm) => [
         arm.arm,
@@ -68,7 +70,9 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
         arm.perMember.toFixed(2),
         arm.sd.toFixed(2),
       ]),
-    ];
+    ]);
+  /** Prints a title and a table with its columns lined up. */
+  const grid = (title: string, cells: string[][]) => {
     const widths = (cells[0] ?? []).map((_, column) =>
       Math.max(...cells.map((line) => (line[column] ?? "").length)),
     );
@@ -92,6 +96,41 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
     io.out("");
   }
   print("What each resident wrote (posts and replies), by arm:", "resident");
+
+  // A run from before a plan could ask for these has no such list entries.
+  const asked = store.frozen.plan.measures;
+  if (asked.includes("steering")) {
+    const votes = store.worlds.flatMap((world) => steeringRows(world, store.votes));
+    await writeFile(join(dir, "measures", "steering.csv"), steeringCsv(votes));
+    io.out("");
+    grid("Steering, by arm:", [
+      ["arm", "worlds", "ballots", "voters each", "limits changed", "recalls", "recalled"],
+      ...compareSteering(store.worlds, store.votes).map((arm) => [
+        arm.arm,
+        String(arm.worlds),
+        String(arm.ballots),
+        arm.votersPerBallot.toFixed(2),
+        String(arm.limitsChanged),
+        String(arm.recalls),
+        String(arm.recalled),
+      ]),
+    ]);
+  }
+  if (asked.includes("refusals")) {
+    const refused = store.worlds.flatMap((world) => refusals(world, store.members, store.gate));
+    await writeFile(join(dir, "measures", "refusals.csv"), refusalsCsv(refused));
+    const arms = compareRefusals(store.worlds, refused);
+    const clauses = [...new Set(arms.flatMap((arm) => Object.keys(arm.clauses)))].sort();
+    io.out("");
+    grid("What residents' mandates refused, by arm:", [
+      ["arm", "worlds", ...(clauses.length > 0 ? clauses : ["nothing"])],
+      ...arms.map((arm) => [
+        arm.arm,
+        String(arm.worlds),
+        ...(clauses.length > 0 ? clauses.map((clause) => String(arm.clauses[clause] ?? 0)) : ["0"]),
+      ]),
+    ]);
+  }
 }
 
 /** A client for the plan's platform: the fake one in memory, or a real one at --platform-url. */
