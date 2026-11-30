@@ -16,6 +16,7 @@ function request(over: Partial<PolicyRequest> = {}): PolicyRequest {
     class: "write",
     action: "post",
     actsLastHour: 0,
+    text: "",
     ...over,
   };
 }

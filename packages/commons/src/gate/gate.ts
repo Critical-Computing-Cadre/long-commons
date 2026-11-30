@@ -117,6 +117,7 @@ export function createGate(opts: {
         class: action.class,
         action: name,
         actsLastHour: admitted.acts.filter((at) => at > since && at <= now.getTime()).length,
+        text: typeof input.text === "string" ? input.text : "",
       });
       if (!decision.allowed) {
         const clause = decision.clauses[0] ?? null;
