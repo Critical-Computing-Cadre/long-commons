@@ -111,15 +111,23 @@ test("simulate against a url with no grant says what's missing", async () => {
   await rm(dir, { recursive: true });
 });
 
-test("scripted minds only work on the fake platform", async () => {
+test("on a real platform, scripted minds are the plain script, and the run gets as far as the platform", async () => {
   const dir = await copyOfExample();
   await edit(join(dir, "plan.yaml"), (text) => text.replace("platform: fake", "platform: truman3"));
   const { code, err } = await run(
-    ["simulate", join(dir, "plan.yaml"), "--out", join(dir, "run"), "--platform-url", "http://x"],
+    [
+      "simulate",
+      join(dir, "plan.yaml"),
+      "--out",
+      join(dir, "run"),
+      "--platform-url",
+      "http://127.0.0.1:9",
+    ],
     { COMMONS_GRANT: "g" },
   );
   expect(code).toBe(1);
-  expect(err).toContain("--minds model");
+  expect(err).not.toContain("--minds model");
+  expect(err).toContain("couldn't start on truman3 at http://127.0.0.1:9");
   await rm(dir, { recursive: true });
 });
 

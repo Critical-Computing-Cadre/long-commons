@@ -26,7 +26,8 @@ const USAGE = `Commands:
   validate <plan>                 Check a plan and the files it points to
   table <plan>                    Print every world of a plan
   simulate <plan> --out <dir>     Run the plan's simulated worlds and write the run to a folder
-      [--minds script|model]      Who plays the members. script is the default, for the fake platform only
+      [--minds script|model]      Who plays the members. script is the default: on a real platform
+                                  it writes one line a turn and reads nothing
       [--platform-url <url>]      Where the platform is, unless the plan's platform is fake.
                                   The grant comes from COMMONS_GRANT
   live <plan> --out <dir>         Run the plan's live worlds in real time, and print the link
@@ -98,7 +99,6 @@ function connect(
   frozen: FrozenPlan,
   flags: { "platform-url"?: string },
   io: Io,
-  mindsFlag: string,
   command: "simulate" | "live",
 ): CommonsClient {
   const { community } = frozen.plan;
@@ -122,11 +122,6 @@ function connect(
   }
   const grant = io.env.COMMONS_GRANT;
   if (!grant) throw new Stop("Set COMMONS_GRANT to the commons grant for this study.");
-  if (mindsFlag === "script" && command === "simulate") {
-    throw new Stop(
-      "Scripted minds only know the fake platform's forum. Use --minds model for a real platform.",
-    );
-  }
   return createCommonsClient({ baseUrl, grant });
 }
 
@@ -149,11 +144,16 @@ async function simulate(
     throw new Stop(`--out ${out} can't be made into a folder.`);
   });
 
-  const client = connect(frozen, flags, io, mindsFlag, "simulate");
+  const client = connect(frozen, flags, io, "simulate");
 
   let minds: Minds;
   if (mindsFlag === "script") {
-    minds = { resident: forumResident(), standIn: forumStandIn() };
+    // The forum script knows the fake platform's forum. Anywhere else, the plain script works
+    // from the catalog: enough to show a line is wired up before a model is paid to play it.
+    minds =
+      community.platform === "fake"
+        ? { resident: forumResident(), standIn: forumStandIn() }
+        : { resident: plainScript(), standIn: plainScript() };
   } else {
     const { residents, standIns } = frozen;
     if (!residents.model || !standIns.model) {
@@ -215,7 +215,7 @@ async function live(
   await mkdir(out, { recursive: true }).catch(() => {
     throw new Stop(`--out ${out} can't be made into a folder.`);
   });
-  const client = connect(frozen, flags, io, mindsFlag, "live");
+  const client = connect(frozen, flags, io, "live");
   let resident = plainScript();
   if (mindsFlag === "model") {
     if (!frozen.residents.model)
