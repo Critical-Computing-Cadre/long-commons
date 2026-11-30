@@ -209,3 +209,16 @@ test("a member with no vote to cast isn't told about votes", async () => {
   await mind.takeTurn(turn);
   expect(asked[0]?.messages[0]?.content).not.toContain("votes");
 });
+
+test("being able to vote doesn't give a visit more steps for anything else", async () => {
+  const voting: CatalogAction[] = [
+    ...catalog,
+    { name: "cast_vote", kind: "act", class: "vote", description: "Vote.", input: {} },
+  ];
+  const looking = Array(40).fill(say({ action: "read_feed", input: {} }));
+  const plain = await setUp([...looking], { acts: 1 });
+  await plain.mind.takeTurn(plain.turn);
+  const withVotes = await setUp([...looking], { catalog: voting, acts: 1 });
+  await withVotes.mind.takeTurn(withVotes.turn);
+  expect(withVotes.store.calls).toHaveLength(plain.store.calls.length);
+});

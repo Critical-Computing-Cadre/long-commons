@@ -159,3 +159,29 @@ test("a plan with a mandate file can't have steering", async () => {
   expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(/steering.*menu/);
   await rm(dir, { recursive: true });
 });
+
+test("a plan from before steering keeps the version it had", async () => {
+  expect((await loadPlan(join(EXAMPLE, "plan.yaml"))).version).toBe("4053f5fba8a7");
+  expect((await loadPlan(join(EXAMPLE, "truman/plan.yaml"))).version).toBe("27eb83eecba6");
+});
+
+test("steering that can't happen in the world's time is refused", async () => {
+  const cases: [(text: string) => string, RegExp][] = [
+    [
+      (text) => text.replace("atHour: 1,", "atHour: 60,"),
+      /steering\.ballot: .*closes at hour 84.*72/,
+    ],
+    [(text) => text.replace("fromDay: 2", "fromDay: 4"), /steering\.recall\.fromDay: .*3 days/],
+    [
+      (text) => text.replace("limits: [where, rate, tag, tone]", "limits: [where, rate, rate]"),
+      /steering\.ballot\.limits: rate is there twice/,
+    ],
+    [(text) => text.replace("min: 4", "min: 7"), /steering\.recall\.min: .*6 people/],
+  ];
+  for (const [change, expected] of cases) {
+    const dir = await copyOfExample(STEERING);
+    await edit(join(dir, "plan.yaml"), change);
+    expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(expected);
+    await rm(dir, { recursive: true });
+  }
+});

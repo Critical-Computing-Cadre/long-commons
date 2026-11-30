@@ -29,6 +29,9 @@ they choose into something the gate enforces.
   a tag at the start of every post.
 - **`validate` checks a menu** as it checks a mandate file: every policy is parsed and run once,
   defaults exist, hard choices have Cedar, and soft ones don't.
+- **A clause only takes away.** The menu's `permit` has to be a permit, and a hard choice's Cedar
+  has to be a forbid. Otherwise a vote could hand a resident something the line never meant it
+  to do. A floor clause has to say something: empty Cedar or an empty instruction is refused.
 - **A plan has a menu or a mandate file,** not both. The first line, `agent-share`, keeps its file.
 
 ## Why

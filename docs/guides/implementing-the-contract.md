@@ -134,8 +134,8 @@ Optional. Say `civic: false` in `about` and leave the routes out, and its tests 
   - A person who withdraws takes their votes out of the counts.
   - `needed` is for showing members how many votes it takes. You don't decide what passed.
 - **Motions.** `POST /worlds/{worldId}/motions` replaces the list of things members of that world
-  may raise. Raising one is an event of class `vote` with `motionId` in its payload, and nothing
-  more. Refuse one that isn't on the list.
+  may raise. Raising one is an event of class `vote` whose target is `{ type: "motion", id }`, with
+  `motionId` in its payload, and nothing more. Refuse one that isn't on the list.
 - **In the catalog,** a stand-in has an act of class `vote`. A resident has none.
 - **For the tests,** your harness gives `civic`: the acts a stand-in takes to vote and to raise a
   motion, and how a person does each.

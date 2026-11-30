@@ -45,7 +45,18 @@ function sorted(value: unknown): unknown {
 }
 
 export function versionOf(parts: Omit<FrozenPlan, "version">): string {
-  const { plan, residents, mandate, menu, standIns } = parts;
+  const { residents, mandate, menu, standIns } = parts;
+  // What a plan from before steering couldn't say is left out when it's the default, so such a
+  // plan keeps the version it always had.
+  const plan = {
+    ...parts.plan,
+    arms: Object.fromEntries(
+      Object.entries(parts.plan.arms).map(([name, { steering, ...arm }]) => [
+        name,
+        steering === "nobody" ? arm : { ...arm, steering },
+      ]),
+    ),
+  };
   return createHash("sha256")
     .update(JSON.stringify(sorted([plan, residents, mandate, standIns, ...(menu ? [menu] : [])])))
     .digest("hex")
@@ -130,6 +141,30 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
           `plan: steering.ballot.limits: ${id} is a floor clause, which no vote can change.`,
         );
       }
+    }
+  }
+  const { steering } = plan;
+  if (steering) {
+    const hours = plan.worlds.days * 24;
+    const closes = steering.ballot.atHour + steering.ballot.openHours;
+    if (closes > hours) {
+      problems.push(
+        `plan: steering.ballot: the ballot closes at hour ${closes}, and a world closes at hour ${hours}. A ballot cut short decides nothing.`,
+      );
+    }
+    if (steering.recall.fromDay > Math.ceil(plan.worlds.days)) {
+      problems.push(
+        `plan: steering.recall.fromDay: a world lasts ${plan.worlds.days} days, so no recall could be raised.`,
+      );
+    }
+    if (steering.recall.min > plan.worlds.size) {
+      problems.push(
+        `plan: steering.recall.min: a world has ${plan.worlds.size} people, so no recall could pass.`,
+      );
+    }
+    const limits = steering.ballot.limits;
+    for (const id of new Set(limits.filter((limit, at) => limits.indexOf(limit) !== at))) {
+      problems.push(`plan: steering.ballot.limits: ${id} is there twice.`);
     }
   }
   if (

@@ -40,6 +40,9 @@ export function compile(menu: MenuFile, mandate: Mandate): Compiled {
     (clause.floor ? floor : open).push(`- ${clause.text}: ${choice.text}`);
   }
   const parts: string[][] = [];
+  if (mandate.cause.kind === "recall") {
+    parts.push(["Recalled by a vote of this community. It has been stopped."]);
+  }
   if (mandate.goals.length > 0) parts.push(["Goals", ...mandate.goals.map((goal) => `- ${goal}`)]);
   if (open.length > 0) parts.push(["Limits the community can change", ...open]);
   if (floor.length > 0) parts.push(["Limits that can't be voted out", ...floor]);

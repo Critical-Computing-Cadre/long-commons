@@ -39,11 +39,23 @@ export type MenuFile = z.infer<typeof MenuFile>;
 /** The name the permit has at the gate. A clause can't use it. */
 export const PERMIT = "may-take-part";
 
+/** Whether a Cedar policy permits or forbids, past any comments and annotations. */
+function effect(policy: string): "permit" | "forbid" | null {
+  const bare = policy
+    .replace(/\/\/[^\n]*/g, "")
+    .replace(/@\w+\s*\("(?:[^"\\]|\\.)*"\)/g, "")
+    .trim();
+  return bare.startsWith("permit") ? "permit" : bare.startsWith("forbid") ? "forbid" : null;
+}
+
 /** Everything wrong with a menu, each starting with where it is. */
 export function checkMenu(menu: MenuFile, engine: PolicyEngine): string[] {
   const problems: string[] = [];
   for (const problem of engine.check({ [PERMIT]: menu.permit })) {
     problems.push(`permit: ${problem.slice(PERMIT.length + 2)}`);
+  }
+  if (effect(menu.permit) !== "permit") {
+    problems.push("permit: this has to be a permit. It says what a resident may do at all.");
   }
   const seen = new Set<string>();
   for (const clause of menu.clauses) {
@@ -56,8 +68,18 @@ export function checkMenu(menu: MenuFile, engine: PolicyEngine): string[] {
     if (!clause.floor && clause.choices.length < 2) {
       problems.push(`${clause.id}: a clause the community can change needs at least two choices.`);
     }
+    const choices = new Set<string>();
     for (const choice of clause.choices) {
+      if (choices.has(choice.id)) {
+        problems.push(`${clause.id}: there are two choices called ${choice.id}.`);
+      }
+      choices.add(choice.id);
       const where = `${clause.id}, choice ${choice.id}`;
+      // A floor clause that asks for nothing would be a promise with nothing behind it.
+      if (clause.floor && (choice.cedar ?? choice.instruction ?? "").trim() === "") {
+        problems.push(`${where}: a floor clause has to say something.`);
+        continue;
+      }
       if (clause.type === "hard") {
         if (choice.cedar === undefined || choice.instruction !== undefined) {
           problems.push(
@@ -66,6 +88,12 @@ export function checkMenu(menu: MenuFile, engine: PolicyEngine): string[] {
           continue;
         }
         if (choice.cedar.trim() === "") continue;
+        // A clause only takes away. One that permits could hand a resident, by a vote, something
+        // the line never meant it to do.
+        if (effect(choice.cedar) !== "forbid") {
+          problems.push(`${where}: a limit has to be a forbid. Only the menu's permit gives.`);
+          continue;
+        }
         for (const problem of engine.check({ [clause.id]: choice.cedar })) {
           problems.push(`${where}: ${problem.slice(clause.id.length + 2)}`);
         }

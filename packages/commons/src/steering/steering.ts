@@ -172,6 +172,11 @@ export function createSteering(opts: {
     }
     const cause: Cause = { kind: tracked.kind, voteId: tracked.voteId };
     if (tracked.kind === "ballot") {
+      // Recalled while its ballot was open: the recall is its last version.
+      if (resident.member.paused) {
+        note(worldId, tracked, vote, about, now, "recalled first");
+        return;
+      }
       const chosen: Record<string, string> = {};
       for (const item of vote.items) {
         const clause = menu.clauses.find((candidate) => candidate.id === item.id);
@@ -271,7 +276,8 @@ export function createSteering(opts: {
               ]
             : [];
         });
-        for (const { member } of state.residents) {
+        // A resident already recalled has no limits left to set.
+        for (const { member } of state.residents.filter((each) => !each.member.paused)) {
           const fullUntil = until(rules.ballot.openHours);
           const vote = await client.openVote(worldId, {
             title: `Limits for ${member.record.username}`,
@@ -298,9 +304,14 @@ export function createSteering(opts: {
         await setMotions(worldId, state);
       }
       for (const event of store.events(worldId)) {
-        const motionId = event.payload.motionId;
-        if (typeof motionId !== "string" || state.seen.has(event.id)) continue;
+        // Only a member raising a motion counts: an event of class vote whose target is the
+        // motion. Anything else that happens to carry a motion's name in its payload doesn't.
+        const motionId = event.target?.type === "motion" ? event.target.id : undefined;
+        if (motionId === undefined || event.class !== "vote" || state.seen.has(event.id)) continue;
         state.seen.add(event.id);
+        // Nor does one from before recalls could be raised.
+        const raisedOn = Math.floor((Date.parse(event.at) - state.opens) / (24 * HOUR)) + 1;
+        if (raisedOn < rules.recall.fromDay) continue;
         const resident = state.residents.find(
           ({ member }) => motionFor(member.record.username) === motionId,
         );

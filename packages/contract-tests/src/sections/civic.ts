@@ -166,6 +166,7 @@ export function civicSection(make: MakePlatform): void {
         class: "vote",
         actor: { pseudonym: a.pseudonym, kind: "participant" },
         payload: { motionId: "recall-helper" },
+        target: { type: "motion", id: "recall-helper" },
       });
     });
 

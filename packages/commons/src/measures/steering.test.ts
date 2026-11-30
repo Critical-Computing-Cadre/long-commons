@@ -1,5 +1,13 @@
+import type { RecordEvent } from "@long-commons/contract";
 import { expect, test } from "vitest";
-import type { GateRow, MemberRecord, VoteRecord, WorldRecord } from "../store.ts";
+import type { FrozenPlan } from "../plan/load.ts";
+import {
+  type GateRow,
+  type MemberRecord,
+  RunStore,
+  type VoteRecord,
+  type WorldRecord,
+} from "../store.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./refusals.ts";
 import { compareSteering, steeringCsv, steeringRows } from "./steering.ts";
 
@@ -175,4 +183,28 @@ test("by arm: what residents' mandates refused, clause by clause", () => {
     { arm: "fixed", worlds: 1, clauses: { rate: 1 } },
     { arm: "community", worlds: 1, clauses: { rate: 3, tag: 1 } },
   ]);
+});
+
+test("a withdrawn voter's vote leaves the run's record, and the count already acted on is kept", () => {
+  const store = new RunStore({} as FrozenPlan);
+  const event = (id: string, pseudonym: string, eventClass: "vote" | "withdraw"): RecordEvent => ({
+    id,
+    cursor: id,
+    worldId: "w2",
+    at: "2027-01-04T02:00:00.000Z",
+    actor: { pseudonym, kind: "participant" },
+    action: eventClass === "vote" ? "cast_vote" : "member.withdrawn",
+    class: eventClass,
+    payload: eventClass === "vote" ? { voteId: "v1", itemId: "rate", choiceId: "one" } : {},
+    wiped: false,
+  });
+  store.addEvents("w2", [event("1", "p_1", "vote"), event("2", "p_2", "vote")], "2");
+  store.votes = [vote({})];
+  store.addEvents("w2", [event("3", "p_1", "withdraw")], "3");
+  expect(store.events("w2").map((each) => [each.actor.pseudonym, each.class])).toEqual([
+    ["p_2", "vote"],
+    ["p_1", "withdraw"],
+  ]);
+  const [row] = worlds.flatMap((each) => steeringRows(each, store.votes));
+  expect(row).toMatchObject({ voters: 4, decided: "changed" });
 });

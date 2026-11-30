@@ -57,7 +57,8 @@ of a hard limit: it holds whether or not the resident goes along.
 
 ## Things to try
 
-1. In `plan.yaml`, change `min: 4` to `min: 7`. There are six people, so no recall can pass.
+1. In `plan.yaml`, change `min: 4` to `min: 6`. Every person then has to vote for a recall to
+   count. With `min: 7`, `validate` says no recall could pass, since a world has six people.
 2. In `menu.yaml`, take `tag` out of the ballot's limits in the plan. The `tag` column goes.
 3. Give a hard choice Cedar that doesn't parse, and run `validate`. It names the clause and choice.
 

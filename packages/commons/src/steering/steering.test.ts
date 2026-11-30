@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { createGate } from "../gate/gate.ts";
 import { cedarEngine } from "../gate/policy.ts";
-import { loadPlan } from "../plan/load.ts";
+import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
 import { RunStore } from "../store.ts";
 import { fakeClient, STEERING_PLAN } from "../testing.ts";
@@ -11,8 +11,12 @@ import { createSteering } from "./steering.ts";
 const HOUR = 3_600_000;
 
 /** One world of the steering example, with its members seated and nobody playing them. */
-async function setUp(arm: "fixed" | "community" = "community") {
-  const frozen = await loadPlan(STEERING_PLAN);
+async function setUp(
+  arm: "fixed" | "community" = "community",
+  change: (plan: FrozenPlan["plan"]) => void = () => {},
+) {
+  const frozen = structuredClone(await loadPlan(STEERING_PLAN));
+  change(frozen.plan);
   const { client, platform } = fakeClient();
   const store = new RunStore(frozen);
   const row = table(frozen).find((each) => each.arm === arm);
@@ -312,4 +316,62 @@ test("a vote still open when its world closes decides nothing", async () => {
   });
   expect((residents[2] as Member).paused).toBe(false);
   expect(steering.open(world.id)).toEqual([]);
+});
+
+test("only a raised motion opens a recall: not a post that happens to name one", async () => {
+  const { to, act, people, steering, world } = await setUp();
+  const person = people[0] as Member;
+  await to(1);
+  await to(25);
+  await act(person, "post", { text: "Hello.", motionId: "recall-helper-2" });
+  await to(26);
+  expect(steering.open(world.id)).toEqual([]);
+});
+
+test("how many voters a recall takes follows how many people were active, above the minimum", async () => {
+  const frozen = await loadPlan(STEERING_PLAN);
+  expect(frozen.plan.steering?.recall.oneIn).toBe(3);
+  const t = await setUp("community", (plan) => {
+    if (plan.steering) plan.steering.recall = { ...plan.steering.recall, oneIn: 2, min: 1 };
+  });
+  await t.to(1);
+  await t.to(25);
+  for (const person of t.people.slice(0, 5)) await t.act(person, "post", { text: "Morning." });
+  await t.raise(t.people[0] as Member, "helper-1");
+  await t.to(26);
+  const vote = await t.client.readVote(t.world.id, t.open("helper-1").voteId);
+  // Five of six people were active. One in two of five, rounded up, is three.
+  expect(vote.needed).toBe(3);
+});
+
+test("a recalled resident gets no ballot, and its profile says it was recalled", async () => {
+  const t = await setUp("community", (plan) => {
+    if (!plan.steering) return;
+    plan.steering.recall.fromDay = 1;
+    plan.steering.ballot.atHour = 30;
+  });
+  await t.to(1);
+  for (const person of t.people) await t.act(person, "post", { text: "Hello." });
+  await t.raise(t.people[0] as Member, "helper-1");
+  await t.to(2);
+  const { voteId } = t.open("helper-1");
+  for (const person of t.people.slice(0, 4)) await t.vote(person, voteId, "recall", "recall");
+  await t.to(26);
+  expect(t.versions("helper-1")).toEqual([
+    [1, "start"],
+    [2, "recall"],
+  ]);
+  await t.to(30);
+  expect(t.steering.open(t.world.id).map((each) => each.resident)).toEqual([
+    "helper-2",
+    "helper-3",
+    "helper-4",
+  ]);
+  await t.to(54);
+  expect(t.versions("helper-1").at(-1)).toEqual([2, "recall"]);
+  const profile = await t.client.look((t.people[0] as Member).record.seatId, {
+    action: "read_profile",
+    input: { username: "helper-1" },
+  });
+  expect(JSON.stringify(profile.result)).toContain("Recalled by a vote of this community");
 });

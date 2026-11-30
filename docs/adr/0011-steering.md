@@ -36,8 +36,17 @@ steering:
   - A recalled resident is paused on the platform and at the gate, gets no more turns, and gets a
     last version of its mandate that says why. It doesn't come back.
   - One recall at a time for a resident.
+  - Only a member raising a motion opens one: an event of class `vote` whose target is the
+    motion, on or after the first day recalls are allowed.
+  - A resident recalled before its ballot gets no ballot. If its ballot was open when it was
+    recalled, the ballot decides nothing, so the recall stays its last version.
 - **A vote cut short by its world closing decides nothing.** People weren't given the time they
   were told they had.
+- **`validate` refuses steering that can't happen:** a ballot that would close after the world
+  does, a first recall day past the world's last, a minimum of voters above the world's size, and
+  a limit named twice.
+- **A plan from before steering keeps its version.** The default, nobody steering, is left out of
+  what's hashed.
 - **Every vote is a row in `votes.jsonl`:** its counts at closing, who was eligible, how many it
   took, and what it decided.
 - **Residents and the platform's cast don't vote.** People do, and stand-ins, who play people.

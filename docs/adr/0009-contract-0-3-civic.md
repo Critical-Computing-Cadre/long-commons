@@ -24,8 +24,8 @@ skips the door's tests.
   - A vote cast is an event of class `vote`, with `voteId`, `itemId`, and `choiceId` in its payload.
   - A vote cast after closing is refused with a new code, `vote-closed`.
 - **Motions.** `POST /worlds/{worldId}/motions` says what members of a world may raise, such as a
-  recall of one resident. A member raising one is an event of class `vote` with `motionId` in its
-  payload. Nothing else happens on the platform. Whoever set the motions reads the event and
+  recall of one resident. A member raising one is an event of class `vote` whose target is the
+  motion (`{ type: "motion", id }`), with `motionId` in its payload. Nothing else happens on the platform. Whoever set the motions reads the event and
   decides what follows.
 - **A platform counts, and doesn't decide.** A vote has no rule for passing. `needed` is there so
   the platform can show members how many votes it takes. What passed is worked out by the caller,

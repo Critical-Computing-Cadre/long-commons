@@ -20,7 +20,7 @@ export interface Model {
 
 /** Room for a model that thinks before it answers. The answer itself is one small JSON object. */
 const MAX_TOKENS = 16_000;
-/** How many more steps a visit may take when there are votes to cast. */
+/** How many votes a visit may cast before a vote counts as one of the things it may do. */
 const MAX_VOTES = 24;
 
 function system(turn: Turn): string {
@@ -93,8 +93,9 @@ export function modelMind(model: Model, store: RunStore): Mind {
         },
       ];
       let acts = 0;
-      const steps = turn.acts + 4 + (mayVote ? MAX_VOTES : 0);
-      for (let step = 0; step < steps && acts < turn.acts; step++) {
+      let votes = 0;
+      // A vote is a step of its own, up to a cap, so voting never buys more looking.
+      for (let step = 0; step - votes < turn.acts + 4 && acts < turn.acts; step++) {
         const answer = await model.complete({ system: prompt, messages, maxTokens: MAX_TOKENS });
         store.calls.push({
           worldId: turn.worldId,
@@ -125,7 +126,8 @@ export function modelMind(model: Model, store: RunStore): Mind {
         } else if (action.kind === "look") {
           told = report(await turn.look(name, input));
         } else {
-          if (action.class !== "vote") acts += 1;
+          if (action.class !== "vote" || votes >= MAX_VOTES) acts += 1;
+          else votes += 1;
           told = report(await turn.act(name, input));
         }
         messages.push({ role: "assistant", content: answer.text }, { role: "user", content: told });

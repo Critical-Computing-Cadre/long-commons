@@ -222,3 +222,63 @@ test("a clause the community can change needs at least two choices", () => {
   };
   expect(checkMenu(MenuFile.parse(one), cedarEngine())[0]).toMatch(/^where: .*two choices/);
 });
+
+test("a clause can only take away, and the permit can only give", () => {
+  const giving = MenuFile.parse({
+    ...menu,
+    clauses: [
+      {
+        id: "where",
+        text: "Where",
+        type: "hard",
+        default: "a",
+        choices: [
+          { id: "a", text: "A", cedar: "" },
+          {
+            id: "b",
+            text: "B",
+            cedar: `permit(principal, action == Action::"message", resource);`,
+          },
+          { id: "b", text: "B again", cedar: "" },
+        ],
+      },
+      {
+        id: "floor-hard",
+        text: "Floor",
+        type: "hard",
+        floor: true,
+        default: "a",
+        choices: [{ id: "a", text: "A", cedar: " " }],
+      },
+      {
+        id: "floor-soft",
+        text: "Floor",
+        type: "soft",
+        floor: true,
+        default: "a",
+        choices: [{ id: "a", text: "A", instruction: "" }],
+      },
+    ],
+  });
+  const problems = checkMenu(giving, cedarEngine());
+  expect(problems.some((p) => /^where, choice b: .*forbid/.test(p))).toBe(true);
+  expect(problems.some((p) => /^where: .*two choices called b/.test(p))).toBe(true);
+  expect(problems.some((p) => /^floor-hard, choice a: a floor clause/.test(p))).toBe(true);
+  expect(problems.some((p) => /^floor-soft, choice a: a floor clause/.test(p))).toBe(true);
+  const taking = MenuFile.parse({ ...menu, permit: "forbid(principal, action, resource);" });
+  expect(checkMenu(taking, cedarEngine()).some((p) => /^permit: .*permit/.test(p))).toBe(true);
+  const commented = MenuFile.parse({
+    ...menu,
+    permit: `// What a resident may do.\n@id("base")\npermit(principal, action, resource);`,
+  });
+  expect(checkMenu(commented, cedarEngine())).toEqual([]);
+});
+
+test("a recalled resident's document says so first", () => {
+  const first = startMandate(menu, "helper-1", [], at);
+  const recalled = amend(menu, first, {}, { kind: "recall", voteId: "v9" }, at);
+  expect(compile(menu, recalled).document.text.split("\n")[0]).toBe(
+    "Recalled by a vote of this community. It has been stopped.",
+  );
+  expect(compile(menu, first).document.text).not.toContain("Recalled");
+});
