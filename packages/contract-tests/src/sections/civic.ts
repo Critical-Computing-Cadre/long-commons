@@ -230,6 +230,19 @@ export function civicSection(make: MakePlatform): void {
       ).rejects.toMatchObject({ status: 422, code: "invalid" });
     });
 
+    test("a document for named members only says so, and can't name someone who isn't there", async (ctx) => {
+      const { client, p, openNow } = await withCivic(ctx);
+      const w = await client.makeWorld(openNow());
+      const owner = await p.addParticipant(w.id);
+      const seat = await client.makeSeat(w.id, { username: "helper", kind: "resident" });
+      const only = [owner.pseudonym];
+      const set = await client.setDocument(seat.id, { title: "Mandate", text: "Private.", only });
+      expect(set.document?.only).toEqual(only);
+      await expect(
+        client.setDocument(seat.id, { title: "Mandate", text: "x", only: ["nobody-here"] }),
+      ).rejects.toMatchObject({ status: 422, code: "invalid" });
+    });
+
     test("a motion for named members only is theirs alone to raise", async (ctx) => {
       const { client, p, civic, openNow } = await withCivic(ctx);
       const w = await client.makeWorld(openNow());

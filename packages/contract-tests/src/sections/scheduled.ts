@@ -67,6 +67,27 @@ export function scheduledSection(make: MakePlatform): void {
       expect(await watched()).toEqual([]);
     });
 
+    test("nothing placed or scheduled is written while its world is paused, or after it's closed early", async (ctx) => {
+      const { client, inTheFuture, watchable } = await withScheduled(ctx);
+      for (const stop of ["pause", "close"] as const) {
+        const w = await client.makeWorld(inTheFuture({ simulated: true }));
+        const seat = await client.makeSeat(w.id, { username: "helper", kind: "resident" });
+        const at = hoursAfter(w.opensAt, 5);
+        await client.placeItem(seat.id, { id: "v-placed", at, text: "hello" });
+        await client.scheduleItems(w.id, [{ id: watchable[0], at }]);
+        await client.moveClock(w.id, hoursAfter(w.opensAt, 4));
+        if (stop === "pause") await client.pauseWorld(w.id);
+        else await client.closeWorld(w.id);
+        await client.moveClock(w.id, hoursAfter(w.opensAt, 6));
+        if (stop === "pause") await client.resumeWorld(w.id);
+        await client.moveClock(w.id, hoursAfter(w.opensAt, 8)).catch(() => {});
+        const seen = (await client.readRecord(w.id, { limit: 500 })).events.filter(
+          (event) => event.watched !== undefined,
+        );
+        expect([stop, seen]).toEqual([stop, []]);
+      }
+    });
+
     test("an item can't be placed for a time after its world closes", async (ctx) => {
       const { client, w, seat } = await withScheduled(ctx);
       await expect(

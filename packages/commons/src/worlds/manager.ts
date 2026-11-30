@@ -299,7 +299,7 @@ export async function seatMembers(
       persona: residents.name,
       mandate: mandate ? `${mandate.name}@${mandate.version}` : null,
       // A plan from before owners has none, and its members say nothing of one.
-      ...(frozen.plan.residents.delegates > 0
+      ...(frozen.plan.residents.delegates > 0 || row.steering === "owner"
         ? { owner: owner ? owner.record.pseudonym : "operator" }
         : {}),
     };

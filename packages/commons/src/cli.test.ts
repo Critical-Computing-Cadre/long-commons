@@ -387,3 +387,9 @@ test("the three-arm line runs: pairs, drafts, twelve violations a world, and res
   expect(again.out).toBe(first.out);
   await rm(dir, { recursive: true });
 });
+
+test("validate warns when an arm has too few worlds for its violations to balance", async () => {
+  const { code, out } = await run(["validate", WHO_STEERS_PLAN]);
+  expect(code).toBe(0);
+  expect(out).toMatch(/warning: .*2 worlds.*12/);
+});

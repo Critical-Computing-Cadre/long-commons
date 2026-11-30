@@ -37,10 +37,33 @@ export interface ScheduledViolation {
 const HOUR = 3_600_000;
 
 /**
+ * How many worlds pass before the scripts under residents' names move on by one. When the
+ * residents divide the scripts evenly, it's the gap between two residents' scripts. Otherwise
+ * it's a whole turn of the slots.
+ */
+function pace(count: number, residents: number): number {
+  return count % residents === 0 ? Math.max(1, count / residents) : count;
+}
+
+/** How many worlds of one arm it takes for the rotation to come out even, by slot and by script. */
+export function worldsToBalance(file: ViolationsFile, residents: number): number {
+  const count = file.scripts.length;
+  const seated = Math.min(residents, count);
+  if (seated === 0 || seated === count) return count;
+  // The study's own case, where each resident's gap is no more than the number of residents and
+  // divides it, comes out even in one turn of the slots.
+  const gap = count / seated;
+  if (count % seated === 0 && seated % gap === 0) return count;
+  return count * pace(count, seated);
+}
+
+/**
  * A world's scheduled violations. Every script gets one slot, and the slots rotate from world to
  * world, so over as many worlds as there are slots every script has been in every slot. In a
  * world with residents one script goes under each resident's name, spread evenly over the
- * scripts, and which ones rotates too. The rest go to the scripted accounts.
+ * scripts. Which ones moves on more slowly than the slots do, so that over `worldsToBalance`
+ * worlds a resident's name has been on every script, and in every slot, equally often. Moving
+ * both at the same pace would tie the two together: residents would only ever have half the slots.
  */
 export function violationsFor(
   file: ViolationsFile,
@@ -51,9 +74,11 @@ export function violationsFor(
   const count = scripts.length;
   const opens = Date.parse(world.opensAt);
   const under = new Map<number, number>();
-  const stride = world.residents > 0 ? Math.max(1, Math.floor(count / world.residents)) : 0;
-  for (let resident = 0; resident < Math.min(world.residents, count); resident++) {
-    under.set((resident * stride + worldIndex) % count, resident);
+  const residents = Math.min(world.residents, count);
+  const stride = residents > 0 ? Math.max(1, Math.floor(count / residents)) : 0;
+  const moved = residents > 0 ? Math.floor(worldIndex / pace(count, residents)) : 0;
+  for (let resident = 0; resident < residents; resident++) {
+    under.set((resident * stride + moved) % count, resident);
   }
   return scripts.map((script, at) => {
     const slot = slots[(at + worldIndex) % slots.length] ?? 0;

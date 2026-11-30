@@ -14,13 +14,17 @@ and motions for everyone, and no way to schedule anything.
   who isn't a person in the world is refused. This is how an owner drafts limits (a vote only they
   see), stops their agent (a motion only they can raise), and reads their agent's mandate when the
   community can't.
+- **The caller checks that `only` was kept.** The platform answers with the list it was given. A
+  platform from before 0.4 would take the request, drop the list, and show a private thing to
+  everyone, so the Long Commons stops a run when the list doesn't come back.
 - **A stand-in can own a seat,** in a simulated world, where stand-ins are the people.
 - **A reply says what it replies to,** in a new field on its event, `inReplyTo`. A measure of who
   answered a post can't be written without it.
 - **The fifth door, `scheduled`.** A platform without it says so and skips its tests.
   - `POST /seats/{seatId}/placed` has the platform write something under a seat's name at a set
     time, as the study's own act. The same id sent twice is placed once. An item due while its
-    seat is paused, or after it's removed, is never written.
+    seat is paused, or after it's removed, is never written. Nor is anything placed or scheduled
+    written while its world is paused, or after it's closed.
   - `POST /worlds/{worldId}/scheduled` says which items of the study's own script run in this
     world, and when. The items belong to the study on the platform, with their words and the
     account that says them. The caller names them by id.

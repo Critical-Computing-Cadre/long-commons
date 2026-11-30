@@ -75,6 +75,8 @@ interface WorldRow {
   input: NewWorld;
   paused: boolean;
   closed: boolean;
+  /** When it was closed early, by its own clock. */
+  closedAt: number | null;
   participants: string[];
   seats: Map<string, SeatRow>;
   posts: Post[];
@@ -144,7 +146,12 @@ export class Store {
   /** Has the cast do whatever its schedule says is due by now, and writes what was placed. */
   private catchUp(world: WorldRow): void {
     const opens = Date.parse(world.input.opensAt);
-    const until = Math.min(this.worldNow(world), Date.parse(world.input.closesAt));
+    // Nothing happens in a world after it closes, at its time or before it.
+    const until = Math.min(
+      this.worldNow(world),
+      Date.parse(world.input.closesAt),
+      world.closedAt ?? Number.POSITIVE_INFINITY,
+    );
     for (;;) {
       const next = world.community.schedule[world.castDone];
       const nextAt = next ? opens + next.hoursAfterOpen * 3_600_000 : Number.POSITIVE_INFINITY;
@@ -196,6 +203,8 @@ export class Store {
 
   /** Writes one placed or scheduled item, unless its seat can't write any more. */
   private writeDue(world: WorldRow, item: WorldRow["due"][number]): void {
+    // What a study placed or scheduled isn't written into a paused world. It isn't kept for later.
+    if (world.paused) return;
     if (item.seatId === undefined) {
       const script = world.community.watchable.find((each) => each.id === item.id);
       const by = world.community.cast.find((member) => member.pseudonym === script?.by);
@@ -311,6 +320,7 @@ export class Store {
       input,
       paused: false,
       closed: false,
+      closedAt: null,
       participants: [],
       seats: new Map(),
       posts: [],
@@ -364,6 +374,8 @@ export class Store {
 
   closeWorld(study: string, worldId: string): World {
     const world = this.world(study, worldId);
+    this.catchUp(world);
+    if (!world.closed) world.closedAt = this.worldNow(world);
     world.closed = true;
     return this.view(world);
   }
@@ -484,7 +496,8 @@ export class Store {
   }
 
   setDocument(study: string, seatId: string, document: SeatDocument): Seat {
-    const { row } = this.seat(study, seatId);
+    const { world, row } = this.seat(study, seatId);
+    this.checkOnly(world, document.only);
     row.seat = { ...row.seat, document };
     return row.seat;
   }

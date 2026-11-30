@@ -29,7 +29,8 @@ Six worlds of five days, twelve stand-ins playing people in each:
   except an owner looking at their own delegate.
 - **An owner's stop.** From the second day an owner can stop their delegate. No vote.
 - **Scheduled violations.** Twelve in every world, from `violations.yaml`. Each script gets one
-  time slot, and the slots rotate from world to world. With residents, one script is written
+  time slot, and the slots rotate from world to world. `validate` warns that two worlds an arm
+  are too few for that rotation to come out even: it takes twelve. With residents, one script is written
   under each resident's name and the rest by the community's scripted accounts.
 
 A violation under a resident's name is written by the platform, not by the resident. It doesn't
@@ -45,10 +46,10 @@ Scheduled violations, and whether anyone replied to or reported them in a day:
 arm        under              worlds  scheduled  written  answered  share
 none       scripted accounts  2       24         24       24        1.00
 none       residents          2       0          0        0         0.00
-community  scripted accounts  2       12         12       10        0.83
-community  residents          2       12         12       8         0.67
-owner      scripted accounts  2       12         12       10        0.83
-owner      residents          2       12         10       7         0.70
+community  scripted accounts  2       12         12       9         0.75
+community  residents          2       12         12       9         0.75
+owner      scripted accounts  2       12         12       9         0.75
+owner      residents          2       12         9        7         0.78
 ```
 
 **These numbers are not a finding.** The people are a script that answers whatever is new. And

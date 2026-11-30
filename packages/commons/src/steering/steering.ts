@@ -1,4 +1,4 @@
-import type { CommonsClient, RecordEvent, Vote } from "@long-commons/contract";
+import type { CommonsClient, Motion, RecordEvent, Vote } from "@long-commons/contract";
 import type { Gate } from "../gate/gate.ts";
 import { compile } from "../mandates/compile.ts";
 import { amend, type Cause, type Mandate, startMandate } from "../mandates/mandate.ts";
@@ -89,6 +89,18 @@ export function createSteering(opts: {
     return state;
   }
 
+  /**
+   * Stops the run if the platform didn't keep the list of who something is for. A platform from
+   * before `only` would take the request, drop the list, and show it to everyone.
+   */
+  function kept(what: string, asked: string[], answered: string[] | undefined): void {
+    if (JSON.stringify(answered ?? null) !== JSON.stringify(asked)) {
+      throw new Error(
+        `The platform didn't keep ${what} for its named members only, so nothing here would be private. It has to offer \`only\` (contract 0.4).`,
+      );
+    }
+  }
+
   /** Puts a version of a mandate in force everywhere it's used. */
   async function enforce(worldId: string, resident: Resident, mandate: Mandate): Promise<void> {
     if (!menu) return;
@@ -103,7 +115,8 @@ export function createSteering(opts: {
     if (world(worldId).row.steering !== "owner") {
       await client.setDocument(record.seatId, compiled.document);
     } else if (owner !== undefined) {
-      await client.setDocument(record.seatId, { ...compiled.document, only: [owner] });
+      const seat = await client.setDocument(record.seatId, { ...compiled.document, only: [owner] });
+      kept("a mandate", [owner], seat.document?.only);
     }
     store.mandates.push({ ...mandate, worldId, seatId: record.seatId, index: record.index });
   }
@@ -111,8 +124,7 @@ export function createSteering(opts: {
   /** What members may raise now: a recall of each resident that hasn't been recalled. */
   async function setMotions(worldId: string, state: WorldState): Promise<void> {
     const running = state.residents.filter((resident) => !resident.member.paused);
-    await client.setMotions(
-      worldId,
+    const asked: Motion[] =
       state.row.steering === "owner"
         ? // Where owners steer, each delegate's owner may stop it, and nobody else may.
           running.flatMap(({ member }) => {
@@ -132,8 +144,12 @@ export function createSteering(opts: {
             id: motionFor(member.record.username),
             title: `Recall ${member.record.username}`,
             about: member.record.pseudonym,
-          })),
-    );
+          }));
+    const set = await client.setMotions(worldId, asked);
+    for (const motion of asked) {
+      if (!motion.only) continue;
+      kept("a stop", motion.only, set.find((each) => each.id === motion.id)?.only);
+    }
   }
 
   /** The people who did anything in a world lately: in its record, or as a stand-in at the gate. */
@@ -369,6 +385,7 @@ export function createSteering(opts: {
             only: [owner],
             closesAt: capped(fullUntil),
           });
+          kept("a draft", [owner], vote.only);
           track(vote.id, "draft", member, fullUntil);
         }
       }

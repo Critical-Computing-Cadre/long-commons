@@ -150,7 +150,8 @@ Optional. Say `scheduled: false` in `about` and leave the routes out, and its te
 - **A placed item.** `POST /seats/{seatId}/placed` with an id, a time, and a text. Write it under
   the seat's name when the world's clock reaches that time, as your own act: not through the
   seat's catalog, and not against any limit on the seat. The same id twice is placed once. If the
-  seat is paused or removed when it comes due, never write it.
+  seat is paused or removed when it comes due, never write it. Write nothing placed or scheduled
+  into a paused world, or one that has closed, and don't keep it for later.
 - **Your study's own items.** `POST /worlds/{worldId}/scheduled` names items of the study's
   script by id, each with a time. Run those in this world then, under whichever of your accounts
   the study gives them. Refuse an id the study doesn't have.

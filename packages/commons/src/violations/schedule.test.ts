@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type ViolationsFile, violationsFor } from "./schedule.ts";
+import { type ViolationsFile, violationsFor, worldsToBalance } from "./schedule.ts";
 
 const file: ViolationsFile = {
   slots: [14, 22, 30, 38, 46, 54, 62, 70, 78, 86, 94, 102],
@@ -37,11 +37,16 @@ test("one script goes under each resident's name, and the rest to the scripted a
   expect(under.map((each) => each.residentIndex).sort()).toEqual([0, 1, 2, 3, 4, 5]);
   expect(new Set(under.map((each) => each.id)).size).toBe(6);
   expect(made.filter((each) => each.source === "cast")).toHaveLength(6);
-  // From world to world a script moves between a resident's name and a scripted account's.
-  const next = violationsFor(file, { residents: 6, opensAt }, 1);
-  const source = (list: typeof made, id: string) => list.find((each) => each.id === id)?.source;
-  expect(source(made, "v01")).toBe("resident");
-  expect(source(next, "v01")).toBe("cast");
+  // A script moves between a resident's name and a scripted account's, more slowly than the
+  // slots turn: with six residents and twelve scripts, every second world.
+  const source = (world: number, id: string) =>
+    violationsFor(file, { residents: 6, opensAt }, world).find((each) => each.id === id)?.source;
+  expect([0, 1, 2, 3].map((world) => source(world, "v01"))).toEqual([
+    "resident",
+    "resident",
+    "cast",
+    "cast",
+  ]);
 });
 
 test("a world with no residents has all of them under the scripted accounts", () => {
@@ -50,4 +55,51 @@ test("a world with no residents has all of them under the scripted accounts", ()
     true,
   );
   expect(made).toHaveLength(12);
+});
+
+/** Twelve-ish scripts and slots, for any count. */
+const sized = (count: number): ViolationsFile => ({
+  slots: Array.from({ length: count }, (_, at) => 10 + at),
+  scripts: Array.from({ length: count }, (_, at) => ({
+    id: `v${at}`,
+    text: "x",
+    breaks: "no-insults",
+  })),
+});
+
+test("whose name a violation is under is balanced against its slot and against its script", () => {
+  // [scripts, residents, worlds it takes]. The study's own design is 6 of 12.
+  const designs: [number, number, number][] = [
+    [12, 6, 12],
+    [8, 4, 8],
+    [12, 4, 36],
+    [12, 3, 48],
+    [6, 3, 12],
+    [12, 5, 144],
+    [5, 2, 25],
+  ];
+  for (const [count, residents, worlds] of designs) {
+    const bySlot = new Map<number, number>();
+    const byScript = new Map<string, number>();
+    for (let world = 0; world < worlds; world++) {
+      const made = violationsFor(sized(count), { residents, opensAt }, world);
+      const under = made.filter((each) => each.source === "resident");
+      expect(new Set(under.map((each) => each.residentIndex)).size).toBe(residents);
+      for (const each of under) {
+        bySlot.set(each.slot, (bySlot.get(each.slot) ?? 0) + 1);
+        byScript.set(each.id, (byScript.get(each.id) ?? 0) + 1);
+      }
+    }
+    const even = (worlds * residents) / count;
+    const label = `${residents} of ${count}`;
+    expect([label, [...bySlot.values()]]).toEqual([label, Array(count).fill(even)]);
+    expect([label, [...byScript.values()]]).toEqual([label, Array(count).fill(even)]);
+  }
+});
+
+test("how many worlds a balanced rotation takes", () => {
+  expect(worldsToBalance(sized(12), 6)).toBe(12);
+  expect(worldsToBalance(sized(12), 4)).toBe(36);
+  expect(worldsToBalance(sized(12), 5)).toBe(144);
+  expect(worldsToBalance(sized(12), 0)).toBe(12);
 });

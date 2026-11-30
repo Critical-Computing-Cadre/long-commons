@@ -187,6 +187,9 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
         `${where}: ${scripts.length} scripts, and an arm has ${most} residents. Each resident has one under its name.`,
       );
     }
+    for (const slot of new Set(slots.filter((each, at) => slots.indexOf(each) !== at))) {
+      problems.push(`${where}: there are two slots at hour ${slot}.`);
+    }
     const ids = scripts.map((script) => script.id);
     for (const id of new Set(ids.filter((each, at) => ids.indexOf(each) !== at))) {
       problems.push(`${where}: there are two scripts called ${id}.`);
@@ -233,6 +236,37 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       problems.push(
         `plan: residents.delegates: ${delegates} delegates, and arm ${name} has ${arm.residents} residents.`,
       );
+    }
+  }
+  if (plan.measures.includes("responses") && !plan.violations) {
+    problems.push("plan: measures: responses needs violations, which this plan doesn't have.");
+  }
+  const owners = plan.steering?.owners;
+  if (owners) {
+    // People visit by the hour of the day, so a pair a part-day apart would visit at different
+    // hours of their worlds, and stop being comparable.
+    if (owners.pairDelayHours % 24 !== 0) {
+      problems.push(
+        "plan: steering.owners.pairDelayHours: a paired world opens whole days after its pair, so use a multiple of 24.",
+      );
+    }
+    if (owners.stopFromDay > Math.ceil(plan.worlds.days)) {
+      problems.push(
+        `plan: steering.owners.stopFromDay: a world lasts ${plan.worlds.days} days, so no owner could stop their resident.`,
+      );
+    }
+  }
+  if (residents && standIns && plan.residents.delegates > 0) {
+    // A delegate is named after its owner, and a username has 40 characters at most.
+    const rounds = Math.ceil(plan.worlds.size / standIns.personas.length);
+    for (const persona of standIns.personas) {
+      const owner = rounds > 1 ? `${persona.name}-${rounds}` : persona.name;
+      const name = `${residents.name}-for-${owner}`;
+      if (name.length > 40) {
+        problems.push(
+          `stand-ins (${plan.standIns.from}): a delegate would be called ${name}, and a username has 40 characters at most.`,
+        );
+      }
     }
   }
   if (plan.residents.delegates > plan.worlds.size) {

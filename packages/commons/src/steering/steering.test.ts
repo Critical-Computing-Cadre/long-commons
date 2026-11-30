@@ -495,3 +495,79 @@ test("an owner can stop their own delegate from the day they may, and nobody els
   });
   await expect(stop(owner, mine)).rejects.toMatchObject({ code: "invalid" });
 });
+
+test("a platform that doesn't keep private things private stops the run, before anyone is shown them", async () => {
+  const frozen = structuredClone(await loadPlan(WHO_STEERS_PLAN));
+  // A platform from before `only`: it takes the request and drops the part it doesn't know.
+  const { client } = fakeClient((send) => async (request) => {
+    if (request.method !== "POST") return send(request);
+    const body = await request.clone().text();
+    if (!body.includes('"only"')) return send(request);
+    const strip = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(strip)
+        : value !== null && typeof value === "object"
+          ? Object.fromEntries(
+              Object.entries(value)
+                .filter(([key]) => key !== "only")
+                .map(([key, inner]) => [key, strip(inner)]),
+            )
+          : value;
+    return send(
+      new Request(request.url, {
+        method: "POST",
+        headers: request.headers,
+        body: JSON.stringify(strip(JSON.parse(body))),
+      }),
+    );
+  });
+  const store = new RunStore(frozen);
+  const row = table(frozen).find((each) => each.arm === "owner");
+  if (!row) throw new Error("No owner world.");
+  const world = await client.makeWorld({
+    studyVersion: frozen.plan.community.version,
+    arm: row.arm,
+    values: row.values,
+    size: frozen.plan.worlds.size,
+    opensAt: row.opensAt,
+    arrivalsCloseAt: row.arrivalsCloseAt,
+    closesAt: row.closesAt,
+    simulated: true,
+  });
+  const gate = createGate({
+    client,
+    policy: cedarEngine(),
+    store,
+    now: () => new Date(row.opensAt),
+  });
+  const members = await seatMembers(world.id, row, frozen, client, gate, store);
+  const steering = createSteering({ frozen, client, gate, store });
+  await expect(steering.start(world.id, row, members, new Date(row.opensAt))).rejects.toThrow(
+    /named members only/,
+  );
+});
+
+test("a stop counts only from the delegate's own owner, whatever the platform lets through", async () => {
+  const t = await three("owner");
+  const [mine, theirs] = t.residents.slice(3) as [Member, Member];
+  const stranger = ownerOf(t, theirs);
+  await t.to(24);
+  // As if the platform had let someone else raise it: the event is in the record all the same.
+  const raised = await t.act(stranger, "raise_motion", {
+    motionId: `stop-${theirs.record.username}`,
+  });
+  const event = (await t.client.readRecord(t.world.id, { limit: 500 })).events.find(
+    (each) => each.id === raised.eventId,
+  );
+  if (!event) throw new Error("No event.");
+  const forged = {
+    ...event,
+    id: "forged",
+    cursor: "9999",
+    target: { type: "motion", id: `stop-${mine.record.username}` },
+  };
+  t.store.addEvents(t.world.id, [forged], t.store.cursor(t.world.id) ?? "0");
+  await t.to(25);
+  expect(mine.paused).toBe(false);
+  expect(theirs.paused).toBe(true);
+});

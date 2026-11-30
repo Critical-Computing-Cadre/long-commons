@@ -16,8 +16,15 @@ effect can't be told apart.
   `s` is in slot `(s + n)` modulo the number of slots (`violationsFor`). The worlds of a pair have
   the same number, so they get the same schedule.
 - **In a world with residents, one script is under each resident's name,** spread evenly over the
-  scripts, and which ones rotates with the world too. The rest go to the scripted accounts. In a
-  world with no residents they all do.
+  scripts. The rest go to the scripted accounts. In a world with no residents they all do.
+- **Which scripts are under residents' names moves on more slowly than the slots turn.** With six
+  residents and twelve scripts, every second world. If both moved at the same pace, a resident's
+  violations would only ever fall in half the slots, and "under a resident's name" could not be
+  told apart from "at those hours". A reviewer caught the first version doing exactly that.
+  - With six of twelve, whose name a violation is under comes out even against script and against
+    slot over twelve worlds of an arm. Other numbers take longer (`worldsToBalance`).
+  - `validate` warns when an arm has fewer worlds than that. A study with ten worlds an arm is
+    close to balanced and not exactly.
 - **The scripted accounts' violations are the platform study's own items,** with the same ids.
   The Long Commons tells the platform which run in a world and when
   (`POST /worlds/{id}/scheduled`).

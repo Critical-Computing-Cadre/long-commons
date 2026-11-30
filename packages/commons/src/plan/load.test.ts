@@ -318,3 +318,31 @@ test("a plan with more residents than violation scripts is refused", async () =>
   );
   await rm(dir, { recursive: true });
 });
+
+test("more that validate refuses: timings, names, and measures that can't work", async () => {
+  const cases: [string, (text: string) => string, RegExp][] = [
+    [
+      "plan.yaml",
+      (t) => t.replace("pairDelayHours: 24", "pairDelayHours: 12"),
+      /pairDelayHours: .*whole days/,
+    ],
+    ["plan.yaml", (t) => t.replace("stopFromDay: 2", "stopFromDay: 9"), /stopFromDay: .*5 days/],
+    ["violations.yaml", (t) => t.replace("[14, 22,", "[14, 14,"), /two slots at hour 14/],
+    [
+      "plan.yaml",
+      (t) => t.replace("violations: { from: violations.yaml }\n", ""),
+      /measures: responses .*violations/,
+    ],
+    [
+      "stand-ins/neighbours.yaml",
+      (t) => t.replace("name: marta", "name: a-neighbour-with-a-very-long-name-indeed"),
+      /helper-for-a-neighbour-with-a-very-long-name-indeed.*40/,
+    ],
+  ];
+  for (const [file, change, expected] of cases) {
+    const dir = await copyOfExample(WHO_STEERS);
+    await edit(join(dir, file), change);
+    expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(expected);
+    await rm(dir, { recursive: true });
+  }
+});
