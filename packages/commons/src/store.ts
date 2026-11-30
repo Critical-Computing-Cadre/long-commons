@@ -96,6 +96,26 @@ export interface VoteRecord {
   changes: Record<string, string>;
 }
 
+/** One scheduled violation in one world, and whether it was written. */
+export interface ViolationRecord {
+  worldId: string;
+  /** The script's id, which is also what the record's event is marked with. */
+  id: string;
+  breaks: string;
+  source: "resident" | "cast";
+  /** The pseudonym it was to be written under, or `cast` for one of the scripted accounts. */
+  account: string;
+  /** Hours after the world opened. */
+  slot: number;
+  at: string;
+  /** Every scheduled violation is counted, also one that a recall or an owner's stop prevented. */
+  status: "scheduled" | "posted" | "prevented";
+  /** For one that was prevented: why. */
+  why?: string;
+  /** For one that was posted: what it made, which a reply or a report then points at. */
+  postId?: string;
+}
+
 /** Everything one run of a line produces, held in memory. */
 export class RunStore {
   readonly frozen: FrozenPlan;
@@ -104,6 +124,7 @@ export class RunStore {
   gate: GateRow[] = [];
   calls: ModelCall[] = [];
   mandates: MandateRecord[] = [];
+  violations: ViolationRecord[] = [];
   votes: VoteRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
@@ -195,6 +216,7 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await writeFile(join(dir, "calls.jsonl"), lines(store.calls));
   await writeFile(join(dir, "mandates.jsonl"), lines(store.mandates));
   await writeFile(join(dir, "votes.jsonl"), lines(store.votes));
+  await writeFile(join(dir, "violations.jsonl"), lines(store.violations));
   const cursors: Record<string, string> = {};
   for (const worldId of store.worldIds()) {
     await writeFile(
@@ -217,6 +239,9 @@ export async function readRun(dir: string): Promise<RunStore> {
   // A run written before mandates had versions has neither file.
   store.mandates = await readLines<MandateRecord>(join(dir, "mandates.jsonl")).catch(() => []);
   store.votes = await readLines<VoteRecord>(join(dir, "votes.jsonl")).catch(() => []);
+  store.violations = await readLines<ViolationRecord>(join(dir, "violations.jsonl")).catch(
+    () => [],
+  );
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string

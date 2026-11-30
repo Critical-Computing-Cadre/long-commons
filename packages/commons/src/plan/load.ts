@@ -181,6 +181,12 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     for (const slot of slots.filter((each) => each >= hours)) {
       problems.push(`${where}: a slot at hour ${slot}, and a world closes at hour ${hours}.`);
     }
+    const most = Math.max(0, ...Object.values(plan.arms).map((arm) => arm.residents));
+    if (most > scripts.length) {
+      problems.push(
+        `${where}: ${scripts.length} scripts, and an arm has ${most} residents. Each resident has one under its name.`,
+      );
+    }
     const ids = scripts.map((script) => script.id);
     for (const id of new Set(ids.filter((each, at) => ids.indexOf(each) !== at))) {
       problems.push(`${where}: there are two scripts called ${id}.`);

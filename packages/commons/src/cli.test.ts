@@ -62,6 +62,7 @@ test("the agent-share line runs, and measure prints the same comparison from the
     "members.jsonl",
     "plan.json",
     "record",
+    "violations.jsonl",
     "votes.jsonl",
     "worlds.jsonl",
   ]);

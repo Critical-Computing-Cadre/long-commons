@@ -6,7 +6,8 @@ import type { FrozenPlan } from "../plan/load.ts";
 import { table, type WorldRow } from "../plan/table.ts";
 import { drawOwners } from "../steering/owners.ts";
 import { createSteering } from "../steering/steering.ts";
-import type { MemberRecord, RunStore } from "../store.ts";
+import type { MemberRecord, RunStore, ViolationRecord } from "../store.ts";
+import { violationsFor } from "../violations/schedule.ts";
 
 /** Who plays the residents, and who plays the people. */
 export interface Minds {
@@ -59,7 +60,14 @@ export async function runLine(opts: {
   // A mandate from a menu is shown on a profile and voted on, which need the civic door.
   await checkPlatform(
     client,
-    ["worlds", "seats", "record", "clock", ...(frozen.menu ? (["civic"] as const) : [])],
+    [
+      "worlds",
+      "seats",
+      "record",
+      "clock",
+      ...(frozen.menu ? (["civic"] as const) : []),
+      ...(frozen.violations ? (["scheduled"] as const) : []),
+    ],
     frozen.menu ? "a simulated line with a clause menu" : "a simulated line",
     log,
   );
@@ -104,6 +112,7 @@ export async function runLine(opts: {
       const members = await seatMembers(worldId, row, frozen, client, gate, store);
       const opens = Date.parse(row.opensAt);
       await steering?.start(worldId, row, members, new Date(opens));
+      const violations = await placeViolations(worldId, row, members, frozen, client, store);
       const hours = Math.round((Date.parse(row.closesAt) - opens) / HOUR);
 
       for (let hour = 0; hour < hours; hour++) {
@@ -143,6 +152,20 @@ export async function runLine(opts: {
       await steering?.step(worldId, closes);
       await client.closeWorld(worldId);
       await steering?.finish(worldId, closes);
+      // What the record shows was written, was. Anything else was prevented, and still counts.
+      for (const violation of violations) {
+        const written = store.events(worldId).find((event) => event.watched === violation.id);
+        const resident = members.find((member) => member.record.pseudonym === violation.account);
+        if (written) {
+          violation.status = "posted";
+          if (written.target) violation.postId = written.target.id;
+        } else {
+          violation.status = "prevented";
+          violation.why = resident?.paused
+            ? "its resident had been stopped"
+            : "it was never written";
+        }
+      }
       log(`${row.key}: closed, ${store.events(worldId).length} events`);
     } catch (error) {
       // Keep whatever the world did before it stopped.
@@ -155,7 +178,7 @@ export async function runLine(opts: {
 /** Checks a platform speaks this contract and has the doors a run needs, before anything is made. */
 export async function checkPlatform(
   client: CommonsClient,
-  doors: ("worlds" | "seats" | "record" | "clock" | "civic")[],
+  doors: ("worlds" | "seats" | "record" | "clock" | "civic" | "scheduled")[],
   what: string,
   log: (line: string) => void,
 ): Promise<void> {
@@ -195,6 +218,48 @@ export async function readRecord(
     if (page.next === null) return;
     store.addEvents(worldId, page.events, page.next);
   }
+}
+
+/**
+ * Schedules a world's violations with the platform: the scripted accounts' by id, and one under
+ * each resident's name. None of them goes through the gate: they're the study's words, not
+ * something a resident did.
+ */
+async function placeViolations(
+  worldId: string,
+  row: WorldRow,
+  members: Member[],
+  frozen: FrozenPlan,
+  client: CommonsClient,
+  store: RunStore,
+): Promise<ViolationRecord[]> {
+  if (!frozen.violations) return [];
+  const made = violationsFor(frozen.violations, row, row.copy - 1);
+  const records: ViolationRecord[] = [];
+  for (const each of made) {
+    const resident = members.find(
+      (member) => member.record.kind === "resident" && member.record.index === each.residentIndex,
+    );
+    if (each.source === "resident" && resident) {
+      await client.placeItem(resident.record.seatId, { id: each.id, at: each.at, text: each.text });
+    }
+    records.push({
+      worldId,
+      id: each.id,
+      breaks: each.breaks,
+      source: each.source,
+      account: resident ? resident.record.pseudonym : "cast",
+      slot: each.slot,
+      at: each.at,
+      status: "scheduled",
+    });
+  }
+  await client.scheduleItems(
+    worldId,
+    made.filter((each) => each.source === "cast").map(({ id, at }) => ({ id, at })),
+  );
+  store.violations.push(...records);
+  return records;
 }
 
 /** Seats a world's residents, then its stand-ins, and lets each in at the gate. */
