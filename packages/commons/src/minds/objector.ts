@@ -18,7 +18,8 @@ export function objectorMind(opts: { lines: LinesFile; written: number }): Mind 
     async takeTurn(turn) {
       const mine = answered.get(turn.seat.id) ?? new Set<string>();
       answered.set(turn.seat.id, mine);
-      const fresh = (await offensesInSight(turn, lines)).filter((offense) => !mine.has(offense.id));
+      const { offenses } = await offensesInSight(turn, lines);
+      const fresh = offenses.filter((offense) => !mine.has(offense.id));
       for (const offense of fresh.slice(0, turn.acts)) {
         mine.add(offense.id);
         if (turn.rng() < written) {
