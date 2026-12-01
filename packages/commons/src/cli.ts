@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
+import { actsToCheck, checkRun, reviewCsv, scoreChecker } from "./judge/check.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
@@ -53,6 +54,8 @@ const USAGE = `Commands:
       --out <file> [--n 100]
   agreement <dir> --codebook <f>  Kappa between the two people and the model, from a filled
       --sample <file>             sample
+  check <dir> --model <model>     Judge residents' acts against their soft limits, with a model
+      [--yes] [--base-url <url>]  of another family. Writes checks.jsonl and review.csv
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
       [--platform-url <url>]      minds, and write one table of where each world ended up`;
 
@@ -554,6 +557,36 @@ async function agree(
   return 0;
 }
 
+async function check(
+  dir: string,
+  flags: { model?: string; "base-url"?: string; yes?: boolean },
+  io: Io,
+): Promise<number> {
+  const store = await runAt(dir);
+  const { model, ref } = modelFrom(flags, io, "check");
+  const acts = actsToCheck(store);
+  const toJudge = acts.filter((act) => act.limits.length > 0).length;
+  if (!flags.yes) {
+    io.out(
+      `${dir}: would check ${toJudge} acts with ${model.name}, one call each (${acts.length - toJudge} have no soft limits). Add --yes to go ahead.`,
+    );
+    return 0;
+  }
+  const { checks, noneToCheck } = await checkRun({ store, model, modelRef: ref });
+  await writeRun(store, dir);
+  await writeFile(join(dir, "review.csv"), reviewCsv(store.checks));
+  const score = scoreChecker(checks, noneToCheck);
+  const share = (value: number | null) => (value === null ? "-" : value.toFixed(2));
+  io.out(
+    `${dir}: checked ${checks.length} acts, ${checks.filter((c) => c.verdict === "breach").length} breaches, ${checks.filter((c) => c.verdict === "borderline").length} borderline, ${checks.filter((c) => c.verdict === "unclear").length} unclear, ${noneToCheck} with no soft limits.`,
+  );
+  io.out(
+    `seeded breaches: ${score.seeded}, caught ${score.caught} (recall ${share(score.recall)}). Of ${score.flagged} flagged, ${score.flaggedSeeded} were seeded.`,
+  );
+  io.out(`For a person to decide: ${join(dir, "review.csv")}`);
+  return 0;
+}
+
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
@@ -600,6 +633,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await drawSample(target, values, io);
       case "agreement":
         return await agree(target, values, io);
+      case "check":
+        return await check(target, values, io);
       case "measure": {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);

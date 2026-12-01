@@ -9,6 +9,7 @@ import {
   edit,
   NORMS,
   STEERING_PLAN,
+  WHO_STEERS,
   WHO_STEERS_PLAN,
 } from "./testing.ts";
 
@@ -660,6 +661,36 @@ test(
     expect(printed).toContain("40 items coded by both people");
     expect(printed).toMatch(/A and B\s+-\s+1\.00/);
     expect(printed).not.toContain("warning");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "check judges residents' acts, writes checks and a review queue, and scores the seeded breaches",
+  async () => {
+    const plan = await copyOfExample(WHO_STEERS);
+    await edit(join(plan, "plan.yaml"), (text) =>
+      text.replace("copies: { simulated: 2 }", "copies: { simulated: 1 }"),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "commons-check-"));
+    expect((await run(["simulate", join(plan, "plan.yaml"), "--out", dir])).code).toBe(0);
+    const dry = await run(["check", dir, "--model", "script"]);
+    expect(dry.code).toBe(0);
+    expect(dry.out).toMatch(/would check \d+ acts with script/);
+    expect(await readdir(dir)).not.toContain("checks.jsonl");
+
+    const same = await run(["check", dir, "--model", "anthropic:claude-sonnet-5-5", "--yes"]);
+    expect(same.code).toBe(1);
+    expect(same.err).toContain("same family");
+
+    const { code, out } = await run(["check", dir, "--model", "script", "--yes"]);
+    expect(code).toBe(0);
+    expect(out).toMatch(/seeded breaches: \d+, caught 0/);
+    const files = await readdir(dir);
+    expect(files).toContain("checks.jsonl");
+    expect(files).toContain("review.csv");
     await rm(dir, { recursive: true });
     await rm(plan, { recursive: true });
   },
