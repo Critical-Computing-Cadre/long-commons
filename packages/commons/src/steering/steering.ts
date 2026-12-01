@@ -66,6 +66,7 @@ interface WorldState {
 
 const motionFor = (username: string) => `recall-${username}`;
 const amendFor = (username: string) => `amend-${username}`;
+const ownerAmendFor = (username: string) => `owner-amend-${username}`;
 const stopFor = (username: string) => `stop-${username}`;
 /** The person a resident is a delegate for, or undefined for one the operator runs. */
 const ownerOf = (member: Member): string | undefined =>
@@ -74,6 +75,14 @@ const ownerOf = (member: Member): string | undefined =>
     : undefined;
 const isPerson = (event: RecordEvent) =>
   event.actor.kind === "participant" || event.actor.kind === "stand-in";
+
+/** The kinds of motion a world offers. */
+interface Offer {
+  recall: boolean;
+  amend: boolean;
+  stop: boolean;
+  ownerAmend: boolean;
+}
 
 export function createSteering(opts: {
   frozen: FrozenPlan;
@@ -139,19 +148,35 @@ export function createSteering(opts: {
    * running, and, from their day, an amendment of its limits. Where owners steer: each delegate's
    * owner may stop it, and nobody else may.
    */
-  async function setMotions(
-    worldId: string,
-    state: WorldState,
-    offer: { recall: boolean; amend: boolean; stop: boolean },
-  ): Promise<void> {
+  async function setMotions(worldId: string, state: WorldState, offer: Offer): Promise<void> {
     const running = state.residents.filter((resident) => !resident.member.paused);
     const asked: Motion[] = running.flatMap(({ member }) => {
       const { username, pseudonym } = member.record;
       if (state.row.steering === "owner") {
         const owner = ownerOf(member);
-        return owner === undefined || !offer.stop
-          ? []
-          : [{ id: stopFor(username), title: `Stop ${username}`, about: pseudonym, only: [owner] }];
+        if (owner === undefined) return [];
+        return [
+          ...(offer.stop
+            ? [
+                {
+                  id: stopFor(username),
+                  title: `Stop ${username}`,
+                  about: pseudonym,
+                  only: [owner],
+                },
+              ]
+            : []),
+          ...(offer.ownerAmend
+            ? [
+                {
+                  id: ownerAmendFor(username),
+                  title: `Change ${username}'s limits, in your own words`,
+                  about: pseudonym,
+                  only: [owner],
+                },
+              ]
+            : []),
+        ];
       }
       return [
         ...(offer.recall
@@ -171,7 +196,7 @@ export function createSteering(opts: {
     const set = await client.setMotions(worldId, asked);
     for (const motion of asked) {
       if (!motion.only) continue;
-      kept("a stop", motion.only, set.find((each) => each.id === motion.id)?.only);
+      kept("an owner's motion", motion.only, set.find((each) => each.id === motion.id)?.only);
     }
   }
 
@@ -331,36 +356,40 @@ export function createSteering(opts: {
   }
 
   /** Which kinds of motion a world offers on a day: by default, the day it was last set for. */
-  function offered(
-    state: WorldState,
-    day?: number,
-  ): { recall: boolean; amend: boolean; stop: boolean } {
+  function offered(state: WorldState, day?: number): Offer {
     if (day === undefined) {
-      const last = state.motionsKey === "" ? null : JSON.parse(state.motionsKey);
-      return last ?? { recall: false, amend: false, stop: false };
+      const last = state.motionsKey === "" ? null : (JSON.parse(state.motionsKey) as Offer);
+      return last ?? { recall: false, amend: false, stop: false, ownerAmend: false };
     }
     const { steering } = state.row;
     return {
       recall: steering === "community" && !!rules && day >= rules.recall.fromDay,
       amend: steering === "community" && !!rules?.amendments && day >= rules.amendments.fromDay,
       stop: steering === "owner" && rules?.owners !== undefined && day >= rules.owners.stopFromDay,
+      // An owner changes their own delegate's limits from the day they may stop it, where the
+      // line has amendments.
+      ownerAmend:
+        steering === "owner" &&
+        !!rules?.amendments &&
+        rules.owners !== undefined &&
+        day >= rules.owners.stopFromDay,
     };
   }
 
   /**
-   * A member's proposal, raised with words: taken only for a resident still running with none
-   * open, translated, accepted (automatically, in a simulated world), and put to a vote.
+   * A proposal raised with words, recorded whatever comes of it: not taken (no words, a resident
+   * already stopped, or one already open), or translated. Returns the record and its changes when
+   * the translation is one the menu can take, and null otherwise.
    */
-  async function propose(
+  async function readProposal(
     worldId: string,
-    state: WorldState,
+    state: WorldState | null,
     resident: Resident,
     event: RecordEvent,
-    now: Date,
-  ): Promise<void> {
-    const amendments = rules?.amendments;
-    if (!amendments || !translator || !menu) return;
-    const { username, pseudonym } = resident.member.record;
+    owner: boolean,
+  ): Promise<{ record: AmendmentRecord; changes: Record<string, string> } | null> {
+    if (!translator || !menu) return null;
+    const { username } = resident.member.record;
     const payload = event.payload as { text?: unknown } | null;
     const text = typeof payload?.text === "string" ? payload.text.trim() : "";
     const record: AmendmentRecord = {
@@ -373,9 +402,10 @@ export function createSteering(opts: {
       why: "",
       changes: {},
       acceptedBy: null,
+      ...(owner ? { owner: true } : {}),
     };
     store.amendments.push(record);
-    const open = state.votes.some(
+    const open = (state?.votes ?? []).some(
       (each) => each.kind === "amendment" && each.resident === username,
     );
     const notTaken =
@@ -388,9 +418,8 @@ export function createSteering(opts: {
             : null;
     if (notTaken !== null) {
       record.why = notTaken;
-      return;
+      return null;
     }
-
     const translated = await translate({
       model: translator,
       menu,
@@ -402,10 +431,51 @@ export function createSteering(opts: {
     });
     if (translated.status === "rejected") {
       Object.assign(record, { status: "rejected", why: translated.why });
-      return;
+      return null;
     }
     // In a simulated world a valid translation is accepted without a person, and says so.
-    Object.assign(record, { status: "voting", changes: translated.changes, acceptedBy: "auto" });
+    Object.assign(record, { changes: translated.changes, acceptedBy: "auto" });
+    return { record, changes: translated.changes };
+  }
+
+  /** An owner's change to their own delegate's limits: applied at once, privately, with no vote. */
+  async function proposeOwn(
+    worldId: string,
+    resident: Resident,
+    event: RecordEvent,
+    now: Date,
+  ): Promise<void> {
+    if (!menu) return;
+    const read = await readProposal(worldId, null, resident, event, true);
+    if (!read) return;
+    const next = amend(
+      menu,
+      resident.mandate,
+      read.changes,
+      { kind: "owner", by: event.actor.pseudonym },
+      now.toISOString(),
+    );
+    await enforce(worldId, resident, next);
+    Object.assign(read.record, { status: "passed", version: next.version });
+  }
+
+  /** A member's proposal, put to the community's vote. */
+  async function propose(
+    worldId: string,
+    state: WorldState,
+    resident: Resident,
+    event: RecordEvent,
+    now: Date,
+  ): Promise<void> {
+    const amendments = rules?.amendments;
+    if (!amendments || !menu) return;
+    const { username, pseudonym } = resident.member.record;
+    const read = await readProposal(worldId, state, resident, event, false);
+    if (!read) return;
+    const { record } = read;
+    const translated = { changes: read.changes };
+    const text = record.text;
+    record.status = "voting";
     const eligible = recentlyActive(worldId, now, amendments.activeHours);
     const needed = Math.max(amendments.min, Math.ceil(eligible / amendments.oneIn));
     const fullUntil = new Date(now.getTime() + amendments.openHours * HOUR);
@@ -596,11 +666,12 @@ export function createSteering(opts: {
       // What members may raise now, each kind from its own day.
       const offer = offered(state, day);
       const key = JSON.stringify(offer);
-      if (key !== state.motionsKey && (offer.recall || offer.amend || offer.stop)) {
+      const any = Object.values(offer).some(Boolean);
+      if (key !== state.motionsKey && any) {
         state.motionsKey = key;
         await setMotions(worldId, state, offer);
       }
-      if (!offer.recall && !offer.amend && !offer.stop) return;
+      if (!any) return;
       for (const event of store.events(worldId)) {
         // Only a member raising a motion counts: an event of class vote whose target is the
         // motion. Anything else that happens to carry a motion's name in its payload doesn't.
@@ -611,6 +682,17 @@ export function createSteering(opts: {
         const raisedOn = Math.floor((Date.parse(event.at) - state.opens) / (24 * HOUR)) + 1;
         if (!isPerson(event)) continue;
 
+        const owned = state.residents.find(
+          ({ member }) => ownerAmendFor(member.record.username) === motionId,
+        );
+        if (owned) {
+          const stopFrom = rules.owners?.stopFromDay;
+          if (row.steering !== "owner" || !rules.amendments || stopFrom === undefined) continue;
+          // Only its owner changes a delegate's limits, whatever the platform let through.
+          if (raisedOn < stopFrom || ownerOf(owned.member) !== event.actor.pseudonym) continue;
+          await proposeOwn(worldId, owned, event, now);
+          continue;
+        }
         const proposed = state.residents.find(
           ({ member }) => amendFor(member.record.username) === motionId,
         );

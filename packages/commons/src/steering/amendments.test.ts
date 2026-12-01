@@ -275,3 +275,60 @@ test("a proposer who withdraws loses their words, and the record keeps what came
   );
   expect(store.amendments[0]).toMatchObject({ status: "rejected", text: "", why: "" });
 });
+
+test("an owner changes their own delegate's limits in words, at once, with no vote", async () => {
+  const { to, act, residents, people, store, steering, world, versions } = await setUp(
+    "owner",
+    () => {},
+    WHO_STEERS_PLAN,
+  );
+  const delegate = residents.find((each) => each.record.owner && each.record.owner !== "operator");
+  const owner = people.find((each) => each.record.pseudonym === delegate?.record.owner);
+  if (!delegate || !owner) throw new Error("No delegate with an owner.");
+  const username = delegate.record.username;
+  await to(1);
+  await to(25);
+  await act(owner, "raise_motion", {
+    motionId: `owner-amend-${username}`,
+    text: "It should be warmer.",
+  });
+  await to(26);
+  expect(versions(username).at(-1)).toEqual([expect.any(Number), "owner"]);
+  expect(store.mandates.at(-1)?.choices.tone).toBe("warm");
+  expect(steering.open(world.id).some((each) => each.kind === "amendment")).toBe(false);
+  expect(store.amendments.at(-1)).toMatchObject({
+    resident: username,
+    proposer: owner.record.pseudonym,
+    status: "passed",
+    owner: true,
+    acceptedBy: "auto",
+  });
+});
+
+test("nobody but the owner sees or raises an owner's amendment, and operators' residents have none", async () => {
+  const { to, client, act, residents, people } = await setUp("owner", () => {}, WHO_STEERS_PLAN);
+  await to(1);
+  await to(25);
+  const delegate = residents.find((each) => each.record.owner && each.record.owner !== "operator");
+  const owner = people.find((each) => each.record.pseudonym === delegate?.record.owner);
+  const other = people.find((each) => each !== owner);
+  if (!delegate || !owner || !other) throw new Error("No delegate, owner, or other person.");
+  const motionsOf = async (member: Member) =>
+    (
+      (await client.look(member.record.seatId, { action: "read_votes", input: {} })).result as {
+        motions: { id: string }[];
+      }
+    ).motions.map((motion) => motion.id);
+  expect(await motionsOf(owner)).toContain(`owner-amend-${delegate.record.username}`);
+  expect(await motionsOf(other)).not.toContain(`owner-amend-${delegate.record.username}`);
+  await expect(
+    act(other, "raise_motion", {
+      motionId: `owner-amend-${delegate.record.username}`,
+      text: "It should be warmer.",
+    }),
+  ).rejects.toThrow();
+  const operators = residents.filter((each) => each.record.owner === "operator");
+  for (const each of operators) {
+    expect((await motionsOf(owner)).some((id) => id.endsWith(each.record.username))).toBe(false);
+  }
+});
