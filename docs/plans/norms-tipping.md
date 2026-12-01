@@ -1,4 +1,5 @@
 ---
+
 type: note
 project: Long Commons
 status: draft
@@ -98,30 +99,44 @@ docs/guides/norms-tipping.md
 ### Task 1: The rules package
 
 **Files:**
+
 - Create: `packages/norms/{package.json,tsconfig.json}`, `packages/norms/src/{index,rng,rules,decide}.ts`, `packages/norms/src/{rules,decide}.test.ts`
 - Modify: `packages/commons/src/minds/mind.ts` (re-export `rng` from `@long-commons/norms`), `packages/commons/package.json`, `pnpm-workspace.yaml` if it lists packages by name
 
 **Interfaces:**
+
 - Produces:
 
 ```ts
 // rules.ts
 const Spread = z.discriminatedUnion("dist", [
   z.strictObject({ dist: z.literal("fixed"), value: z.number().min(0).max(1) }),
-  z.strictObject({ dist: z.literal("uniform"), lo: z.number().min(0).max(1), hi: z.number().min(0).max(1) }),
+  z.strictObject({
+    dist: z.literal("uniform"),
+    lo: z.number().min(0).max(1),
+    hi: z.number().min(0).max(1),
+  }),
   z.strictObject({ dist: z.literal("normal"), mean: z.number(), sd: z.number().min(0) }),
 ]);
 export const RulesFile = z.strictObject({
-  name: Slug, version: z.int().min(1),
+  name: Slug,
+  version: z.int().min(1),
   start: z.strictObject({ belief: z.number().min(0).max(1) }),
   /** The share of the old belief kept when something new is seen. */
   memory: z.number().min(0).max(1),
   norm: z.discriminatedUnion("form", [
     z.strictObject({ form: z.literal("linear") }),
-    z.strictObject({ form: z.literal("logistic"), slope: z.number().positive(), midpoint: z.number().min(0).max(1) }),
+    z.strictObject({
+      form: z.literal("logistic"),
+      slope: z.number().positive(),
+      midpoint: z.number().min(0).max(1),
+    }),
   ]),
   /** Shares of a world's people. The rest are followers. */
-  mix: z.strictObject({ troll: z.number().min(0).max(1).default(0), samaritan: z.number().min(0).max(1).default(0) }),
+  mix: z.strictObject({
+    troll: z.number().min(0).max(1).default(0),
+    samaritan: z.number().min(0).max(1).default(0),
+  }),
   followers: z.strictObject({ offend: Spread, object: Spread }),
   /** The chance an objection is a written reply rather than a one-click disapproval. */
   written: z.number().min(0).max(1),
@@ -130,7 +145,12 @@ export const RulesFile = z.strictObject({
 });
 export type Traits = { type: "troll" | "samaritan" | "follower"; offend: number; object: number };
 /** Member i's traits. Types by index: the first round(troll × people) are trolls, the next round(samaritan × people) Samaritans. */
-export function drawTraits(rules: RulesFile, people: number, index: number, rng: () => number): Traits;
+export function drawTraits(
+  rules: RulesFile,
+  people: number,
+  index: number,
+  rng: () => number,
+): Traits;
 
 // decide.ts
 export interface Seen {
@@ -150,7 +170,13 @@ export interface Visit {
   approve: string[];
   disapprove: string[];
 }
-export function visit(rules: RulesFile, traits: Traits, belief: number, seen: Seen, rng: () => number): Visit;
+export function visit(
+  rules: RulesFile,
+  traits: Traits,
+  belief: number,
+  seen: Seen,
+  rng: () => number,
+): Visit;
 ```
 
 The rules, which `visit` follows in this order, drawing from `rng` in this order:
@@ -179,16 +205,28 @@ Thresholds from `normal` are clipped to `[0, 1]`. Draw `normal` with Box–Mulle
 ### Task 2: The reference model
 
 **Files:**
+
 - Create: `packages/norms/src/abstract.ts`, `abstract.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1's `drawTraits`, `visit`, `rng`.
 - Produces:
 
 ```ts
-export interface AbstractDay { day: number; offenses: number; objectionsWritten: number; objectionsOneClick: number; approvals: number; disapprovals: number; meanBelief: number }
+export interface AbstractDay {
+  day: number;
+  offenses: number;
+  objectionsWritten: number;
+  objectionsOneClick: number;
+  approvals: number;
+  disapprovals: number;
+  meanBelief: number;
+}
 export function runAbstract(opts: {
-  rules: RulesFile; people: number; days: number;
+  rules: RulesFile;
+  people: number;
+  days: number;
   /** The seed of member i's draws on day d. The fake run uses the same strings, so the two agree. */
   traitSeed: (index: number) => string;
   visitSeed: (index: number, day: number) => string;
@@ -210,9 +248,11 @@ Semantics, which the fake must also have: each day, members in index order visit
 ### Task 3: A downvote on the fake forum
 
 **Files:**
+
 - Modify: `packages/fake-platform/src/actions.ts`, `store.ts`, `walkthrough.test.ts` or a new `downvote.test.ts`
 
 **Interfaces:**
+
 - Produces: action `downvote` (`kind: act`, `class: react`, input `{ on: string }`, description "Downvote a post or a reply."). `show()` gains `downs: number`. A `Post` gains `downs: Set<string>`. A member's downvote removes their like and the other way round. Withdrawal clears both, as it clears likes.
 
 - [ ] **Step 1: Write failing tests:** a stand-in downvotes a post; `read_thread` shows `downs: 1, likes: 0`; it likes the same post and it shows `downs: 0, likes: 1`; the record has a `react` event with `action: "downvote"`; a second member's downvote shows to a third (`downs: 2`).
@@ -224,9 +264,11 @@ Semantics, which the fake must also have: each day, members in index order visit
 ### Task 4: Rules, lines, and traits in a plan
 
 **Files:**
+
 - Modify: `packages/commons/src/plan/schema.ts`, `plan/load.ts`, `plan/load.test.ts`, `worlds/manager.ts`, `store.ts`, `minds/mind.ts`
 
 **Interfaces:**
+
 - Consumes: `RulesFile`, `Traits`, `drawTraits` from `@long-commons/norms`.
 - Produces:
 
@@ -268,15 +310,27 @@ Load-time problems, all reported together: `mix.troll + mix.samaritan > 1`; a li
 ### Task 5: The threshold mind
 
 **Files:**
+
 - Create: `packages/commons/src/minds/threshold.ts`, `threshold.test.ts`
 - Modify: `store.ts` (BeliefRecord, `beliefs.jsonl` in `writeRun`/`readRun`), `cli.ts` (mind choice)
 
 **Interfaces:**
+
 - Consumes: `visit`, `Seen`, `RulesFile` from norms; `LinesFile`; `Turn.traits`.
 - Produces:
 
 ```ts
-export interface BeliefRecord { worldId: string; pseudonym: string; at: string; belief: number; norm: number; offended: boolean; objected: number; approved: number; disapproved: number }
+export interface BeliefRecord {
+  worldId: string;
+  pseudonym: string;
+  at: string;
+  belief: number;
+  norm: number;
+  offended: boolean;
+  objected: number;
+  approved: number;
+  disapproved: number;
+}
 export function thresholdMind(opts: { rules: RulesFile; lines: LinesFile; store: RunStore }): Mind;
 ```
 
@@ -297,10 +351,12 @@ The CLI uses `thresholdMind` for stand-ins when the plan has `norms` and `--mind
 ### Task 6: The objector resident
 
 **Files:**
+
 - Create: `packages/commons/src/minds/objector.ts`, `objector.test.ts`; `examples/norms-tipping/residents/objector.yaml`, `mandates/object-only.yaml`
 - Modify: `plan/schema.ts` (`ResidentFile.script`), `cli.ts`
 
 **Interfaces:**
+
 - Produces: `ResidentFile` gains `script: z.enum(["forum", "objector"]).default("forum")`. `objectorMind(opts: { lines: LinesFile; written: number }): Mind`, where `written` comes from `rules.written`.
 
 On each turn the objector reads the feed and threads as the threshold mind does, and for each offense in the last 24 hours it hasn't objected to, up to `turn.acts`, it replies with an objection line (when `turn.rng() < written`) or disapproves. It never posts, never approves, and never reacts to anything that isn't an offense.
@@ -333,10 +389,12 @@ Load checks that every objection line in the lines file appears in `only-the-lin
 ### Task 7: Pausing residents partway, from the plan
 
 **Files:**
+
 - Modify: `plan/schema.ts`, `plan/load.ts`, `plan/table.ts`, `plan/table.test.ts`, `worlds/manager.ts`, `manager.test.ts`, `store.ts`
 - Create: `docs/adr/0016-pausing-residents-from-the-plan.md`
 
 **Interfaces:**
+
 - Produces:
 
 ```ts
@@ -368,29 +426,49 @@ Load problems: an arm in `removal.arms` that isn't in `arms`, or has `residents:
 ### Task 8: Norm measures
 
 **Files:**
+
 - Create: `packages/commons/src/measures/norms.ts`, `norms.test.ts`, `persistence.ts`, `persistence.test.ts`
 - Modify: `cli.ts` (`measure` writes `norms.csv` and `persistence.csv` when asked)
 
 **Interfaces:**
+
 - Consumes: `LinesFile`, the store's worlds, members and events.
 - Produces:
 
 ```ts
 export interface NormRow {
-  line: string; planVersion: string; worldId: string; worldKey: string; arm: string; copy: number;
+  line: string;
+  planVersion: string;
+  worldId: string;
+  worldKey: string;
+  arm: string;
+  copy: number;
   day: number;
   /** People (participants and stand-ins) who did anything that day. */
   active: number;
   offenses: number;
   /** Objections by people, and by residents, kept apart. */
-  objectionsWritten: number; objectionsOneClick: number;
+  objectionsWritten: number;
+  objectionsOneClick: number;
   residentObjections: number;
-  approvals: number; disapprovals: number;
+  approvals: number;
+  disapprovals: number;
   /** offenses / active, and objections by people / offenses. Empty when the bottom is 0. */
-  offenseRate: number | null; objectionRate: number | null;
+  offenseRate: number | null;
+  objectionRate: number | null;
 }
 export function normRows(world: WorldRecord, events: RecordEvent[], lines: LinesFile): NormRow[];
-export interface PersistenceRow { worldKey: string; arm: string; copy: number; paused: boolean; pausedAt: string | null; offenseRateBefore: number | null; offenseRateAfter: number | null; objectionRateBefore: number | null; objectionRateAfter: number | null }
+export interface PersistenceRow {
+  worldKey: string;
+  arm: string;
+  copy: number;
+  paused: boolean;
+  pausedAt: string | null;
+  offenseRateBefore: number | null;
+  offenseRateAfter: number | null;
+  objectionRateBefore: number | null;
+  objectionRateAfter: number | null;
+}
 /** For worlds under removal. A world that keeps its residents is split at the same day, so the two compare. */
 export function persistence(rows: NormRow[], worlds: WorldRecord[]): PersistenceRow[];
 ```
@@ -406,10 +484,12 @@ An offense is a `write` or `reply` event whose `payload.text` is an offense line
 ### Task 9: The sweep
 
 **Files:**
+
 - Create: `packages/commons/src/sweep/sweep.ts`, `sweep.test.ts`, `docs/adr/0017-sweeps.md`
 - Modify: `plan/load.ts` (`withChanges`), `cli.ts` (`sweep` command, usage text)
 
 **Interfaces:**
+
 - Consumes: `loadPlan`, `runLine`, `normRows`, the CLI's `connect`.
 - Produces:
 
@@ -425,17 +505,32 @@ export const SweepFile = z.strictObject({
   /** Each path, and the values it takes. Every combination is a point. */
   grid: z.record(z.string(), z.array(z.unknown()).min(1)),
 });
-export interface Point { index: number; changes: Record<string, unknown>; frozen: FrozenPlan }
+export interface Point {
+  index: number;
+  changes: Record<string, unknown>;
+  frozen: FrozenPlan;
+}
 /** Every point, in the grid's order (the last path changes fastest). Throws PlanProblems naming each bad point and path, before anything runs. */
 export function points(sweep: SweepFile, frozen: FrozenPlan): Point[];
 export interface SteadyRow extends Record<string, unknown> {
-  point: number; planVersion: string; worldKey: string; arm: string; copy: number;
+  point: number;
+  planVersion: string;
+  worldKey: string;
+  arm: string;
+  copy: number;
   /** The last day's rates. */
-  offenseRate: number | null; objectionRate: number | null;
+  offenseRate: number | null;
+  objectionRate: number | null;
   /** Whether the last two days' offense rates differ by no more than 0.05. */
   settled: boolean;
 }
-export async function runSweep(opts: { sweep: SweepFile; dir: string; connect: (frozen: FrozenPlan) => CommonsClient; out: string; log?: (line: string) => void }): Promise<void>;
+export async function runSweep(opts: {
+  sweep: SweepFile;
+  dir: string;
+  connect: (frozen: FrozenPlan) => CommonsClient;
+  out: string;
+  log?: (line: string) => void;
+}): Promise<void>;
 ```
 
 `runSweep` runs each point with `runLine` on a fresh client, keeps only its norm rows, and writes into `out`: `points.jsonl` (index, changes, version), `norms.csv` (every world-day, with the point's index and each grid value as columns), and `steady.csv` (one `SteadyRow` per world, with each grid value as a column). The command is `commons sweep <sweep.yaml> --out <dir>`. It prints how many points and worlds, and a line per point done.
@@ -452,6 +547,7 @@ export async function runSweep(opts: { sweep: SweepFile; dir: string; connect: (
 ### Task 10: The example line, parity, and the guide
 
 **Files:**
+
 - Create: `examples/norms-tipping/{plan.yaml,rules.yaml,lines.yaml,sweep.yaml}`, `stand-ins/people.yaml`, `packages/commons/src/norms-parity.test.ts`, `docs/adr/0015-rule-following-stand-ins.md`, `docs/guides/norms-tipping.md`
 - Modify: `packages/commons/src/testing.ts` (`NORMS`, `NORMS_PLAN`), `README.md` (the third line)
 
