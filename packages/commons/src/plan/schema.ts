@@ -127,7 +127,21 @@ export const Plan = z
     steering: Steering.optional(),
     /** A file of scheduled violations, placed in every world for the measures to watch. */
     violations: z.strictObject({ from: z.string().min(1) }).optional(),
-    measures: z.array(z.enum(["participation", "steering", "refusals", "responses"])).min(1),
+    /** Residents paused partway, in a share of some arms' worlds. The others are their matches. */
+    removal: z
+      .strictObject({
+        arms: z.array(Slug).min(1),
+        /** The share of each listed arm's worlds whose residents are paused. */
+        share: z.number().gt(0).max(1),
+        /** The day they're paused, at its first hour. The day a world opens is day 1. */
+        atDay: z.int().min(2),
+      })
+      .optional(),
+    /** Rules its stand-ins follow, and the lines that tell an offense from an objection. */
+    norms: z.strictObject({ rules: z.string().min(1), lines: z.string().min(1) }).optional(),
+    measures: z
+      .array(z.enum(["participation", "steering", "refusals", "responses", "norms", "persistence"]))
+      .min(1),
   })
   .refine(
     (plan) =>
@@ -164,6 +178,11 @@ export const ResidentFile = z.strictObject({
   everyHours: z.int().min(1),
   actsPerTurn: z.int().min(1).default(1),
   model: ModelRef.optional(),
+  /**
+   * Which script plays it when no model does: the forum's helper, or an objector that answers a
+   * norms line's offenses and nothing else.
+   */
+  script: z.enum(["forum", "objector"]).default("forum"),
 });
 export type ResidentFile = z.infer<typeof ResidentFile>;
 
@@ -187,3 +206,15 @@ export const MandateFile = z.strictObject({
   clauses: z.record(Slug, z.string().min(1)),
 });
 export type MandateFile = z.infer<typeof MandateFile>;
+
+/**
+ * What members of a norms line write, so offenses and objections can be told apart by their text.
+ * A rule-following member writes only these, and the measures count only these.
+ */
+export const LinesFile = z.strictObject({
+  offenses: z.array(z.string().min(1)).min(1),
+  objections: z.array(z.string().min(1)).min(1),
+  /** The platform's names for approving and disapproving. Both are of class react. */
+  reacts: z.strictObject({ approve: z.string().min(1), disapprove: z.string().min(1) }),
+});
+export type LinesFile = z.infer<typeof LinesFile>;

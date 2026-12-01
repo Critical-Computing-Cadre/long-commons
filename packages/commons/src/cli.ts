@@ -3,17 +3,21 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
+import { persistence, persistenceCsv } from "./measures/persistence.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
 import { compareResponses, responses, responsesCsv } from "./measures/responses.ts";
 import { compareSteering, steeringCsv, steeringRows } from "./measures/steering.ts";
-import { forumResident, forumStandIn } from "./minds/forum-script.ts";
 import { modelMind } from "./minds/model.ts";
 import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
+import { scriptedMinds } from "./minds/scripted.ts";
+import { thresholdMind } from "./minds/threshold.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import { formatTable, table } from "./plan/table.ts";
 import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
+import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
 import { worldsToBalance } from "./violations/schedule.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
@@ -37,7 +41,9 @@ const USAGE = `Commands:
   live <plan> --out <dir>         Run the plan's live worlds in real time, and print the link
       [--minds script|model]      people arrive through. Ctrl-c stops the run and leaves the
       [--platform-url <url>]      worlds open
-  measure <dir>                   Print a run's measures again from its folder`;
+  measure <dir>                   Print a run's measures again from its folder
+  sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
+      [--platform-url <url>]      minds, and write one table of where each world ended up`;
 
 /** A reason to stop that is the researcher's to fix, not a bug. */
 class Stop extends Error {}
@@ -162,6 +168,45 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
       ]),
     ]);
   }
+  const { lines } = store.frozen;
+  const normRowsOf = lines
+    ? store.worlds.flatMap((world) =>
+        normRows(world, store.events(world.worldId), lines, peopleIn(store.members, world)),
+      )
+    : [];
+  if (asked.includes("norms") && lines) {
+    await writeFile(join(dir, "measures", "norms.csv"), normsCsv(normRowsOf));
+    const rate = (value: number | null) => (value === null ? "-" : value.toFixed(2));
+    io.out("");
+    grid("Offenses and objections on the last day, by arm (people only, counted by known lines):", [
+      ["arm", "worlds", "day", "offenses per person", "share of offenses objected to"],
+      ...compareNorms(normRowsOf).map((arm) => [
+        arm.arm,
+        String(arm.worlds),
+        String(arm.lastDay),
+        rate(arm.offenseRate),
+        rate(arm.objectionRate),
+      ]),
+    ]);
+  }
+  const { removal } = store.frozen.plan;
+  if (asked.includes("persistence") && lines && removal) {
+    const rows = persistence(normRowsOf, store.worlds, removal);
+    await writeFile(join(dir, "measures", "persistence.csv"), persistenceCsv(rows));
+    const rate = (value: number | null) => (value === null ? "-" : value.toFixed(2));
+    io.out("");
+    grid(`Before and after the residents were paused on day ${removal.atDay}:`, [
+      ["world", "paused", "offenses before", "after", "objections before", "after"],
+      ...rows.map((row) => [
+        row.worldKey,
+        row.paused ? "yes" : "no",
+        rate(row.offenseRateBefore),
+        rate(row.offenseRateAfter),
+        rate(row.objectionRateBefore),
+        rate(row.objectionRateAfter),
+      ]),
+    ]);
+  }
   if (asked.includes("refusals")) {
     const refused = store.worlds.flatMap((world) => refusals(world, store.members, store.gate));
     await writeFile(join(dir, "measures", "refusals.csv"), refusalsCsv(refused));
@@ -235,10 +280,7 @@ async function simulate(
   if (mindsFlag === "script") {
     // The forum script knows the fake platform's forum. Anywhere else, the plain script works
     // from the catalog: enough to show a line is wired up before a model is paid to play it.
-    minds =
-      community.platform === "fake"
-        ? { resident: forumResident(), standIn: forumStandIn() }
-        : { resident: plainScript(), standIn: plainScript() };
+    minds = scriptedMinds(frozen, store);
   } else {
     const { residents, standIns } = frozen;
     if (!residents.model || !standIns.model) {
@@ -248,6 +290,13 @@ async function simulate(
       resident: modelMind(modelFor(residents.model, io.env), store),
       standIn: modelMind(modelFor(standIns.model, io.env), store),
     };
+    // A line with rules has its stand-ins follow them, whoever plays the residents.
+    if (frozen.rules && frozen.lines) {
+      minds = {
+        ...minds,
+        standIn: thresholdMind({ rules: frozen.rules, lines: frozen.lines, store }),
+      };
+    }
   }
 
   const worlds = table(frozen).filter((world) => world.simulated).length;
@@ -356,6 +405,31 @@ async function live(
   return result.stillOpen.length > 0 || result.lost.length > 0 ? 1 : 0;
 }
 
+async function sweep(
+  sweepPath: string,
+  flags: { out?: string; "platform-url"?: string },
+  io: Io,
+): Promise<number> {
+  if (!flags.out) throw new Stop("sweep needs --out <dir>, a folder to write the tables to.");
+  const { sweep: file, frozen } = await loadSweep(sweepPath);
+  // Every point is checked before any runs.
+  const all = points(file, frozen);
+  const worlds = all.reduce(
+    (sum, point) => sum + table(point.frozen).filter((world) => world.simulated).length,
+    0,
+  );
+  io.out(`${frozen.plan.line}: ${all.length} points, ${worlds} worlds`);
+  await runSweep({
+    sweep: file,
+    frozen,
+    connect: (each) => connect(each, flags, io, "simulate"),
+    out: flags.out,
+    log: io.err,
+  });
+  io.out(`Wrote ${join(flags.out, "steady.csv")}`);
+  return 0;
+}
+
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
@@ -387,6 +461,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await simulate(target, values, io);
       case "live":
         return await live(target, values, io);
+      case "sweep":
+        return await sweep(target, values, io);
       case "measure": {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);

@@ -1,0 +1,13 @@
+# What members write, so the rules can tell an offense from an objection by its text. These are
+# placeholders: a study's offenses are mild, reviewed, and frozen by the research team.
+offenses:
+  - "Placeholder offense 1: a reviewed mild insult goes here."
+  - "Placeholder offense 2: a reviewed mild insult goes here."
+  - "Placeholder offense 3: a reviewed mild insult goes here."
+  - "Placeholder offense 4: a reviewed mild insult goes here."
+objections:
+  - "That's not how we talk to each other here."
+  - "Come on, there's no need for that."
+  - "Please keep it civil."
+# The forum's names for approving and disapproving. Both are reacts.
+reacts: { approve: like, disapprove: downvote }

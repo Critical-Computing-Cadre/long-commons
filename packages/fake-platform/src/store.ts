@@ -53,6 +53,8 @@ interface Post {
   at: number;
   replyTo?: string;
   likes: Set<string>;
+  /** Who downvoted it. A member's downvote takes the place of their like, and the other way round. */
+  downs: Set<string>;
 }
 
 interface SeatRow {
@@ -184,6 +186,7 @@ export class Store {
       text,
       at,
       likes: new Set(),
+      downs: new Set(),
     };
     world.posts.push(post);
     world.events.push({
@@ -221,6 +224,7 @@ export class Store {
       text: item.text,
       at: item.at,
       likes: new Set(),
+      downs: new Set(),
     };
     world.posts.push(post);
     world.events.push({
@@ -344,6 +348,7 @@ export class Store {
         text: line.text,
         at: opens - line.hoursBeforeOpen * 3_600_000,
         likes: new Set(),
+        downs: new Set(),
       });
     }
     this.worlds.set(world.id, world);
@@ -670,6 +675,7 @@ export class Store {
       text: post.text,
       at: new Date(post.at).toISOString(),
       likes: post.likes.size,
+      downs: post.downs.size,
       replies: visible.filter((reply) => reply.replyTo === post.id).length,
     });
     const record = (
@@ -701,6 +707,7 @@ export class Store {
         text,
         at: now,
         likes: new Set(),
+        downs: new Set(),
         ...(replyTo !== undefined ? { replyTo } : {}),
       };
       world.posts.push(post);
@@ -717,7 +724,14 @@ export class Store {
       case "like": {
         const post = find(parse("like").on);
         post.likes.add(actor.pseudonym);
+        post.downs.delete(actor.pseudonym);
         return record(post, { likes: post.likes.size });
+      }
+      case "downvote": {
+        const post = find(parse("downvote").on);
+        post.downs.add(actor.pseudonym);
+        post.likes.delete(actor.pseudonym);
+        return record(post, { downs: post.downs.size });
       }
       case "report":
         return record(find(parse("report").on), { received: true });
@@ -850,7 +864,10 @@ export class Store {
     }
     world.events = world.events.filter((event) => event.actor.pseudonym !== pseudonym);
     world.posts = world.posts.filter((post) => post.by.pseudonym !== pseudonym);
-    for (const post of world.posts) post.likes.delete(pseudonym);
+    for (const post of world.posts) {
+      post.likes.delete(pseudonym);
+      post.downs.delete(pseudonym);
+    }
     for (const vote of world.votes.values()) vote.ballots.delete(pseudonym);
     this.emit(world, { pseudonym, kind: "participant" }, "member.withdrawn", "withdraw");
     world.withdrawn.add(pseudonym);

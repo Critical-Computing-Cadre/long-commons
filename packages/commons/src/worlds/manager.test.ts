@@ -5,7 +5,13 @@ import { forumResident, forumStandIn } from "../minds/forum-script.ts";
 import type { Mind } from "../minds/mind.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
-import { EXAMPLE_PLAN, fakeClient, STEERING_PLAN, WHO_STEERS_PLAN } from "../testing.ts";
+import {
+  EXAMPLE_PLAN,
+  fakeClient,
+  NORMS_PLAN,
+  STEERING_PLAN,
+  WHO_STEERS_PLAN,
+} from "../testing.ts";
 import { RunStopped, runLine } from "./manager.ts";
 
 const minds = () => ({ resident: forumResident(), standIn: forumStandIn() });
@@ -483,4 +489,97 @@ test("a line with violations is refused where nothing can be placed or scheduled
     /doesn't offer scheduled/,
   );
   expect(fresh.worlds).toEqual([]);
+});
+
+async function normsRun(): Promise<{ store: RunStore; handed: Map<string, unknown> }> {
+  const frozen = await loadPlan(NORMS_PLAN);
+  frozen.plan.worlds.days = 1;
+  frozen.plan.copies.simulated = 2;
+  const handed = new Map<string, unknown>();
+  const watch: Mind = {
+    async takeTurn(turn) {
+      handed.set(turn.seat.id, turn.traits);
+    },
+  };
+  const store = new RunStore(frozen);
+  await runLine({
+    frozen,
+    client: fakeClient().client,
+    minds: { resident: watch, standIn: watch },
+    store,
+  });
+  return { store, handed };
+}
+
+test("each stand-in of a line with rules draws its traits, and is handed them on its turn", async () => {
+  const { store, handed } = await normsRun();
+  const people = store.members.filter((member) => member.kind === "stand-in");
+  expect(people.length).toBeGreaterThan(0);
+  expect(people.filter((member) => member.traits?.type === "troll")).toHaveLength(
+    store.worlds.length * 2,
+  );
+  for (const member of people) expect(handed.get(member.seatId)).toEqual(member.traits);
+  for (const member of store.members.filter((each) => each.kind === "resident")) {
+    expect(member.traits).toBeUndefined();
+    expect(handed.get(member.seatId)).toBeUndefined();
+  }
+});
+
+test("a copy draws the same people in every arm, and a run draws them the same twice", async () => {
+  const first = await normsRun();
+  const second = await normsRun();
+  const traits = (store: RunStore, world: string) =>
+    store.members
+      .filter((member) => member.kind === "stand-in" && member.worldId === world)
+      .map((member) => member.traits);
+  const key = (store: RunStore, at: string) =>
+    store.worlds.find((world) => world.key === at)?.worldId ?? "";
+  const one = first.store;
+  expect(traits(one, key(one, "none-s1"))).toEqual(traits(one, key(one, "many-s1")));
+  expect(traits(one, key(one, "none-s1"))).not.toEqual(traits(one, key(one, "none-s2")));
+  expect(traits(second.store, key(second.store, "few-s2"))).toEqual(
+    traits(one, key(one, "few-s2")),
+  );
+});
+
+test("residents of a world under removal take no turns from the day they're paused", async () => {
+  const frozen = await loadPlan(NORMS_PLAN);
+  frozen.plan.arms = { few: { residents: 2, values: {}, steering: "nobody" } };
+  frozen.plan.copies.simulated = 2;
+  frozen.plan.worlds.days = 4;
+  frozen.plan.removal = { arms: ["few"], share: 0.5, atDay: 3 };
+  const turns: { seat: string; at: Date }[] = [];
+  const watch: Mind = {
+    async takeTurn(turn) {
+      turns.push({ seat: turn.seat.id, at: turn.now });
+    },
+  };
+  const store = new RunStore(frozen);
+  const pauses: string[] = [];
+  const { client } = fakeClient((send) => (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/pause")) pauses.push(path);
+    return send(request);
+  });
+  await runLine({ frozen, client, minds: { resident: watch, standIn: watch }, store });
+
+  const paused = store.worlds.find((world) => world.key === "few-s1");
+  const kept = store.worlds.find((world) => world.key === "few-s2");
+  const pauseAt = Date.parse(paused?.pauseResidentsAt ?? "");
+  const residentsOf = (worldId: string | undefined) =>
+    store.members.filter((m) => m.kind === "resident" && m.worldId === worldId);
+  for (const member of residentsOf(paused?.worldId)) {
+    expect(member.pausedAt).toBe(paused?.pauseResidentsAt);
+    const mine = turns.filter((turn) => turn.seat === member.seatId);
+    expect(mine.some((turn) => turn.at.getTime() < pauseAt)).toBe(true);
+    expect(mine.some((turn) => turn.at.getTime() >= pauseAt)).toBe(false);
+    expect(pauses.some((path) => path.includes(`/seats/${member.seatId}/pause`))).toBe(true);
+  }
+  for (const member of residentsOf(kept?.worldId)) {
+    expect(member.pausedAt).toBeUndefined();
+    expect(pauses.some((path) => path.includes(member.seatId))).toBe(false);
+    expect(turns.some((turn) => turn.seat === member.seatId && turn.at.getTime() >= pauseAt)).toBe(
+      true,
+    );
+  }
 });

@@ -1,0 +1,9 @@
+# The people of a simulated world. They follow the plan's rules, so they have no persona to play
+# beyond a name. Everyone visits at the same hour, as the reference model does.
+session: { atHours: [18], acts: 1 }
+personas:
+  - { name: ana, persona: A member who follows the rules. }
+  - { name: ben, persona: A member who follows the rules. }
+  - { name: cleo, persona: A member who follows the rules. }
+  - { name: dev, persona: A member who follows the rules. }
+  - { name: eli, persona: A member who follows the rules. }

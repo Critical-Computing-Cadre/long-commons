@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { EXAMPLE_PLAN } from "../testing.ts";
-import { loadPlan } from "./load.ts";
-import { formatTable, table } from "./table.ts";
+import { EXAMPLE_PLAN, NORMS_PLAN } from "../testing.ts";
+import { type FrozenPlan, loadPlan } from "./load.ts";
+import { formatTable, table, type WorldRow } from "./table.ts";
 
 const HOUR = 3_600_000;
 
@@ -108,4 +108,47 @@ test("a residents file can give the bio its neighbours see", async () => {
   const dir = await copyOfExample();
   await edit(join(dir, "residents/helper.yaml"), (text) => `${text}\nbio: Here to help.\n`);
   expect((await loadPlan(join(dir, "plan.yaml"))).residents.bio).toBe("Here to help.");
+});
+
+async function normsWith(change: (frozen: FrozenPlan) => void): Promise<WorldRow[]> {
+  const frozen = await loadPlan(NORMS_PLAN);
+  change(frozen);
+  return table(frozen);
+}
+
+test("half of an arm's worlds under removal pause their residents, spread evenly by copy", async () => {
+  const rows = await normsWith((frozen) => {
+    frozen.plan.removal = { arms: ["few", "many"], share: 0.5, atDay: 3 };
+  });
+  const paused = rows.filter((row) => row.pauseResidentsAt !== undefined).map((row) => row.key);
+  expect(paused).toEqual(["few-s1", "few-s3", "many-s1", "many-s3"]);
+  const row = rows.find((each) => each.key === "few-s1");
+  expect(Date.parse(row?.pauseResidentsAt ?? "") - Date.parse(row?.opensAt ?? "")).toBe(48 * HOUR);
+});
+
+test("a share of one pauses every world of the arm, and other arms none", async () => {
+  const rows = await normsWith((frozen) => {
+    frozen.plan.removal = { arms: ["many"], share: 1, atDay: 2 };
+  });
+  expect(rows.filter((row) => row.pauseResidentsAt !== undefined).map((row) => row.arm)).toEqual([
+    "many",
+    "many",
+    "many",
+    "many",
+  ]);
+});
+
+test("the table shows when residents pause only when some world does", async () => {
+  const without = formatTable(
+    await normsWith((frozen) => {
+      delete frozen.plan.removal;
+    }),
+  );
+  expect(without).not.toContain("pause");
+  const rows = await normsWith((frozen) => {
+    frozen.plan.removal = { arms: ["few"], share: 0.5, atDay: 3 };
+  });
+  const lines = formatTable(rows).split("\n");
+  expect(lines[0]).toContain("pauses");
+  expect(lines.find((line) => line.startsWith("few-s1"))).toContain("2027-01-06T00:00:00.000Z");
 });

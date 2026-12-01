@@ -18,6 +18,8 @@ export interface WorldRow {
   pairedWith?: string;
   /** A simulated world's people are stand-ins. Any other world has none. */
   standIns: number;
+  /** When its residents are paused, for a world under the plan's removal. */
+  pauseResidentsAt?: string;
   /** A live world's times are empty until it's run: it opens a little after the run starts. */
   opensAt: string;
   arrivalsCloseAt: string;
@@ -68,14 +70,36 @@ export function table(frozen: FrozenPlan): WorldRow[] {
       }
     }
   }
+  // In an arm under removal, a share of its worlds pause their residents, spread evenly by copy.
+  const { removal } = plan;
+  for (const row of rows) {
+    if (!removal || !row.simulated || !removal.arms.includes(row.arm)) continue;
+    const { share, atDay } = removal;
+    if (Math.ceil(row.copy * share) > Math.ceil((row.copy - 1) * share)) {
+      row.pauseResidentsAt = new Date(
+        Date.parse(row.opensAt) + (atDay - 1) * 24 * HOUR,
+      ).toISOString();
+    }
+  }
   // A paired world runs after the one it's paired with, wherever its arm is in the file.
   return [...rows.filter((row) => !row.pairedWith), ...rows.filter((row) => row.pairedWith)];
 }
 
 /** The table a researcher reads before a line is run: one line a world, columns lined up. */
 export function formatTable(rows: WorldRow[]): string {
+  const pauses = rows.some((row) => row.pauseResidentsAt !== undefined);
   const cells = [
-    ["world", "arm", "kind", "people", "residents", "values", "opens", "closes"],
+    [
+      "world",
+      "arm",
+      "kind",
+      "people",
+      "residents",
+      "values",
+      "opens",
+      "closes",
+      ...(pauses ? ["pauses"] : []),
+    ],
     ...rows.map((row) => [
       row.key,
       row.arm,
@@ -87,6 +111,7 @@ export function formatTable(rows: WorldRow[]): string {
         .join(" ") || "-",
       row.opensAt || "when run",
       row.closesAt || "when run",
+      ...(pauses ? [row.pauseResidentsAt ?? "-"] : []),
     ]),
   ];
   const widths = (cells[0] ?? []).map((_, column) =>

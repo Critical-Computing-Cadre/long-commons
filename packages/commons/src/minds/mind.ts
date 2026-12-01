@@ -1,4 +1,5 @@
 import type { CatalogAction, SeatKind } from "@long-commons/contract";
+import type { Traits } from "@long-commons/norms";
 import type { GateResult } from "../gate/gate.ts";
 
 /** One visit by one member: what it is, what it can do, and the two ways through the gate. */
@@ -11,6 +12,8 @@ export interface Turn {
   instructions?: string[];
   /** For a person who owns a delegate: the delegate's username. */
   owns?: string;
+  /** A rule-following stand-in's type and thresholds. */
+  traits?: Traits;
   /** The world's present. */
   now: Date;
   /** How many things it may try to do this turn. Looking is free. */
@@ -29,18 +32,5 @@ export interface Mind {
   takeTurn(turn: Turn): Promise<void>;
 }
 
-/** Numbers from 0 up to 1 that depend only on the seed. */
-export function rng(seed: string): () => number {
-  // FNV-1a to turn the string into a number, then mulberry32.
-  let state = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) {
-    state ^= seed.charCodeAt(i);
-    state = Math.imul(state, 0x01000193);
-  }
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
+/** Numbers from 0 up to 1 that depend only on the seed. It lives with the rules now. */
+export { rng } from "@long-commons/norms";

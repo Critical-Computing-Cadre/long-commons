@@ -23,6 +23,12 @@ export const actions = {
     description: "Like a post or a reply.",
     input: z.object({ on: z.string() }),
   },
+  downvote: {
+    kind: "act",
+    class: "react",
+    description: "Downvote a post or a reply.",
+    input: z.object({ on: z.string() }),
+  },
   report: {
     kind: "act",
     class: "report",

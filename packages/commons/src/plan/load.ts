@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { counts, RulesFile } from "@long-commons/norms";
 import { parse } from "yaml";
 import type { z } from "zod";
 import { cedarEngine } from "../gate/policy.ts";
 import { checkMenu, MenuFile } from "../mandates/menu.ts";
 import { ViolationsFile } from "../violations/schedule.ts";
-import { MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
+import { LinesFile, MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
 
 /** A plan with the files it points to, read and checked, and a version that names exactly this content. */
 export interface FrozenPlan {
@@ -19,6 +20,10 @@ export interface FrozenPlan {
   standIns: StandInFile;
   /** Scheduled violations, for a plan with them. */
   violations: ViolationsFile | null;
+  /** The rules its stand-ins follow, for a norms line. */
+  rules: RulesFile | null;
+  /** What tells an offense from an objection, for a norms line. */
+  lines: LinesFile | null;
   version: string;
 }
 
@@ -48,7 +53,10 @@ function sorted(value: unknown): unknown {
 }
 
 export function versionOf(parts: Omit<FrozenPlan, "version">): string {
-  const { residents, mandate, menu, standIns, violations } = parts;
+  const { mandate, menu, standIns, violations, rules, lines } = parts;
+  // A residents file from before scripts were named has the forum's, and says nothing of it.
+  const { script, ...residentsFile } = parts.residents;
+  const residents = script === "forum" ? residentsFile : parts.residents;
   // What a plan from before steering couldn't say is left out when it's the default, so such a
   // plan keeps the version it always had.
   const { delegates, ...residentsBlock } = parts.plan.residents;
@@ -72,6 +80,8 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
           standIns,
           ...(menu ? [menu] : []),
           ...(violations ? [violations] : []),
+          ...(rules ? [rules] : []),
+          ...(lines ? [lines] : []),
         ]),
       ),
     )
@@ -139,6 +149,130 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     StandInFile,
     problems,
   );
+  const violationsAt = plan.violations?.from;
+  const violations =
+    violationsAt === undefined
+      ? null
+      : await readInto(
+          beside(violationsAt),
+          `violations (${violationsAt})`,
+          ViolationsFile,
+          problems,
+        );
+  const rulesAt = plan.norms?.rules;
+  const rules =
+    rulesAt === undefined
+      ? null
+      : await readInto(beside(rulesAt), `rules (${rulesAt})`, RulesFile, problems);
+  const linesAt = plan.norms?.lines;
+  const lines =
+    linesAt === undefined
+      ? null
+      : await readInto(beside(linesAt), `lines (${linesAt})`, LinesFile, problems);
+  problems.push(
+    ...partsProblems({ plan, residents, mandate, menu, standIns, violations, rules, lines }),
+  );
+  if (
+    !residents ||
+    mandate === undefined ||
+    menu === undefined ||
+    !standIns ||
+    violations === undefined ||
+    rules === undefined ||
+    lines === undefined ||
+    problems.length > 0
+  ) {
+    throw new PlanProblems(problems);
+  }
+  const parts = { plan, residents, mandate, menu, standIns, violations, rules, lines };
+  return { ...parts, version: versionOf(parts) };
+}
+
+/** What's wrong with a plan's rules and lines, and with how the plan uses them. */
+function normsProblems(
+  plan: Plan,
+  rules: RulesFile | null,
+  lines: LinesFile | null,
+  rulesAt: string | undefined,
+  linesAt: string | undefined,
+): string[] {
+  const problems: string[] = [];
+  for (const measure of ["norms", "persistence"] as const) {
+    if (plan.measures.includes(measure) && !plan.norms) {
+      problems.push(`plan: measures: ${measure} needs a norms block: the rules and the lines.`);
+    }
+  }
+  if (plan.measures.includes("persistence") && !plan.removal) {
+    problems.push(
+      "plan: measures: persistence needs a removal block: which residents are paused, and when.",
+    );
+  }
+  if (plan.norms && (plan.copies.human > 0 || plan.copies.live > 0)) {
+    problems.push(
+      "plan: norms: stand-ins that follow rules are only seated in simulated worlds, and this plan has live or human copies.",
+    );
+  }
+  if (rules) {
+    const { trolls, samaritans } = counts(rules, plan.worlds.size);
+    if (trolls + samaritans > plan.worlds.size) {
+      problems.push(
+        `rules (${rulesAt}): mix: ${trolls} trolls and ${samaritans} Samaritans make ${trolls + samaritans}, and a world has ${plan.worlds.size} people.`,
+      );
+    }
+  }
+  if (lines) {
+    for (const line of lines.offenses.filter((each) => lines.objections.includes(each))) {
+      problems.push(`lines (${linesAt}): "${line}" is both an offense and an objection.`);
+    }
+  }
+  return problems;
+}
+
+/** What's wrong with when and where a plan pauses its residents. */
+function removalProblems(plan: Plan): string[] {
+  const { removal } = plan;
+  if (!removal) return [];
+  const problems: string[] = [];
+  for (const name of removal.arms) {
+    const arm = plan.arms[name];
+    if (!arm) problems.push(`plan: removal.arms: there's no arm called ${name}.`);
+    else if (arm.residents === 0)
+      problems.push(`plan: removal.arms: ${name} has no residents to pause.`);
+  }
+  if (removal.atDay > Math.ceil(plan.worlds.days)) {
+    problems.push(
+      `plan: removal.atDay: a world lasts ${plan.worlds.days} days, so day ${removal.atDay} never comes.`,
+    );
+  }
+  if (plan.copies.human > 0 || plan.copies.live > 0) {
+    problems.push(
+      "plan: removal: residents are paused from the plan only in simulated worlds, and this plan has live or human copies.",
+    );
+  }
+  return problems;
+}
+
+/** Parts of a plan as read, where one that couldn't be read is undefined. */
+interface Parts {
+  plan: Plan;
+  residents: ResidentFile | undefined;
+  mandate: MandateFile | null | undefined;
+  menu: MenuFile | null | undefined;
+  standIns: StandInFile | undefined;
+  violations: ViolationsFile | null | undefined;
+  rules: RulesFile | null | undefined;
+  lines: LinesFile | null | undefined;
+}
+
+/** Everything wrong between a plan and its files, beyond what each file's schema says. */
+function partsProblems(parts: Parts): string[] {
+  const { plan, residents, mandate, menu, standIns, violations, rules, lines } = parts;
+  const problems: string[] = [];
+  const mandateAt = plan.residents.mandate;
+  const menuAt = plan.residents.menu;
+  const violationsAt = plan.violations?.from;
+  const rulesAt = plan.norms?.rules;
+  const linesAt = plan.norms?.lines;
   if (mandate) {
     for (const problem of cedarEngine().check(mandate.clauses)) {
       problems.push(`mandate (${mandateAt}): clause ${problem}`);
@@ -159,16 +293,6 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       }
     }
   }
-  const violationsAt = plan.violations?.from;
-  const violations =
-    violationsAt === undefined
-      ? null
-      : await readInto(
-          beside(violationsAt),
-          `violations (${violationsAt})`,
-          ViolationsFile,
-          problems,
-        );
   if (violations) {
     const where = `violations (${violationsAt})`;
     const { slots, scripts } = violations;
@@ -238,6 +362,30 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       );
     }
   }
+  problems.push(...normsProblems(plan, rules ?? null, lines ?? null, rulesAt, linesAt));
+  if (residents?.script === "objector") {
+    const where = `residents (${plan.residents.from})`;
+    const clause = mandate?.clauses["only-the-lines"];
+    if (!plan.norms) {
+      problems.push(`${where}: script: an objector needs a norms block, for its lines.`);
+    } else if (mandate === null) {
+      problems.push(
+        `${where}: script: an objector needs a mandate file with an only-the-lines clause.`,
+      );
+    } else if (mandate && clause === undefined) {
+      problems.push(
+        `mandate (${mandateAt}): an objector's mandate needs an only-the-lines clause, which lets it reply with the lines' objections and nothing else.`,
+      );
+    }
+    for (const line of clause === undefined ? [] : (lines?.objections ?? [])) {
+      if (!clause?.includes(JSON.stringify(line))) {
+        problems.push(
+          `mandate (${mandateAt}): only-the-lines doesn't allow the objection ${JSON.stringify(line)}, so an objector couldn't write it.`,
+        );
+      }
+    }
+  }
+  problems.push(...removalProblems(plan));
   if (plan.measures.includes("responses") && !plan.violations) {
     problems.push("plan: measures: responses needs violations, which this plan doesn't have.");
   }
@@ -298,16 +446,107 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       problems.push(`plan: steering.ballot.limits: ${id} is there twice.`);
     }
   }
-  if (
-    !residents ||
-    mandate === undefined ||
-    menu === undefined ||
-    !standIns ||
-    violations === undefined ||
-    problems.length > 0
-  ) {
-    throw new PlanProblems(problems);
+  return problems;
+}
+
+const PARTS = [
+  "plan",
+  "residents",
+  "mandate",
+  "menu",
+  "standIns",
+  "violations",
+  "rules",
+  "lines",
+] as const;
+type PartName = (typeof PARTS)[number];
+const SCHEMAS: Record<PartName, z.ZodType> = {
+  plan: Plan,
+  residents: ResidentFile,
+  mandate: MandateFile,
+  menu: MenuFile,
+  standIns: StandInFile,
+  violations: ViolationsFile,
+  rules: RulesFile,
+  lines: LinesFile,
+};
+
+/**
+ * Where a plan names its files. The files were read when it was loaded, so changing these would
+ * change the version and leave the old contents in force.
+ */
+const FILES = [
+  "plan.norms",
+  "plan.residents.from",
+  "plan.residents.mandate",
+  "plan.residents.menu",
+  "plan.standIns",
+  "plan.violations",
+];
+
+/**
+ * A copy of a frozen plan with values set at dotted paths, such as `rules.mix.samaritan` or
+ * `plan.arms.few.residents`, or left out where the value is null, checked as `loadPlan` checks a plan and versioned again. Throws
+ * `PlanProblems` naming each bad path. The plan it's given is left as it was.
+ */
+export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>): FrozenPlan {
+  const { version: _, ...parts } = frozen;
+  const raw = structuredClone(parts) as Record<PartName, unknown>;
+  const problems: string[] = [];
+  for (const [path, value] of Object.entries(changes)) {
+    const [part, ...keys] = path.split(".");
+    const last = keys.pop();
+    if (!PARTS.includes(part as PartName) || last === undefined) {
+      problems.push(
+        `${path}: a path starts with plan, residents, mandate, menu, standIns, violations, rules or lines.`,
+      );
+      continue;
+    }
+    if (FILES.some((file) => path === file || path.startsWith(`${file}.`))) {
+      problems.push(
+        `${path}: a sweep can't change which files a plan reads. Change what's in them instead, such as rules.mix.samaritan.`,
+      );
+      continue;
+    }
+    let at: unknown = raw[part as PartName];
+    let walked = part ?? "";
+    for (const key of [undefined, ...keys]) {
+      if (key !== undefined) {
+        walked = `${walked}.${key}`;
+        at = (at as Record<string, unknown>)[key];
+      }
+      if (at === null || typeof at !== "object") break;
+    }
+    if (at === null || typeof at !== "object") {
+      problems.push(`${path}: there's nothing at ${walked}.`);
+      continue;
+    }
+    // Null leaves a key out, so a sweep can turn off what the plan has, such as its removal.
+    if (value === null) delete (at as Record<string, unknown>)[last];
+    else (at as Record<string, unknown>)[last] = value;
   }
-  const parts = { plan, residents, mandate, menu, standIns, violations };
-  return { ...parts, version: versionOf(parts) };
+  if (problems.length > 0) throw new PlanProblems(problems);
+
+  const parsed: Record<string, unknown> = {};
+  for (const part of PARTS) {
+    if (raw[part] === null) {
+      parsed[part] = null;
+      continue;
+    }
+    const result = SCHEMAS[part].safeParse(raw[part]);
+    if (result.success) {
+      parsed[part] = result.data;
+      continue;
+    }
+    for (const issue of result.error.issues) {
+      const keys = issue.code === "unrecognized_keys" ? ` (${issue.keys.join(", ")})` : "";
+      const where = issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
+      problems.push(`${part}: ${where}${issue.message}${keys}`);
+    }
+  }
+  if (problems.length > 0) throw new PlanProblems(problems);
+  const next = parsed as Omit<FrozenPlan, "version">;
+  problems.push(...partsProblems(next));
+  if (problems.length > 0) throw new PlanProblems(problems);
+  return { ...next, version: versionOf(next) };
 }

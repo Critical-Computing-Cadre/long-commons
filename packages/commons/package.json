@@ -14,6 +14,7 @@
     "@cedar-policy/cedar-wasm": "4.15.0",
     "@long-commons/contract": "workspace:*",
     "@long-commons/fake-platform": "workspace:*",
+    "@long-commons/norms": "workspace:*",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },

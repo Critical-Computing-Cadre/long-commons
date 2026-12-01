@@ -1,0 +1,19 @@
+# The norms tipping line, simulated. Every number here is a placeholder with the right shape.
+# The study's rules come from Drew's model, Inwhan's and Pengfei's estimates, and VidShare.
+line: norms-tipping
+community: { platform: fake, study: commons, version: "commons@1" }
+start: "2027-01-04T00:00:00Z"
+seed: 1
+worlds: { size: 15, days: 5, arrivalsCloseHours: 12 }
+arms:
+  none: { residents: 0 }
+  few: { residents: 1 }
+  many: { residents: 3 }
+copies: { simulated: 4 }
+residents: { from: residents/objector.yaml, mandate: mandates/object-only.yaml }
+standIns: { from: stand-ins/people.yaml }
+norms: { rules: rules.yaml, lines: lines.yaml }
+# In half the worlds with objectors, they're paused at the start of day 3. The other half keep
+# theirs, and are the matches.
+removal: { arms: [few, many], share: 0.5, atDay: 3 }
+measures: [participation, refusals, norms, persistence]
