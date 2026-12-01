@@ -21,7 +21,13 @@ is free text, turned into clauses by a model, checked by a researcher, then put 
   Phase 4's review queue, so a plan with amendments and live or human copies is refused.
 - **The vote passes as a recall does:** one in `oneIn` of the people active in the last
   `activeHours` vote, at least `min`, and most say yes. One item, the change spelled out in the
-  menu's own words. One amendment per resident is open at a time.
+  menu's own words, not the proposer's, so a withdrawal has nothing to reach on the platform. One
+  amendment per resident is open at a time.
+- **Amendments start after the ballot has decided.** A ballot, and an owner world's inherited
+  limits, set every limit on their list, so an amendment passed before them would be undone.
+  `validate` refuses an `amendments.fromDay`, or an `owners.stopFromDay` in a line with
+  amendments, that starts before then. It also refuses one that starts after the world closes,
+  or a `min` larger than a world's people.
 - **If it passes, the mandate gets a new version,** `cause: { kind: "amendment" }`, enforced at the
   gate and shown on the profile as a ballot's is. An amendment whose vote closes while its
   resident's ballot is open waits for the ballot, and applies on top of what it chose.

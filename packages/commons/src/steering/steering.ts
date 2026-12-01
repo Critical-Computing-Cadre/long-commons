@@ -482,7 +482,6 @@ export function createSteering(opts: {
     if (!read) return;
     const { record } = read;
     const translated = { changes: read.changes };
-    const text = record.text;
     record.status = "voting";
     const eligible = recentlyActive(worldId, now, amendments.activeHours);
     const needed = Math.max(amendments.min, Math.ceil(eligible / amendments.oneIn));
@@ -498,7 +497,9 @@ export function createSteering(opts: {
       items: [
         {
           id: "amend",
-          text: `A member proposed, in their words: "${text}". As limits, that's: ${spelled.join("; ")}. Change them?`,
+          // The change, in the menu's words. Not the proposer's own words, which a withdrawal
+          // would have to reach on the platform too.
+          text: `A member proposed changing ${username}'s limits to: ${spelled.join("; ")}. Change them?`,
           choices: [
             { id: "yes", text: "Yes, change them" },
             { id: "no", text: "No, keep them" },

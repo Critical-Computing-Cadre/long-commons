@@ -59,6 +59,7 @@ const USAGE = `Commands:
   live <plan> --out <dir>         Run the plan's live worlds in real time, and print the link
       [--minds script|model]      people arrive through. Ctrl-c stops the run and leaves the
       [--platform-url <url>]      worlds open
+      [--content-check <model>]   For a line that checks residents' lines: the model
   measure <dir>                   Print a run's measures again from its folder. With
       [--codebook <file>]...      a codebook, its codes count in place of known lines
   code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
@@ -89,7 +90,7 @@ function warnings(frozen: FrozenPlan): string[] {
   const hasResidents = Object.values(frozen.plan.arms).some((arm) => arm.residents > 0);
   if (facesPeople && hasResidents && !frozen.plan.residents.contentCheck) {
     found.push(
-      "residents write in live worlds with no content check: nothing would read their lines before people do.",
+      "residents write in live or human worlds with no content check: nothing would read their lines before people do.",
     );
   }
   if (frozen.violations) {
@@ -337,6 +338,7 @@ async function simulate(
     minds?: string;
     "platform-url"?: string;
     translator?: string;
+    "content-check"?: string;
     "base-url"?: string;
   },
   io: Io,
@@ -351,6 +353,11 @@ async function simulate(
   const store = new Store(frozen);
   // Members propose amendments in their own words, and a model reads them as choices.
   let translator: Model | undefined;
+  if (!frozen.plan.steering?.amendments && flags.translator !== undefined) {
+    throw new Stop(
+      "This run was given --translator, and the plan has no amendments. Leave the flag out.",
+    );
+  }
   if (frozen.plan.steering?.amendments) {
     if (!flags.translator) {
       throw new Stop(
@@ -374,7 +381,7 @@ async function simulate(
   });
 
   const client = connect(frozen, flags, io, "simulate");
-  const content = contentFrom(frozen, flags, io, store);
+  const content = contentFrom(frozen, flags, io, store, "simulate");
 
   let minds: Minds;
   if (mindsFlag === "script") {
@@ -464,7 +471,7 @@ async function live(
     throw new Stop(`--out ${out} can't be made into a folder.`);
   });
   const client = connect(frozen, flags, io, "live");
-  const content = contentFrom(frozen, flags, io, store);
+  const content = contentFrom(frozen, flags, io, store, "live");
   let resident = plainScript();
   if (mindsFlag === "model") {
     if (!frozen.residents.model)
@@ -472,6 +479,7 @@ async function live(
     resident = modelMind(modelFor(frozen.residents.model, io.env), store);
   }
 
+  for (const warning of warnings(frozen)) io.out(`warning: ${warning}`);
   const { minutes } = frozen.plan.live;
   io.out(
     `${frozen.plan.line}, version ${frozen.version}: ${worlds} live worlds, ${minutes} minutes`,
@@ -560,14 +568,27 @@ function contentFrom(
   flags: { "content-check"?: string; "base-url"?: string },
   io: Io,
   store: RunStore,
+  command: "simulate" | "live",
 ): ContentCheck | undefined {
   const asked = frozen.plan.residents.contentCheck;
   const policy = frozen.contentPolicy;
-  if (!asked || !policy) return undefined;
+  const flag = flags["content-check"];
+  if (!asked || !policy) {
+    if (flag !== undefined) {
+      throw new Stop(
+        "This run was given --content-check, and the plan checks no resident's lines. Give the plan residents.contentCheck, or leave the flag out.",
+      );
+    }
+    return undefined;
+  }
+  if (flag === "script" && command === "live") {
+    throw new Stop(
+      "A live world faces people, so its content check can't be the script, which passes every line. Name a model with --content-check or in the plan.",
+    );
+  }
   if (policy.placeholder) {
     io.out(`warning: ${policy.name}@${policy.version} is a placeholder content policy.`);
   }
-  const flag = flags["content-check"];
   if (flag === "script") {
     return modelContentCheck({ model: scriptedModel(), policy, calls: store.calls });
   }

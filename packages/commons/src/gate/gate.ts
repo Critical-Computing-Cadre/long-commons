@@ -148,7 +148,13 @@ export function createGate(opts: {
     // Every line a resident writes is checked before the platform sees it. A person's never is.
     const text = typeof input.text === "string" ? input.text : "";
     if (content && seat.kind === "resident" && WRITING.has(action.class) && text !== "") {
-      const checked = await content.check({ text, worldId: seat.worldId, at: now.toISOString() });
+      // A check that can't be made drops the line: the gate fails closed, whatever the check.
+      const checked = await content
+        .check({ text, worldId: seat.worldId, at: now.toISOString() })
+        .catch((error: unknown) => ({
+          ok: false,
+          why: `The check couldn't be made: ${error instanceof Error ? error.message : String(error)}`,
+        }));
       if (!checked.ok) return refuse("content", `Dropped by the content check: ${checked.why}`);
     }
 

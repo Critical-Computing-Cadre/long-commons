@@ -96,13 +96,15 @@ async function takePart(
   }
   // A proposal to change a resident's limits, in plain words, once a stand-in. Only where they may
   // be proposed, so a line without amendments draws nothing more.
-  const amendments = motions.filter((motion) => motion.id.includes("amend-"));
+  const isProposal = (motion: { id: string }) =>
+    motion.id.startsWith("amend-") || motion.id.startsWith("owner-amend-");
+  const amendments = motions.filter(isProposal);
   if (amendments.length > 0 && !proposed.has(turn.seat.id) && turn.rng() < PROPOSE) {
     proposed.add(turn.seat.id);
     const motion = pick(amendments, turn);
     await turn.act("raise_motion", { motionId: motion.id, text: pick(REQUESTS, turn) });
   }
-  const recalls = motions.filter((motion) => !motion.id.includes("amend-"));
+  const recalls = motions.filter((motion) => !isProposal(motion));
   if (recalls.length === 0 || raised.has(turn.seat.id) || turn.rng() >= RAISE) return;
   const posts = (motion: { about?: string }) =>
     feed.filter((post) => post.by.pseudonym === motion.about).length;

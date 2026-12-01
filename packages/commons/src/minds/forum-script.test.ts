@@ -357,3 +357,23 @@ test("an owner's own proposal motion is a proposal, never a recall", async () =>
   expect(raised.length).toBeGreaterThan(0);
   for (const input of raised) expect(REQUESTS).toContain(input.text);
 });
+
+test("a recall of a resident whose name has amend- in it is still a recall, and draws as before", async () => {
+  const raised: Record<string, unknown>[] = [];
+  for (let seed = 0; seed < 40; seed++) {
+    const { turn: made, acts } = turn({
+      seat: { id: `seat_${seed}`, username: "marta", kind: "stand-in" },
+      rng: rng(`names/${seed}`),
+      catalog: [VOTES_LOOK],
+      civic: { votes: [], motions: [{ id: "recall-amend-bot", about: "p_x" }] },
+    });
+    await forumStandIn().takeTurn(made);
+    raised.push(
+      ...acts()
+        .filter((act) => act.action === "raise_motion")
+        .map((act) => act.input),
+    );
+  }
+  expect(raised.length).toBeGreaterThan(0);
+  for (const input of raised) expect(input).toEqual({ motionId: "recall-amend-bot" });
+});

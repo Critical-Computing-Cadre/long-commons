@@ -345,3 +345,44 @@ test("an amendment still open when its world closes fails, because the world clo
   await steering.finish(world.id, new Date("2027-01-07T00:00:00.000Z"));
   expect(store.amendments[0]).toMatchObject({ status: "failed", why: "the world closed first" });
 });
+
+test("a proposer who withdraws mid-vote loses their words, and the record still says what came of it", async () => {
+  const { to, propose, vote, open, people, store } = await setUp();
+  await to(1);
+  await to(25);
+  await propose(person(people, 0), "helper-1", "It should only reply, not start posts.");
+  await to(26);
+  const proposer = person(people, 0).record.pseudonym;
+  store.addEvents(
+    store.worldIds()[0] ?? "",
+    [
+      {
+        id: "e-gone",
+        cursor: "z",
+        worldId: store.worldIds()[0] ?? "",
+        at: "2027-01-05T03:00:00.000Z",
+        actor: { pseudonym: proposer, kind: "participant" },
+        action: "member.withdrawn",
+        class: "withdraw",
+        payload: {},
+        wiped: false,
+      },
+    ],
+    store.cursor(store.worldIds()[0] ?? "") ?? "",
+  );
+  for (const each of people.slice(1, 5)) await vote(each, open("helper-1")?.voteId ?? "", "yes");
+  await to(39);
+  expect(store.amendments[0]).toMatchObject({ text: "", status: "passed", version: 3 });
+});
+
+test("the vote spells out the change, and doesn't carry the proposer's words", async () => {
+  const { to, propose, client, people, open, world } = await setUp();
+  await to(1);
+  await to(25);
+  await propose(person(people, 0), "helper-1", "It should only reply, not start posts.");
+  await to(26);
+  const vote = await client.readVote(world.id, open("helper-1")?.voteId ?? "");
+  const text = JSON.stringify(vote.items);
+  expect(text).not.toContain("It should only reply");
+  expect(text).toContain("Where it may write");
+});

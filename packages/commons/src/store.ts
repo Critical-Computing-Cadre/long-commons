@@ -270,11 +270,12 @@ export class RunStore {
         : code,
     );
     // A proposal keeps what came of it and loses its words, and the translator's reason for them.
-    this.amendments = this.amendments.map((amendment) =>
-      amendment.worldId === worldId && gone.has(amendment.proposer)
-        ? { ...amendment, text: "", why: amendment.status === "rejected" ? "" : amendment.why }
-        : amendment,
-    );
+    // In place: steering may still be deciding it, and writes what came of it to this record.
+    for (const amendment of this.amendments) {
+      if (amendment.worldId !== worldId || !gone.has(amendment.proposer)) continue;
+      amendment.text = "";
+      if (amendment.status === "rejected") amendment.why = "";
+    }
     this.checks = this.checks.map((check) =>
       check.quotes.some((id) => removed.has(id)) ? { ...check, why: "" } : check,
     );

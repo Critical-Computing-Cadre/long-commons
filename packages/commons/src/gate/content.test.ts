@@ -103,3 +103,23 @@ test("the model's check passes ok, and drops a line it calls drop, can't read, o
   expect(calls.length).toBe(3);
   expect(calls[0]?.system).toContain("No insults.");
 });
+
+test("a vote is never checked", async () => {
+  const content = counting();
+  const { gate, key } = await setUp("resident", content);
+  await gate.act(key, "cast_vote", { voteId: "v1", itemId: "i", choiceId: "c" });
+  expect(content.asked).toEqual([]);
+});
+
+test("a content check that throws drops the line, and the gate still leaves its row", async () => {
+  const throwing: ContentCheck = {
+    async check() {
+      throw new Error("Guardrails unavailable");
+    },
+  };
+  const { gate, key, store, writes } = await setUp("resident", throwing);
+  const result = await gate.act(key, "post", { text: "Hello." });
+  expect(result).toMatchObject({ ok: false, refusedBy: "content" });
+  expect(store.gate.at(-1)?.message).toContain("Guardrails unavailable");
+  expect(await writes()).toEqual([]);
+});

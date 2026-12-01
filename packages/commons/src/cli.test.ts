@@ -758,7 +758,7 @@ test(
     await edit(join(plan, "plan.yaml"), (text) =>
       text.replace(
         "  recall: {",
-        "  amendments: { fromDay: 2, openHours: 12, oneIn: 3, min: 2, activeHours: 24 }\n  recall: {",
+        "  amendments: { fromDay: 3, openHours: 12, oneIn: 3, min: 2, activeHours: 24 }\n  recall: {",
       ),
     );
     const dir = await mkdtemp(join(tmpdir(), "commons-amend-"));
@@ -830,7 +830,7 @@ test("validate warns when residents face live worlds with no content check", asy
   );
   const { out } = await run(["validate", join(plan, "plan.yaml")]);
   expect(out).toContain(
-    "warning: residents write in live worlds with no content check: nothing would read their lines before people do.",
+    "warning: residents write in live or human worlds with no content check: nothing would read their lines before people do.",
   );
   await rm(plan, { recursive: true });
 });
@@ -859,6 +859,60 @@ test(
     expect(await readdir(dir)).toContain("amendments.jsonl");
     await rm(dir, { recursive: true });
     await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test("live refuses a scripted content check, which would pass every line people read", async () => {
+  const dir = await liveExample(
+    "live: { minutes: 0.04, arrivalsCloseMinutes: 0.02, turnEveryMinutes: 0.01, leadSeconds: 0 }",
+  );
+  await writeFile(join(dir, "content-policy.yaml"), "name: p\nversion: 1\nrules: [No insults.]\n");
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace(
+      /residents: \{ from: (\S+), mandate: (\S+) \}/,
+      "residents: { from: $1, mandate: $2, contentCheck: { policy: content-policy.yaml } }",
+    ),
+  );
+  const out = await mkdtemp(join(tmpdir(), "commons-live-"));
+  const result = await run([
+    "live",
+    join(dir, "plan.yaml"),
+    "--out",
+    out,
+    "--content-check",
+    "script",
+  ]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("A live world faces people");
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
+});
+
+test("a flag for something the plan doesn't have stops the run, rather than be ignored", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-flags-"));
+  const content = await run(["simulate", EXAMPLE_PLAN, "--out", dir, "--content-check", "script"]);
+  expect(content.code).toBe(1);
+  expect(content.err).toContain("--content-check, and the plan checks no resident's lines");
+  const translator = await run(["simulate", EXAMPLE_PLAN, "--out", dir, "--translator", "script"]);
+  expect(translator.code).toBe(1);
+  expect(translator.err).toContain("--translator, and the plan has no amendments");
+  await rm(dir, { recursive: true });
+});
+
+test(
+  "live prints the plan's warnings",
+  async () => {
+    const dir = await liveExample(
+      "live: { minutes: 0.04, arrivalsCloseMinutes: 0.02, turnEveryMinutes: 0.01, leadSeconds: 0 }",
+    );
+    const out = await mkdtemp(join(tmpdir(), "commons-live-"));
+    const result = await run(["live", join(dir, "plan.yaml"), "--out", out]);
+    expect(result.out).toContain(
+      "warning: residents write in live or human worlds with no content check",
+    );
+    await rm(out, { recursive: true });
+    await rm(dir, { recursive: true });
   },
   LINE,
 );
