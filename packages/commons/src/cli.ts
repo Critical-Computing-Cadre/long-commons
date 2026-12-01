@@ -11,6 +11,7 @@ import { forumResident, forumStandIn } from "./minds/forum-script.ts";
 import { modelMind } from "./minds/model.ts";
 import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
+import { thresholdMind } from "./minds/threshold.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import { formatTable, table } from "./plan/table.ts";
 import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
@@ -247,6 +248,14 @@ async function simulate(
     minds = {
       resident: modelMind(modelFor(residents.model, io.env), store),
       standIn: modelMind(modelFor(standIns.model, io.env), store),
+    };
+  }
+
+  // A line with rules has its stand-ins follow them, whoever plays the residents.
+  if (frozen.rules && frozen.lines) {
+    minds = {
+      ...minds,
+      standIn: thresholdMind({ rules: frozen.rules, lines: frozen.lines, store }),
     };
   }
 

@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { main } from "./cli.ts";
-import { copyOfExample, EXAMPLE_PLAN, edit, STEERING_PLAN, WHO_STEERS_PLAN } from "./testing.ts";
+import {
+  copyOfExample,
+  EXAMPLE_PLAN,
+  edit,
+  NORMS,
+  STEERING_PLAN,
+  WHO_STEERS_PLAN,
+} from "./testing.ts";
 
 async function run(argv: string[], env: Record<string, string | undefined> = {}) {
   const out: string[] = [];
@@ -392,4 +399,27 @@ test("validate warns when an arm has too few worlds for its violations to balanc
   const { code, out } = await run(["validate", WHO_STEERS_PLAN]);
   expect(code).toBe(0);
   expect(out).toMatch(/warning: .*2 worlds.*12/);
+});
+
+/** A copy of the norms example, one day long with one copy of each arm, so it runs quickly. */
+async function smallNorms(): Promise<string> {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text
+      .replace("days: 5", "days: 2")
+      .replace("copies: { simulated: 4 }", "copies: { simulated: 1 }"),
+  );
+  return dir;
+}
+
+test("a line with rules has its stand-ins follow them, and writes their beliefs", async () => {
+  const plan = await smallNorms();
+  const dir = await mkdtemp(join(tmpdir(), "commons-norms-"));
+  const { code } = await run(["simulate", join(plan, "plan.yaml"), "--out", dir]);
+  expect(code).toBe(0);
+  const beliefs = (await readFile(join(dir, "beliefs.jsonl"), "utf8")).trim().split("\n");
+  // Fifteen people visit once a day, in each of three worlds, for two days.
+  expect(beliefs).toHaveLength(15 * 3 * 2);
+  await rm(dir, { recursive: true });
+  await rm(plan, { recursive: true });
 });

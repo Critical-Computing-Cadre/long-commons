@@ -119,6 +119,21 @@ export interface ViolationRecord {
   postId?: string;
 }
 
+/** What a rule-following member believed on one visit, and what it did. */
+export interface BeliefRecord {
+  worldId: string;
+  seatId: string;
+  at: string;
+  /** The share of objections it believes there are. */
+  belief: number;
+  /** How strongly it feels offending is frowned on. */
+  norm: number;
+  offended: boolean;
+  objected: number;
+  approved: number;
+  disapproved: number;
+}
+
 /** Everything one run of a line produces, held in memory. */
 export class RunStore {
   readonly frozen: FrozenPlan;
@@ -129,6 +144,7 @@ export class RunStore {
   mandates: MandateRecord[] = [];
   violations: ViolationRecord[] = [];
   votes: VoteRecord[] = [];
+  beliefs: BeliefRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -220,6 +236,12 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await writeFile(join(dir, "mandates.jsonl"), lines(store.mandates));
   await writeFile(join(dir, "votes.jsonl"), lines(store.votes));
   await writeFile(join(dir, "violations.jsonl"), lines(store.violations));
+  // Only a run with rule-following members has beliefs, and a run before it is left as it was.
+  if (store.beliefs.length > 0) {
+    await writeFile(join(dir, "beliefs.jsonl"), lines(store.beliefs));
+  } else {
+    await rm(join(dir, "beliefs.jsonl"), { force: true });
+  }
   const cursors: Record<string, string> = {};
   for (const worldId of store.worldIds()) {
     await writeFile(
@@ -245,6 +267,8 @@ export async function readRun(dir: string): Promise<RunStore> {
   store.violations = await readLines<ViolationRecord>(join(dir, "violations.jsonl")).catch(
     () => [],
   );
+  // Only a run with rule-following members has beliefs.
+  store.beliefs = await readLines<BeliefRecord>(join(dir, "beliefs.jsonl")).catch(() => []);
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string
