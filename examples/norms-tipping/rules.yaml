@@ -15,3 +15,5 @@ followers:
 # The chance an objection is a written reply rather than a downvote.
 written: 0.3
 active: 0.8
+# The chance an offense is a comment on a recent post rather than a post. Only comments fold.
+asReply: 0.5

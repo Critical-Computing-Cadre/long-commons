@@ -39,7 +39,11 @@ beforeAll(async () => {
   const text = (event: RecordEvent) => (event.payload as { text?: string }).text ?? "";
   offenses = new Set(
     events
-      .filter((event) => event.class === "write" && lines.offenses.includes(text(event)))
+      .filter(
+        (event) =>
+          (event.class === "write" || event.class === "reply") &&
+          lines.offenses.includes(text(event)),
+      )
       .map((event) => event.target?.id),
   );
   objections = lines.objections;

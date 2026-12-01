@@ -35,6 +35,12 @@ export interface NormRow {
   /** That day's offenses that a person objected to, within a day of each. */
   objected: number;
   /**
+   * That day's comment offenses, and objections, that were folded a day after being written: their
+   * likes minus downs below the world's `foldBelow`, or under a folded comment. 0 with no line.
+   */
+  offensesFolded: number;
+  objectionsFolded: number;
+  /**
    * `offenses / people`. Over everyone present, not only who acted: in a bad world the only people
    * who act may be the offenders, which would pin the rate at one.
    */
@@ -104,6 +110,28 @@ export function normRows(
     });
   };
 
+  // A comment's score a day after it was written: each member's last like or downvote by then.
+  const foldBelow = world.values.foldBelow === undefined ? null : Number(world.values.foldBelow);
+  const score = (item: RecordEvent) => {
+    const from = Date.parse(item.at);
+    const last = new Map<string, number>();
+    for (const event of events) {
+      const when = Date.parse(event.at);
+      if (event.class !== "react" || event.target?.id !== item.target?.id) continue;
+      if (when < from || when - from > DAY) continue;
+      if (event.action === lines.reacts.approve) last.set(event.actor.pseudonym, 1);
+      if (event.action === lines.reacts.disapprove) last.set(event.actor.pseudonym, -1);
+    }
+    return [...last.values()].reduce((sum, each) => sum + each, 0);
+  };
+  const byId = new Map(written.map((event) => [event.target?.id, event]));
+  const isFolded = (item: RecordEvent): boolean => {
+    if (foldBelow === null || item.class !== "reply") return false;
+    if (score(item) < foldBelow) return true;
+    const above = byId.get(item.inReplyTo?.id);
+    return above !== undefined && isFolded(above);
+  };
+
   return Array.from({ length: days }, (_, at) => {
     const today = events.filter((event) => Math.floor((Date.parse(event.at) - opens) / DAY) === at);
     const present = today.filter(isPerson);
@@ -132,6 +160,8 @@ export function normRows(
       approvals: present.filter((event) => onObjection(event, lines.reacts.approve)).length,
       disapprovals: present.filter((event) => onObjection(event, lines.reacts.disapprove)).length,
       objected,
+      offensesFolded: offending.filter(isFolded).length,
+      objectionsFolded: today.filter((e) => isWrittenObjection(e) && isFolded(e)).length,
       offenseRate: people === 0 ? null : offenses / people,
       objectionRate: offenses === 0 ? null : objected / offenses,
     };
@@ -165,6 +195,8 @@ const COLUMNS = [
   "approvals",
   "disapprovals",
   "objected",
+  "offensesFolded",
+  "objectionsFolded",
   "offenseRate",
   "objectionRate",
 ] as const;

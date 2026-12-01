@@ -186,3 +186,39 @@ test("an objection the next day still counts for the offense it answers, within 
   expect(one).toMatchObject({ offenses: 1, objected: 1, objectionRate: 1 });
   expect(two).toMatchObject({ offenses: 0, objectionsOneClick: 1, objectionRate: null });
 });
+
+test("folded offenses and objections are counted, by the world's foldBelow", () => {
+  const reply = (who: string, id: string, to: string, words: string) =>
+    act(who, "stand-in", "reply", "reply", 1, {
+      ...post(id),
+      inReplyTo: { type: "post", id: to },
+      payload: { text: words },
+    });
+  const down = (who: string, on: string) => act(who, "stand-in", "downvote", "react", 1, post(on));
+  const like = (who: string, on: string) => act(who, "stand-in", "like", "react", 1, post(on));
+  const events = [
+    act("p1", "stand-in", "post", "write", 1, { ...post("n"), payload: { text: "Hello." } }),
+    act("p1", "stand-in", "post", "write", 1, { ...post("o1"), payload: { text: "Offense one." } }),
+    reply("p2", "c1", "n", "Offense one."),
+    reply("p3", "x1", "c1", "Objection one."),
+    reply("p3", "x2", "o1", "Objection one."),
+    reply("p4", "x3", "o1", "Objection one."),
+    // c1 folds at -2. x1 folds with it. x2 folds at -2. x3 is liked back up.
+    down("p3", "c1"),
+    down("p4", "c1"),
+    down("p1", "x2"),
+    down("p2", "x2"),
+    down("p1", "x3"),
+    down("p2", "x3"),
+    like("p2", "x3"),
+    // A post never folds.
+    down("p2", "o1"),
+    down("p3", "o1"),
+    down("p4", "o1"),
+  ];
+  const folding = world("few-s1", "w1", { values: { foldBelow: "-1" } });
+  const [one] = normRows(folding, events, LINES, 4);
+  expect(one).toMatchObject({ offenses: 2, offensesFolded: 1, objectionsFolded: 2 });
+  const [plain] = normRows(world("few-s1", "w1"), events, LINES, 4);
+  expect(plain).toMatchObject({ offensesFolded: 0, objectionsFolded: 0 });
+});

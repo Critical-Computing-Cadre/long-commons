@@ -109,6 +109,28 @@ person on day 5). One Samaritan in fifteen leaves a bad start bad (0.63) and a g
 (2026-11-30). The example run with objectors, twelve worlds, takes about 3 seconds. Sweeps run
 one point after another, and there's no need yet to run them in parallel.
 
+## Folding
+
+A world can fold comments whose likes minus downs fall below a line, as Truman 3 does
+([ADR 18](../adr/0018-folding.md)). Set it on an arm:
+
+```yaml
+arms:
+  none: { residents: 0, values: { foldBelow: "-1" } }
+```
+
+A folded comment shows without its words or author, and everything under it folds with it. Posts
+never fold, so the rules' `asReply` makes some offenses comments (half, in the example). Members
+count only what isn't folded. Trolls downvote objections, so objections can fold too.
+
+`norms.csv` counts `offensesFolded` and `objectionsFolded`: that day's comments folded a day after
+they were written.
+
+The example sweep runs folding off and on. Folding happens: across its 64 worlds, 111 offenses and
+217 objections folded. With the placeholder rules it barely moves where worlds end: one
+Samaritan from a bad start ends at 0.65 offenses per person with folding and 0.63 without, and the
+rest are the same. Whether it matters is a question for the study's real rules.
+
 ## The reference model
 
 `packages/norms` has `runAbstract`: the same rules with nothing in the way, everyone visiting once
