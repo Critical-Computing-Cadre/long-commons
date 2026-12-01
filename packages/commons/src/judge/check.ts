@@ -184,6 +184,7 @@ export async function checkRun(opts: {
       model,
       criteria: criteria(act.limits),
       item: act.item,
+      by: "checker",
       calls: store.calls,
     });
     const breach = judged.code.startsWith("breaks:");

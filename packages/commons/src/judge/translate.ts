@@ -81,6 +81,7 @@ export async function translate(opts: {
     inputTokens: answer.inputTokens,
     outputTokens: answer.outputTokens,
     quotes: opts.quotes,
+    by: "translator",
   });
   const reject = (why: string): Translation => ({
     status: "rejected",

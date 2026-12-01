@@ -64,7 +64,13 @@ export async function codeRun(opts: {
   );
   const made: CodeRecord[] = [];
   for (const item of itemsToCode(store, codebook).filter((each) => !done.has(each.eventId))) {
-    const judged = await judge({ model, criteria: codebook, item, calls: store.calls });
+    const judged = await judge({
+      model,
+      criteria: codebook,
+      item,
+      calls: store.calls,
+      by: "coder",
+    });
     const code: CodeRecord = {
       worldId: item.worldId,
       eventId: item.eventId,

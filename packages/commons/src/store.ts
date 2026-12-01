@@ -70,6 +70,8 @@ export interface ModelCall {
   outputTokens: number;
   /** For a judge's call: the events whose words it quoted. A mind's call names people instead. */
   quotes?: string[];
+  /** What made the call. A call from before this was recorded says so only in its prompt. */
+  by?: "mind" | "coder" | "checker" | "translator" | "content";
 }
 
 /** A proposal to change a resident's limits, in someone's words, and what came of it. */
@@ -120,6 +122,18 @@ export interface CheckRecord {
   breaks?: string;
   /** The events whose words the checker was shown. */
   quotes: string[];
+}
+
+/** A person's decision on an item of the review queue. The newest on an item is in force. */
+export interface DecisionRecord {
+  /** The item: for a check, its event and the checker's model, as `<eventId>/<model>`. */
+  item: string;
+  decision: "upheld" | "overturned";
+  note: string;
+  /** The researcher who decided, by the name they gave. */
+  by: string;
+  /** When, by the clock in the room: a person's act, not part of a world's time. */
+  at: string;
 }
 
 /** One item a coder coded: which category a model said it falls in. */
@@ -217,6 +231,7 @@ export class RunStore {
   codes: CodeRecord[] = [];
   checks: CheckRecord[] = [];
   amendments: AmendmentRecord[] = [];
+  decisions: DecisionRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -367,6 +382,12 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   } else {
     await rm(join(dir, "amendments.jsonl"), { force: true });
   }
+  // Only a run whose queue was decided on has decisions.
+  if (store.decisions.length > 0) {
+    await writeFile(join(dir, "decisions.jsonl"), lines(store.decisions));
+  } else {
+    await rm(join(dir, "decisions.jsonl"), { force: true });
+  }
   // Only a run that was checked has checks, and a run before it is left as it was.
   if (store.checks.length > 0) {
     await writeFile(join(dir, "checks.jsonl"), lines(store.checks));
@@ -415,6 +436,7 @@ export async function readRun(dir: string): Promise<RunStore> {
   store.codes = await optional<CodeRecord>(join(dir, "codes.jsonl"));
   store.checks = await optional<CheckRecord>(join(dir, "checks.jsonl"));
   store.amendments = await optional<AmendmentRecord>(join(dir, "amendments.jsonl"));
+  store.decisions = await optional<DecisionRecord>(join(dir, "decisions.jsonl"));
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string
