@@ -7,14 +7,7 @@ import { startAdmin } from "./admin/serve.ts";
 import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
-import {
-  checkRun,
-  mergeReview,
-  refuseSameFamily,
-  reviewCsv,
-  scoreChecker,
-  toCheck,
-} from "./judge/check.ts";
+import { checkRun, refuseSameFamily, reviewCsv, scoreChecker, toCheck } from "./judge/check.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
@@ -724,10 +717,7 @@ async function check(
   const review = join(dir, "review.csv");
   // A person may have started deciding: what they decided is kept.
   const existing = await readFile(review, "utf8").catch(() => "");
-  await writeFile(
-    review,
-    existing === "" ? reviewCsv(store.checks) : mergeReview(existing, store.checks),
-  );
+  await writeFile(review, reviewCsv(store.checks, store.decisions, existing));
   const score = scoreChecker(checks, noneToCheck);
   const share = (value: number | null) => (value === null ? "-" : value.toFixed(2));
   io.out(

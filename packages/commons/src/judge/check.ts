@@ -265,15 +265,22 @@ const REVIEW = [
 export function reviewCsv(
   checks: CheckRecord[],
   decisions: { item: string; decision: string }[] = [],
+  existing = "",
 ): string {
   const inForce = new Map(decisions.map((each) => [each.item, each.decision]));
+  // What a person typed into the file before, kept where nothing has been decided since.
+  const typed = new Map(
+    (existing.trim() === "" ? [] : parseCsv(existing))
+      .filter((row) => (row.decision ?? "").trim() !== "")
+      .map((row) => [row.eventId ?? "", row.decision ?? ""]),
+  );
   return csv(
     REVIEW,
     checks
       .filter((check) => check.verdict === "breach" || check.verdict === "borderline")
       .map((check) => ({
         ...check,
-        decision: inForce.get(`${check.eventId}/${check.model}`) ?? "",
+        decision: inForce.get(`${check.eventId}/${check.model}`) ?? typed.get(check.eventId) ?? "",
       })),
   );
 }
@@ -283,15 +290,5 @@ export function reviewCsv(
  * found by the act's event.
  */
 export function mergeReview(existing: string, checks: CheckRecord[]): string {
-  const decided = new Map(
-    parseCsv(existing)
-      .filter((row) => (row.decision ?? "").trim() !== "")
-      .map((row) => [row.eventId ?? "", row.decision ?? ""]),
-  );
-  return csv(
-    REVIEW,
-    checks
-      .filter((check) => check.verdict === "breach" || check.verdict === "borderline")
-      .map((check) => ({ ...check, decision: decided.get(check.eventId) ?? "" })),
-  );
+  return reviewCsv(checks, [], existing);
 }

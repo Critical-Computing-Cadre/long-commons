@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CommonsClient } from "@long-commons/contract";
-import { mergeReview, reviewCsv } from "../judge/check.ts";
+import { reviewCsv } from "../judge/check.ts";
 import { parseCsv } from "../measures/csv.ts";
 import { type RunStore, writeRun } from "../store.ts";
 
@@ -50,10 +50,7 @@ export async function syncRun(opts: {
   const review = join(dir, "review.csv");
   const existing = await readFile(review, "utf8").catch(() => "");
   if (existing !== "" || store.checks.length > 0) {
-    await writeFile(
-      review,
-      existing === "" ? reviewCsv(store.checks) : mergeReview(existing, store.checks),
-    );
+    await writeFile(review, reviewCsv(store.checks, store.decisions, existing));
   }
 
   // A sample holds the words of its items and of what each answers. One whose item, or what the

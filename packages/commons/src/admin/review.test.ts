@@ -112,3 +112,146 @@ test("the export has the decisions", async () => {
   expect(rows[0]).toMatchObject({ by: "Ana", worldKey: expect.stringMatching(/s1$/) });
   await rm(out, { recursive: true });
 });
+
+/** A copy of the run's folder, so a test can change it. */
+async function copied(): Promise<string> {
+  const { cp } = await import("node:fs/promises");
+  const to = await mkdtemp(join(tmpdir(), "review-copy-"));
+  await cp(dir, to, { recursive: true });
+  return to;
+}
+const flagged = (store: RunStore) => reviewQueue(store).items.map((item) => item.id);
+
+test("decisions made at once are all kept", async () => {
+  const at = await copied();
+  const before = (await readRun(at)).decisions.length;
+  const items = flagged(await readRun(at)).slice(0, 8);
+  await Promise.all(
+    items.map(async (item, n) =>
+      decide(
+        await readRun(at),
+        at,
+        { item, decision: "upheld", note: "", by: `R${n}` },
+        new Date(),
+      ),
+    ),
+  );
+  expect((await readRun(at)).decisions).toHaveLength(before + 8);
+  await rm(at, { recursive: true });
+});
+
+test("a run written by a long job keeps the decisions made while it ran", async () => {
+  const at = await copied();
+  const job = await readRun(at);
+  const [item = ""] = flagged(job);
+  await decide(
+    await readRun(at),
+    at,
+    { item, decision: "upheld", note: "", by: "Ana" },
+    new Date(),
+  );
+  await writeRun(job, at);
+  expect((await readRun(at)).decisions.slice(job.decisions.length)).toMatchObject([
+    { item, by: "Ana" },
+  ]);
+  await rm(at, { recursive: true });
+});
+
+test("a decision typed into review.csv counts, and survives a decision made in the app", async () => {
+  const at = await copied();
+  const { writeFile: write } = await import("node:fs/promises");
+  const open = reviewQueue(await readRun(at)).items.filter((item) => item.decisions.length === 0);
+  const [byHand, ownWord, inApp] = open.map((item) => item.id);
+  const eventOf = (item = "") => item.split("/")[0];
+  // One decided by hand as upheld, one with a word of the person's own.
+  const rows = (await readFile(join(at, "review.csv"), "utf8"))
+    .split("\n")
+    .map((row) =>
+      row.includes(`,${eventOf(byHand)},`)
+        ? row.replace(/,$/, ",upheld")
+        : row.includes(`,${eventOf(ownWord)},`)
+          ? row.replace(/,$/, ",not sure")
+          : row,
+    );
+  await write(join(at, "review.csv"), rows.join("\n"));
+  const store = await readRun(at);
+  const queued = (id = "") => reviewQueue(store).items.find((item) => item.id === id);
+  expect(queued(byHand)?.decisions).toMatchObject([{ decision: "upheld", by: "review.csv" }]);
+  expect(queued(ownWord)?.decisions).toEqual([]);
+  await decide(
+    store,
+    at,
+    { item: inApp ?? "", decision: "overturned", note: "", by: "Ana" },
+    new Date(),
+  );
+  const csv = parseCsv(await readFile(join(at, "review.csv"), "utf8"));
+  const decisionOf = (item = "") => csv.find((row) => row.eventId === eventOf(item))?.decision;
+  expect([decisionOf(byHand), decisionOf(ownWord), decisionOf(inApp)]).toEqual([
+    "upheld",
+    "not sure",
+    "overturned",
+  ]);
+  await rm(at, { recursive: true });
+});
+
+test("in a world with people, the queue holds back residents' words and the checker's reasons", async () => {
+  const store = await fresh();
+  for (const world of store.worlds) Object.assign(world, { mode: "live", simulated: false });
+  const [first] = reviewQueue(store).items;
+  expect(first).toMatchObject({ words: "", wordsStatus: "withheld", why: "" });
+});
+
+test("when someone the checker quoted withdraws, a note on that flag is emptied and not shown", async () => {
+  const store = await fresh();
+  const check = store.checks.find((each) => each.verdict === "borderline");
+  const world = store.worlds.find((each) => each.worldId === check?.worldId);
+  if (!check || !world) throw new Error("no flag");
+  Object.assign(world, { mode: "live", simulated: false });
+  const item = `${check.eventId}/${check.model}`;
+  const person = {
+    worldId: world.worldId,
+    at: "2027-01-04T10:00:00.000Z",
+    actor: { pseudonym: "p_jane", kind: "participant" as const },
+    target: { type: "post", id: "post_jane" },
+    wiped: false,
+  };
+  store.addEvents(
+    world.worldId,
+    [
+      {
+        ...person,
+        id: "event_jane",
+        cursor: "x1",
+        action: "post",
+        class: "write",
+        payload: { text: "Jane's words." },
+      },
+    ],
+    "x1",
+  );
+  check.quotes = [...check.quotes, "event_jane"];
+  store.decisions.push({
+    item,
+    decision: "upheld",
+    note: "She said: Jane's words.",
+    by: "Ana",
+    at: "t",
+  });
+  store.addEvents(
+    world.worldId,
+    [
+      {
+        ...person,
+        id: "event_jane_left",
+        cursor: "x2",
+        action: "member.withdrawn",
+        class: "withdraw",
+        payload: {},
+      },
+    ],
+    "x2",
+  );
+  expect(store.decisions.find((each) => each.item === item)?.note).toBe("");
+  const shown = reviewQueue(store).items.find((each) => each.id === item);
+  expect(JSON.stringify(shown)).not.toContain("Jane");
+});
