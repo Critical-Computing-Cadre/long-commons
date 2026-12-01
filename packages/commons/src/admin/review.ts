@@ -3,29 +3,10 @@ import { join } from "node:path";
 import type { RecordEvent } from "@long-commons/contract";
 import { wordsRule } from "../export/export.ts";
 import { reviewCsv } from "../judge/check.ts";
-import type { DecisionRecord, RunStore } from "../store.ts";
+import type { RunStore } from "../store.ts";
+import type { Decision, ReviewItem } from "./types.ts";
 
-/** A person's decision on an item, as the queue shows it. */
-export type Decision = DecisionRecord;
-
-/** One of the checker's flags, for a person to decide. */
-export interface ReviewItem {
-  /** `<eventId>/<model>`. */
-  id: string;
-  kind: "check";
-  worldKey: string;
-  resident: string;
-  mandate: string;
-  verdict: "breach" | "borderline";
-  clause: string;
-  /** The checker's reason, as the export would let it out. */
-  why: string;
-  /** What the resident wrote, as the export would let it out. */
-  words: string;
-  wordsStatus: string;
-  /** Every decision on it, oldest first. The last is in force. */
-  decisions: Decision[];
-}
+export type { Decision, ReviewItem } from "./types.ts";
 
 const textOf = (event: RecordEvent | undefined): string => {
   const payload = event?.payload as { text?: unknown } | null | undefined;

@@ -112,3 +112,9 @@ test("a run folder from before newer files gives empty parts, not an error", asy
   expect(runSummary("old", bare)).toMatchObject({ checked: false, coded: false, pendingReview: 0 });
   expect(lineView(bare)[0]).toMatchObject({ votes: [], amendments: [], tokens: [] });
 });
+
+test("a world's row names its residents, for their mandate histories", () => {
+  const community = lineView(store).find((row) => row.arm === "community");
+  expect(community?.residents).toContain("helper-1");
+  expect(lineView(store).find((row) => row.arm === "none")?.residents).toEqual([]);
+});

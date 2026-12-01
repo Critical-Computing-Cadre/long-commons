@@ -1,53 +1,8 @@
 import type { RecordEvent } from "@long-commons/contract";
 import type { ModelCall, RunStore, WorldRecord } from "../store.ts";
+import type { LineRow, MandateVersion, RunSummary } from "./types.ts";
 
-/** One run, as the runs page lists it. */
-export interface RunSummary {
-  name: string;
-  line: string;
-  planVersion: string;
-  worlds: number;
-  modes: string[];
-  checked: boolean;
-  coded: boolean;
-  /** The checker's flags no person has decided yet. */
-  pendingReview: number;
-}
-
-/** One day of one world: who did anything, what was written, what was refused. */
-export interface WorldDay {
-  day: number;
-  people: number;
-  standIns: number;
-  residents: number;
-  writes: number;
-  refusals: number;
-}
-
-/** One world, as the line view shows it. */
-export interface LineRow {
-  worldId: string;
-  worldKey: string;
-  arm: string;
-  copy: number;
-  mode: string;
-  days: WorldDay[];
-  votes: { kind: string; decided: string }[];
-  amendments: { status: string }[];
-  /** Model tokens by what made the calls. Tokens, not money: prices change. */
-  tokens: { by: string; input: number; output: number }[];
-  residentsPaused: number;
-}
-
-/** One version of a resident's mandate, and what it changed from the one before. */
-export interface MandateVersion {
-  version: number;
-  cause: string;
-  at: string;
-  /** Clause, then the old choice and the new one. */
-  changed: Record<string, [string, string]>;
-  choices: Record<string, string>;
-}
+export type { LineRow, MandateVersion, RunSummary, WorldDay } from "./types.ts";
 
 const DAY = 86_400_000;
 const DOING = new Set(["write", "reply", "react", "report", "vote", "message", "answer"]);
@@ -151,6 +106,7 @@ export function lineView(store: RunStore): LineRow[] {
       residentsPaused: residents.filter(
         (member) => member.pausedAt !== undefined || stopped.has(member.seatId),
       ).length,
+      residents: residents.map((member) => member.username),
     };
   });
 }

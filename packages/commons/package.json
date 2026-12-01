@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./admin-types": "./src/admin/types.ts"
   },
   "scripts": {
     "typecheck": "tsc"
