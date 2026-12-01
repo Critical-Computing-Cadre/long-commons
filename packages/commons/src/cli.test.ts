@@ -940,3 +940,18 @@ test(
   },
   LINE,
 );
+
+test(
+  "sync on a run from the in-memory fake says it can't, and changes nothing",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "commons-sync-"));
+    expect((await run(["simulate", EXAMPLE_PLAN, "--out", dir])).code).toBe(0);
+    const before = await readFile(join(dir, "gate.jsonl"), "utf8");
+    const { code, err } = await run(["sync", dir]);
+    expect(code).toBe(1);
+    expect(err).toContain("in-memory fake platform, which is gone");
+    expect(await readFile(join(dir, "gate.jsonl"), "utf8")).toBe(before);
+    await rm(dir, { recursive: true });
+  },
+  LINE,
+);
