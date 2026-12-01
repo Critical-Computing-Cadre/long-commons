@@ -26,6 +26,28 @@ test("withChanges leaves out a key set to null", async () => {
   expect("removal" in changed.plan).toBe(false);
 });
 
+test("withChanges refuses a path that names a file, whose contents it wouldn't read", async () => {
+  const frozen = await loadPlan(NORMS_PLAN);
+  for (const path of [
+    "plan.norms",
+    "plan.norms.rules",
+    "plan.residents.from",
+    "plan.residents.mandate",
+    "plan.residents.menu",
+    "plan.standIns.from",
+    "plan.violations",
+  ]) {
+    expect(() => withChanges(frozen, { [path]: null })).toThrow(PlanProblems);
+    try {
+      withChanges(frozen, { [path]: "other.yaml" });
+    } catch (error) {
+      expect((error as PlanProblems).problems).toEqual([
+        `${path}: a sweep can't change which files a plan reads. Change what's in them instead, such as rules.mix.samaritan.`,
+      ]);
+    }
+  }
+});
+
 test("withChanges reports a path that isn't there and a value that doesn't fit", async () => {
   const frozen = await loadPlan(NORMS_PLAN);
   const problems = (changes: Record<string, unknown>) => {

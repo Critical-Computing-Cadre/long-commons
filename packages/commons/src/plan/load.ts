@@ -472,6 +472,19 @@ const SCHEMAS: Record<PartName, z.ZodType> = {
 };
 
 /**
+ * Where a plan names its files. The files were read when it was loaded, so changing these would
+ * change the version and leave the old contents in force.
+ */
+const FILES = [
+  "plan.norms",
+  "plan.residents.from",
+  "plan.residents.mandate",
+  "plan.residents.menu",
+  "plan.standIns",
+  "plan.violations",
+];
+
+/**
  * A copy of a frozen plan with values set at dotted paths, such as `rules.mix.samaritan` or
  * `plan.arms.few.residents`, or left out where the value is null, checked as `loadPlan` checks a plan and versioned again. Throws
  * `PlanProblems` naming each bad path. The plan it's given is left as it was.
@@ -486,6 +499,12 @@ export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>
     if (!PARTS.includes(part as PartName) || last === undefined) {
       problems.push(
         `${path}: a path starts with plan, residents, mandate, menu, standIns, violations, rules or lines.`,
+      );
+      continue;
+    }
+    if (FILES.some((file) => path === file || path.startsWith(`${file}.`))) {
+      problems.push(
+        `${path}: a sweep can't change which files a plan reads. Change what's in them instead, such as rules.mix.samaritan.`,
       );
       continue;
     }
