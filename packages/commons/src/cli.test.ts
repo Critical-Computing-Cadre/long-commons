@@ -423,3 +423,26 @@ test("a line with rules has its stand-ins follow them, and writes their beliefs"
   await rm(dir, { recursive: true });
   await rm(plan, { recursive: true });
 });
+
+test("objector residents are played by the objector script", async () => {
+  const plan = await smallNorms();
+  const dir = await mkdtemp(join(tmpdir(), "commons-norms-"));
+  expect((await run(["simulate", join(plan, "plan.yaml"), "--out", dir])).code).toBe(0);
+  const members = (await readFile(join(dir, "members.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { seatId: string; kind: string });
+  const residents = new Set(members.filter((m) => m.kind === "resident").map((m) => m.seatId));
+  const acts = (await readFile(join(dir, "gate.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map(
+      (line) =>
+        JSON.parse(line) as { seatId: string; kind: string; action: string; allowed: boolean },
+    )
+    .filter((row) => residents.has(row.seatId) && row.kind === "act");
+  expect(acts.length).toBeGreaterThan(0);
+  expect(acts.every((row) => row.allowed && ["reply", "downvote"].includes(row.action))).toBe(true);
+  await rm(dir, { recursive: true });
+  await rm(plan, { recursive: true });
+});

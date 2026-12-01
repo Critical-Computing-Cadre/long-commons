@@ -415,3 +415,30 @@ test("norm measures need a norms block", async () => {
   );
   await rm(dir, { recursive: true });
 });
+
+test("an objector's mandate has to allow every objection line", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "lines.yaml"), (text) =>
+    text.replace(
+      '  - "Please keep it civil."',
+      '  - "Please keep it civil."\n  - "A new objection."',
+    ),
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems).toContain(
+    "mandate (mandates/object-only.yaml): only-the-lines doesn't allow the objection \"A new objection.\", so an objector couldn't write it.",
+  );
+  await rm(dir, { recursive: true });
+});
+
+test("an objector needs lines, and an only-the-lines clause", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace("norms: { rules: rules.yaml, lines: lines.yaml }\n", ""),
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems).toContain(
+    "residents (residents/objector.yaml): script: an objector needs a norms block, for its lines.",
+  );
+  await rm(dir, { recursive: true });
+});

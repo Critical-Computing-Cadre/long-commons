@@ -6,3 +6,4 @@ goals:
   - Object to each offense you see, once.
 everyHours: 1
 actsPerTurn: 3
+script: objector

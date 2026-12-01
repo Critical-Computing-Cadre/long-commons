@@ -168,6 +168,11 @@ export const ResidentFile = z.strictObject({
   everyHours: z.int().min(1),
   actsPerTurn: z.int().min(1).default(1),
   model: ModelRef.optional(),
+  /**
+   * Which script plays it when no model does: the forum's helper, or an objector that answers a
+   * norms line's offenses and nothing else.
+   */
+  script: z.enum(["forum", "objector"]).default("forum"),
 });
 export type ResidentFile = z.infer<typeof ResidentFile>;
 

@@ -9,6 +9,7 @@ import { compareResponses, responses, responsesCsv } from "./measures/responses.
 import { compareSteering, steeringCsv, steeringRows } from "./measures/steering.ts";
 import { forumResident, forumStandIn } from "./minds/forum-script.ts";
 import { modelMind } from "./minds/model.ts";
+import { objectorMind } from "./minds/objector.ts";
 import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { thresholdMind } from "./minds/threshold.ts";
@@ -257,6 +258,12 @@ async function simulate(
       ...minds,
       standIn: thresholdMind({ rules: frozen.rules, lines: frozen.lines, store }),
     };
+    if (mindsFlag === "script" && frozen.residents.script === "objector") {
+      minds = {
+        ...minds,
+        resident: objectorMind({ lines: frozen.lines, written: frozen.rules.written }),
+      };
+    }
   }
 
   const worlds = table(frozen).filter((world) => world.simulated).length;

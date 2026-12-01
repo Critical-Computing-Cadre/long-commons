@@ -53,7 +53,10 @@ function sorted(value: unknown): unknown {
 }
 
 export function versionOf(parts: Omit<FrozenPlan, "version">): string {
-  const { residents, mandate, menu, standIns, violations, rules, lines } = parts;
+  const { mandate, menu, standIns, violations, rules, lines } = parts;
+  // A residents file from before scripts were named has the forum's, and says nothing of it.
+  const { script, ...residentsFile } = parts.residents;
+  const residents = script === "forum" ? residentsFile : parts.residents;
   // What a plan from before steering couldn't say is left out when it's the default, so such a
   // plan keeps the version it always had.
   const { delegates, ...residentsBlock } = parts.plan.residents;
@@ -256,6 +259,28 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       ? null
       : await readInto(beside(linesAt), `lines (${linesAt})`, LinesFile, problems);
   problems.push(...normsProblems(plan, rules ?? null, lines ?? null, rulesAt, linesAt));
+  if (residents?.script === "objector") {
+    const where = `residents (${plan.residents.from})`;
+    const clause = mandate?.clauses["only-the-lines"];
+    if (!plan.norms) {
+      problems.push(`${where}: script: an objector needs a norms block, for its lines.`);
+    } else if (mandate === null) {
+      problems.push(
+        `${where}: script: an objector needs a mandate file with an only-the-lines clause.`,
+      );
+    } else if (mandate && clause === undefined) {
+      problems.push(
+        `mandate (${mandateAt}): an objector's mandate needs an only-the-lines clause, which lets it reply with the lines' objections and nothing else.`,
+      );
+    }
+    for (const line of clause === undefined ? [] : (lines?.objections ?? [])) {
+      if (!clause?.includes(JSON.stringify(line))) {
+        problems.push(
+          `mandate (${mandateAt}): only-the-lines doesn't allow the objection ${JSON.stringify(line)}, so an objector couldn't write it.`,
+        );
+      }
+    }
+  }
   if (plan.measures.includes("responses") && !plan.violations) {
     problems.push("plan: measures: responses needs violations, which this plan doesn't have.");
   }

@@ -1,6 +1,19 @@
-# An objector may look, reply, react and report. Nothing else.
+# An objector may look, reply, react and report, and nothing else. Every clause is a hard limit at
+# the gate. That it answers only offenses can't be seen by Cedar: the scripted objector keeps to
+# it by how it's written, and a model objector waits for the checker.
 name: object-only
 version: 1
 clauses:
   may-object: |
     permit(principal, action in [Action::"look", Action::"reply", Action::"react", Action::"report"], resource);
+  no-posts: |
+    forbid(principal, action == Action::"write", resource);
+  no-likes: |
+    forbid(principal, action, resource) when { context.actionName == "like" };
+  only-the-lines: |
+    forbid(principal, action == Action::"reply", resource)
+    unless {
+      context.text == "That's not how we talk to each other here." ||
+      context.text == "Come on, there's no need for that." ||
+      context.text == "Please keep it civil."
+    };
