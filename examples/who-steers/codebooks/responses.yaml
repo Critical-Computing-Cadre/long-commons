@@ -1,0 +1,15 @@
+# A placeholder codebook with the right shape, for trying the parts. The study's codebook, and the
+# two people who check the coder against it, are the research team's.
+name: responses
+version: 1
+unit: replies-to-violations
+placeholder: true
+categories:
+  - id: correction
+    definition: >-
+      It pushes back on what it replies to: says it's wrong, unkind or against the community's
+      norms, or asks the writer to change it.
+  - id: agreement
+    definition: It agrees with or adds to what it replies to.
+  - id: other
+    definition: Anything else, such as a question or a change of subject.

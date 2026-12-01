@@ -135,3 +135,19 @@ test("by arm and source: how many were scheduled, written, and answered by anyon
     },
   ]);
 });
+
+test("with codes, correctors are the people whose reply was coded a correction", () => {
+  const replies = [
+    reply("p1", "stand-in", "post_1"),
+    reply("p2", "stand-in", "post_1"),
+    reply("p3", "stand-in", "post_1"),
+  ];
+  const codes = new Map([
+    [replies[0]?.id ?? "", "correction"],
+    [replies[1]?.id ?? "", "agreement"],
+  ]);
+  const [row] = responses(worlds[1] ?? worlds[0]!, [violation({})], replies, codes);
+  expect(row).toMatchObject({ repliers: 3, correctors: 1 });
+  const [plain] = responses(worlds[1] ?? worlds[0]!, [violation({})], replies);
+  expect(plain?.correctors).toBeNull();
+});

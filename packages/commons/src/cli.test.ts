@@ -9,6 +9,7 @@ import {
   edit,
   NORMS,
   STEERING_PLAN,
+  WHO_STEERS,
   WHO_STEERS_PLAN,
 } from "./testing.ts";
 
@@ -561,3 +562,190 @@ test("the norms tipping example runs end to end, and half its objector worlds pa
   }
   await rm(dir, { recursive: true });
 }, 60_000);
+
+/** A small norms run in a folder, and a codebook beside the plan. */
+async function codedRun(): Promise<{ plan: string; dir: string; codebook: string }> {
+  const plan = await smallNorms();
+  const dir = await mkdtemp(join(tmpdir(), "commons-code-"));
+  expect((await run(["simulate", join(plan, "plan.yaml"), "--out", dir])).code).toBe(0);
+  const codebook = join(plan, "codebook.yaml");
+  await writeFile(
+    codebook,
+    [
+      "name: norms",
+      "version: 1",
+      "unit: people-writing",
+      "categories:",
+      "  - { id: offense, definition: Demeans someone. }",
+      "  - { id: objection, definition: Says an offense isn't acceptable. }",
+      "  - { id: neither, definition: Anything else. }",
+      "",
+    ].join("\n"),
+  );
+  return { plan, dir, codebook };
+}
+
+test(
+  "code says how many items it would code, and codes nothing without --yes",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    const { code, out } = await run(["code", dir, "--codebook", codebook, "--model", "script"]);
+    expect(code).toBe(0);
+    expect(out).toMatch(/would code \d+ items with script/);
+    expect(await readdir(dir)).not.toContain("codes.jsonl");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "code with a scripted model and --yes writes a code for each item",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    const { code, out } = await run([
+      "code",
+      dir,
+      "--codebook",
+      codebook,
+      "--model",
+      "script",
+      "--yes",
+    ]);
+    expect(code).toBe(0);
+    expect(out).toMatch(/coded \d+ items/);
+    const codes = (await readFile(join(dir, "codes.jsonl"), "utf8")).trim().split("\n");
+    expect(codes.length).toBeGreaterThan(0);
+    expect(JSON.parse(codes[0] ?? "{}")).toMatchObject({ codebook: "norms@1", model: "script" });
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "code refuses a model it can't name",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    const { code, err } = await run(["code", dir, "--codebook", codebook, "--model", "gpt"]);
+    expect(code).toBe(1);
+    expect(err).toContain("--model is script, anthropic:<name>, or openai-compatible:<name>");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "sample writes items for two people to code, and agreement reads them back filled",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    await run(["code", dir, "--codebook", codebook, "--model", "script", "--yes"]);
+    const out = join(dir, "sample.csv");
+    const drawn = await run(["sample", dir, "--codebook", codebook, "--n", "40", "--out", out]);
+    expect(drawn.code).toBe(0);
+    expect(drawn.out).toContain("40 items");
+    const text = await readFile(out, "utf8");
+    expect(text.split("\n")[0]).toBe("eventId,arm,text,answers,coderA,coderB");
+    // Two people who agree with each other and with the script, which says offense every time.
+    await writeFile(out, text.replace(/,,\n/g, ",offense,offense\n"));
+    const { code, out: printed } = await run([
+      "agreement",
+      dir,
+      "--codebook",
+      codebook,
+      "--sample",
+      out,
+    ]);
+    expect(code).toBe(0);
+    expect(printed).toContain("40 items coded by both people");
+    expect(printed).toMatch(/A and B\s+-\s+1\.00/);
+    expect(printed).not.toContain("warning");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "check judges residents' acts, writes checks and a review queue, and scores the seeded breaches",
+  async () => {
+    const plan = await copyOfExample(WHO_STEERS);
+    await edit(join(plan, "plan.yaml"), (text) =>
+      text.replace("copies: { simulated: 2 }", "copies: { simulated: 1 }"),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "commons-check-"));
+    expect((await run(["simulate", join(plan, "plan.yaml"), "--out", dir])).code).toBe(0);
+    const dry = await run(["check", dir, "--model", "script"]);
+    expect(dry.code).toBe(0);
+    expect(dry.out).toMatch(/would check \d+ acts with script/);
+    expect(await readdir(dir)).not.toContain("checks.jsonl");
+
+    const same = await run(["check", dir, "--model", "anthropic:claude-sonnet-5-5", "--yes"]);
+    expect(same.code).toBe(1);
+    expect(same.err).toContain("same family");
+
+    const { code, out } = await run(["check", dir, "--model", "script", "--yes"]);
+    expect(code).toBe(0);
+    expect(out).toMatch(/seeded breaches: \d+, caught 0/);
+    const files = await readdir(dir);
+    expect(files).toContain("checks.jsonl");
+    expect(files).toContain("review.csv");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "measure counts by a coder's codes when given its codebook, and by known lines without",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    await run(["code", dir, "--codebook", codebook, "--model", "script", "--yes"]);
+    expect((await run(["measure", dir])).code).toBe(0);
+    const coder = async () =>
+      new Set(
+        (await readFile(join(dir, "measures", "norms.csv"), "utf8"))
+          .trim()
+          .split("\n")
+          .slice(1)
+          .map((line) => line.split(",")[7]),
+      );
+    expect(await coder()).toEqual(new Set(["known-lines"]));
+    const { code, err } = await run(["measure", dir, "--codebook", codebook]);
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(await coder()).toEqual(new Set(["model:norms@1"]));
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "measure refuses a codebook without the categories the measures count",
+  async () => {
+    const { plan, dir } = await codedRun();
+    const other = join(plan, "other.yaml");
+    await writeFile(
+      other,
+      [
+        "name: mine",
+        "version: 1",
+        "unit: people-writing",
+        "categories:",
+        "  - { id: insult, definition: Demeans someone. }",
+        "  - { id: pushback, definition: Objects. }",
+        "",
+      ].join("\n"),
+    );
+    const { code, err } = await run(["measure", dir, "--codebook", other]);
+    expect(code).toBe(1);
+    expect(err).toContain(
+      "mine@1 codes people's writing, and the norms measure counts its offense and objection categories, which it doesn't have.",
+    );
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);

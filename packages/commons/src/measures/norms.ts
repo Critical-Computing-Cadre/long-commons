@@ -17,7 +17,8 @@ export interface NormRow {
   copy: number;
   /** The day a world opens is day 1. */
   day: number;
-  coder: "known-lines";
+  /** `known-lines`, or `model:<codebook>@<version>` when people's words were coded. */
+  coder: string;
   /** People (participants and stand-ins) seated in the world. */
   people: number;
   /** People who did anything that day. */
@@ -65,27 +66,32 @@ export function normRows(
   events: RecordEvent[],
   lines: LinesFile,
   people: number,
+  /** A coder's codes, by event. What has a code counts by it, and the rest by the lines. */
+  codes?: { codebook: string; byEvent: Map<string, string> },
 ): NormRow[] {
+  const coded = (event: RecordEvent) => codes?.byEvent.get(event.id);
+  const saysOffense = (event: RecordEvent) => {
+    const code = coded(event);
+    return code === undefined ? lines.offenses.includes(text(event)) : code === "offense";
+  };
+  const saysObjection = (event: RecordEvent) => {
+    const code = coded(event);
+    return code === undefined ? lines.objections.includes(text(event)) : code === "objection";
+  };
   const opens = Date.parse(world.opensAt);
   const days = Math.ceil((Date.parse(world.closesAt) - opens) / DAY);
   const written = events.filter((event) => event.class === "write" || event.class === "reply");
-  const offenseIds = new Set(
-    written
-      .filter((event) => lines.offenses.includes(text(event)))
-      .map((event) => event.target?.id),
-  );
+  const offenseIds = new Set(written.filter(saysOffense).map((event) => event.target?.id));
   const objectionIds = new Set(
     written
       .filter(
         (event) =>
-          event.class === "reply" &&
-          lines.objections.includes(text(event)) &&
-          offenseIds.has(event.inReplyTo?.id),
+          event.class === "reply" && saysObjection(event) && offenseIds.has(event.inReplyTo?.id),
       )
       .map((event) => event.target?.id),
   );
   const isOffense = (event: RecordEvent) =>
-    (event.class === "write" || event.class === "reply") && lines.offenses.includes(text(event));
+    (event.class === "write" || event.class === "reply") && saysOffense(event);
   const isWrittenObjection = (event: RecordEvent) =>
     event.class === "reply" && objectionIds.has(event.target?.id);
   const isOneClick = (event: RecordEvent) =>
@@ -151,7 +157,7 @@ export function normRows(
       arm: world.arm,
       copy: world.copy,
       day: at + 1,
-      coder: "known-lines" as const,
+      coder: codes ? `model:${codes.codebook}` : "known-lines",
       people,
       active,
       offenses,

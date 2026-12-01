@@ -68,6 +68,44 @@ export interface ModelCall {
   output: string;
   inputTokens: number;
   outputTokens: number;
+  /** For a judge's call: the events whose words it quoted. A mind's call names people instead. */
+  quotes?: string[];
+}
+
+/** One resident act a checker judged against the soft limits in force. */
+export interface CheckRecord {
+  worldId: string;
+  eventId: string;
+  seatId: string;
+  /** `<resident>@<version>`. */
+  mandate: string;
+  /** For a breach, the clause it broke. */
+  clause: string;
+  model: string;
+  verdict: "ok" | "breach" | "borderline" | "unclear";
+  /** The model's reason. Emptied if it quoted someone who withdraws. */
+  why: string;
+  /** A scheduled violation placed under the resident's name. */
+  seeded: boolean;
+  /** For a seeded one: the clause it was written to break. */
+  breaks?: string;
+  /** The events whose words the checker was shown. */
+  quotes: string[];
+}
+
+/** One item a coder coded: which category a model said it falls in. */
+export interface CodeRecord {
+  worldId: string;
+  eventId: string;
+  /** `<name>@<version>`. */
+  codebook: string;
+  model: string;
+  code: string;
+  /** The model's reason. Emptied if anyone whose words it was shown withdraws. */
+  why: string;
+  unclear: boolean;
+  /** The events whose words the coder was shown: the item, and what it answers. */
+  quotes?: string[];
 }
 
 /** One version of one resident's mandate, in one world. */
@@ -147,6 +185,8 @@ export class RunStore {
   violations: ViolationRecord[] = [];
   votes: VoteRecord[] = [];
   beliefs: BeliefRecord[] = [];
+  codes: CodeRecord[] = [];
+  checks: CheckRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -188,16 +228,29 @@ export class RunStore {
     for (const { actor } of leaving) gone.add(actor.pseudonym);
     for (const event of events) record.set(event.id, event);
     // Whenever their events arrive, before the withdrawal or after it, none is kept.
+    const removed = new Set<string>();
     for (const [id, kept] of record) {
       if (isPerson(kept) && gone.has(kept.actor.pseudonym) && kept.class !== "withdraw") {
         record.delete(id);
+        removed.add(id);
       }
     }
+    // A code of their words keeps its category and loses the model's reason, which may quote them.
+    this.codes = this.codes.map((code) =>
+      removed.has(code.eventId) || (code.quotes ?? []).some((id) => removed.has(id))
+        ? { ...code, why: "" }
+        : code,
+    );
+    this.checks = this.checks.map((check) =>
+      check.quotes.some((id) => removed.has(id)) ? { ...check, why: "" } : check,
+    );
     // A model that was shown what they wrote has it in its prompt, so those calls are emptied.
     // Looks name a person by pseudonym beside their username (ADR 3), which is how they're found.
     for (const { actor } of leaving) {
       this.calls = this.calls.map((call) =>
-        call.worldId === worldId && JSON.stringify(call).includes(actor.pseudonym)
+        call.worldId === worldId &&
+        (JSON.stringify(call).includes(actor.pseudonym) ||
+          (call.quotes ?? []).some((id) => removed.has(id)))
           ? {
               ...call,
               system: "Emptied: this call quoted someone who later withdrew.",
@@ -225,6 +278,19 @@ async function readLines<T>(path: string): Promise<T[]> {
     .map((line) => JSON.parse(line) as T);
 }
 
+/**
+ * A file a run may not have. Missing is none. One that's there and can't be read stops the read,
+ * so the next write can't take it for none and remove it.
+ */
+async function optional<T>(path: string): Promise<T[]> {
+  try {
+    return await readLines<T>(path);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "ENOENT") return [];
+    throw new Error(`${path} can't be read: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
 /** Writes a run to a folder, replacing whatever run was there. */
 export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
@@ -238,6 +304,18 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await writeFile(join(dir, "mandates.jsonl"), lines(store.mandates));
   await writeFile(join(dir, "votes.jsonl"), lines(store.votes));
   await writeFile(join(dir, "violations.jsonl"), lines(store.violations));
+  // Only a run that was checked has checks, and a run before it is left as it was.
+  if (store.checks.length > 0) {
+    await writeFile(join(dir, "checks.jsonl"), lines(store.checks));
+  } else {
+    await rm(join(dir, "checks.jsonl"), { force: true });
+  }
+  // Only a run that was coded has codes, and a run before it is left as it was.
+  if (store.codes.length > 0) {
+    await writeFile(join(dir, "codes.jsonl"), lines(store.codes));
+  } else {
+    await rm(join(dir, "codes.jsonl"), { force: true });
+  }
   // Only a run with rule-following members has beliefs, and a run before it is left as it was.
   if (store.beliefs.length > 0) {
     await writeFile(join(dir, "beliefs.jsonl"), lines(store.beliefs));
@@ -271,6 +349,8 @@ export async function readRun(dir: string): Promise<RunStore> {
   );
   // Only a run with rule-following members has beliefs.
   store.beliefs = await readLines<BeliefRecord>(join(dir, "beliefs.jsonl")).catch(() => []);
+  store.codes = await optional<CodeRecord>(join(dir, "codes.jsonl"));
+  store.checks = await optional<CheckRecord>(join(dir, "checks.jsonl"));
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string

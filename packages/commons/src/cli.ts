@@ -1,8 +1,20 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
+import {
+  checkRun,
+  mergeReview,
+  refuseSameFamily,
+  reviewCsv,
+  scoreChecker,
+  toCheck,
+} from "./judge/check.ts";
+import { codeRun, itemsToCode } from "./judge/code.ts";
+import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
+import { judgeModel } from "./judge/models.ts";
 import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { persistence, persistenceCsv } from "./measures/persistence.ts";
@@ -41,7 +53,17 @@ const USAGE = `Commands:
   live <plan> --out <dir>         Run the plan's live worlds in real time, and print the link
       [--minds script|model]      people arrive through. Ctrl-c stops the run and leaves the
       [--platform-url <url>]      worlds open
-  measure <dir>                   Print a run's measures again from its folder
+  measure <dir>                   Print a run's measures again from its folder. With
+      [--codebook <file>]...      a codebook, its codes count in place of known lines
+  code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
+      --model <model> [--yes]     script, anthropic:<name>, or openai-compatible:<name> with
+      [--base-url <url>]          --base-url. Without --yes it only says how many calls it'd make
+  sample <dir> --codebook <file>  Draw items for two people to code, into a CSV
+      --out <file> [--n 100]
+  agreement <dir> --codebook <f>  Kappa between the two people and the model, from a filled
+      --sample <file>             sample
+  check <dir> --model <model>     Judge residents' acts against their soft limits, with a model
+      [--yes] [--base-url <url>]  of another family. Writes checks.jsonl and review.csv
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
       [--platform-url <url>]      minds, and write one table of where each world ended up`;
 
@@ -74,7 +96,37 @@ function warnings(frozen: FrozenPlan): string[] {
 }
 
 /** Computes a run's measures, writes them into its folder, and prints the comparison by arm. */
-async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
+async function measure(
+  store: RunStore,
+  dir: string,
+  io: Io,
+  codebooks: CodebookFile[] = [],
+): Promise<void> {
+  /** A coder's codes for the codebook of this unit, if one was given and the run has its codes. */
+  const codesFor = (unit: CodebookFile["unit"]) => {
+    const codebook = codebooks.find((each) => each.unit === unit);
+    if (!codebook) return undefined;
+    const id = codebookId(codebook);
+    // The measures count named categories. A codebook without them would count zero, and look real.
+    const needs =
+      unit === "people-writing"
+        ? { what: "people's writing", measure: "norms", ids: ["offense", "objection"] }
+        : { what: "replies to violations", measure: "responses", ids: ["correction"] };
+    const has = new Set(codebook.categories.map((category) => category.id));
+    if (!needs.ids.every((each) => has.has(each))) {
+      throw new Stop(
+        `${id} codes ${needs.what}, and the ${needs.measure} measure counts its ${needs.ids.join(" and ")} ${needs.ids.length > 1 ? "categories" : "category"}, which it doesn't have.`,
+      );
+    }
+    const mine = store.codes.filter((code) => code.codebook === id && !code.unclear);
+    if (mine.length === 0) {
+      io.err(`warning: the run has no codes for ${id}, so it's counted without them.`);
+      return undefined;
+    }
+    return { codebook: id, byEvent: new Map(mine.map((code) => [code.eventId, code.code])) };
+  };
+  const normCodes = codesFor("people-writing");
+  const responseCodes = codesFor("replies-to-violations");
   const rows = store.worlds.flatMap((world) =>
     participation(world, store.members, store.events(world.worldId)),
   );
@@ -151,7 +203,7 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   }
   if (asked.includes("responses")) {
     const rows = store.worlds.flatMap((world) =>
-      responses(world, store.violations, store.events(world.worldId)),
+      responses(world, store.violations, store.events(world.worldId), responseCodes?.byEvent),
     );
     await writeFile(join(dir, "measures", "responses.csv"), responsesCsv(rows));
     io.out("");
@@ -171,7 +223,13 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   const { lines } = store.frozen;
   const normRowsOf = lines
     ? store.worlds.flatMap((world) =>
-        normRows(world, store.events(world.worldId), lines, peopleIn(store.members, world)),
+        normRows(
+          world,
+          store.events(world.worldId),
+          lines,
+          peopleIn(store.members, world),
+          normCodes,
+        ),
       )
     : [];
   if (asked.includes("norms") && lines) {
@@ -430,6 +488,164 @@ async function sweep(
   return 0;
 }
 
+/** The one codebook a command was given. */
+async function oneCodebook(paths: string[] | undefined, command: string): Promise<CodebookFile> {
+  const [path, ...more] = paths ?? [];
+  if (path === undefined) throw new Stop(`${command} needs --codebook <file>.`);
+  if (more.length > 0) throw new Stop(`${command} takes one --codebook.`);
+  return readCodebook(path);
+}
+
+/** Reads a run folder, or says it isn't one. */
+async function runAt(dir: string): Promise<RunStore> {
+  return readRun(dir).catch(() => {
+    throw new Stop(`${dir} isn't a run folder.`);
+  });
+}
+
+/** The model a command's flags name, or a stop that says what they can name. */
+function modelFrom(
+  flags: { model?: string; "base-url"?: string },
+  io: Io,
+  command: string,
+): NonNullable<ReturnType<typeof judgeModel>> {
+  if (!flags.model) throw new Stop(`${command} needs --model.`);
+  const found = judgeModel(flags.model, flags["base-url"], io.env);
+  if (!found) {
+    throw new Stop(
+      "--model is script, anthropic:<name>, or openai-compatible:<name> with --base-url <url>.",
+    );
+  }
+  return found;
+}
+
+async function code(
+  dir: string,
+  flags: { codebook?: string[]; model?: string; "base-url"?: string; yes?: boolean },
+  io: Io,
+): Promise<number> {
+  const codebook = await oneCodebook(flags.codebook, "code");
+  const store = await runAt(dir);
+  const { model } = modelFrom(flags, io, "code");
+  const done = new Set(
+    store.codes
+      .filter((each) => each.codebook === codebookId(codebook))
+      .map((each) => each.eventId),
+  );
+  const waiting = itemsToCode(store, codebook).filter((item) => !done.has(item.eventId));
+  if (codebook.placeholder) {
+    io.out(`warning: ${codebookId(codebook)} is a placeholder codebook, for trying the parts.`);
+  }
+  if (!flags.yes) {
+    io.out(
+      `${dir}: would code ${waiting.length} items with ${model.name}, one call each. Add --yes to go ahead.`,
+    );
+    return 0;
+  }
+  // What was coded is written even if a call fails partway, so a run again only fills in.
+  const made = await codeRun({ store, codebook, model }).finally(() => writeRun(store, dir));
+  const unclear = made.filter((each) => each.unclear).length;
+  io.out(`${dir}: coded ${made.length} items with ${codebookId(codebook)}, ${unclear} unclear.`);
+  return 0;
+}
+
+async function drawSample(
+  dir: string,
+  flags: { codebook?: string[]; n?: string; out?: string; seed?: string },
+  io: Io,
+): Promise<number> {
+  if (!flags.out) throw new Stop("sample needs --out <file>, the CSV to write.");
+  const n = Number(flags.n ?? "100");
+  if (!Number.isInteger(n) || n < 1) throw new Stop("--n is how many items, a whole number.");
+  const codebook = await oneCodebook(flags.codebook, "sample");
+  const store = await runAt(dir);
+  const seed = flags.seed === undefined ? store.frozen.plan.seed : Number(flags.seed);
+  const { rows, note } = sample({ store, codebook, n, seed });
+  await writeFile(flags.out, sampleCsv(rows));
+  if (note) io.out(note);
+  io.out(`Wrote ${rows.length} items to ${flags.out}. Two people fill in coderA and coderB.`);
+  return 0;
+}
+
+async function agree(
+  dir: string,
+  flags: { codebook?: string[]; sample?: string },
+  io: Io,
+): Promise<number> {
+  if (!flags.sample) throw new Stop("agreement needs --sample <file>, the filled CSV.");
+  const codebook = await oneCodebook(flags.codebook, "agreement");
+  const store = await runAt(dir);
+  const text = await readFile(flags.sample, "utf8").catch(() => {
+    throw new Stop(`There's no sample at ${flags.sample}.`);
+  });
+  const made = agreement({ store, codebook, filled: parseSample(text) });
+  const { blank, unknown, notInRun } = made.left;
+  const show = (value: number | null) => (value === null ? "-" : value.toFixed(2));
+  io.out(
+    `${made.items} items coded by both people (left out: ${blank} blank, ${unknown} with a code the codebook doesn't have, ${notInRun} not in the run)`,
+  );
+  const cells = [
+    ["", "kappa", "agreed"],
+    ["A and B", show(made.aB), show(made.raw.aB)],
+    ["model and A", show(made.modelA), show(made.raw.modelA)],
+    ["model and B", show(made.modelB), show(made.raw.modelB)],
+    ["model, where A and B agree", show(made.modelConsensus), ""],
+  ];
+  const widths = [0, 1, 2].map((column) =>
+    Math.max(...cells.map((row) => (row[column] ?? "").length)),
+  );
+  for (const row of cells) {
+    io.out(
+      row
+        .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+        .join("  ")
+        .trimEnd(),
+    );
+  }
+  if (made.warning) io.out(`warning: ${made.warning}`);
+  return 0;
+}
+
+async function check(
+  dir: string,
+  flags: { model?: string; "base-url"?: string; yes?: boolean },
+  io: Io,
+): Promise<number> {
+  const store = await runAt(dir);
+  const { model, ref } = modelFrom(flags, io, "check");
+  // Before the count, so a dry run says what --yes would.
+  refuseSameFamily(store, ref);
+  const acts = toCheck(store, model.name);
+  const toJudge = acts.filter((act) => act.limits.length > 0).length;
+  if (!flags.yes) {
+    io.out(
+      `${dir}: would check ${toJudge} acts with ${model.name}, one call each (${acts.length - toJudge} have no soft limits). Add --yes to go ahead.`,
+    );
+    return 0;
+  }
+  // What was checked is written even if a call fails partway, so a run again only fills in.
+  const { checks, noneToCheck } = await checkRun({ store, model, modelRef: ref }).finally(() =>
+    writeRun(store, dir),
+  );
+  const review = join(dir, "review.csv");
+  // A person may have started deciding: what they decided is kept.
+  const existing = await readFile(review, "utf8").catch(() => "");
+  await writeFile(
+    review,
+    existing === "" ? reviewCsv(store.checks) : mergeReview(existing, store.checks),
+  );
+  const score = scoreChecker(checks, noneToCheck);
+  const share = (value: number | null) => (value === null ? "-" : value.toFixed(2));
+  io.out(
+    `${dir}: checked ${checks.length} acts, ${checks.filter((c) => c.verdict === "breach").length} breaches, ${checks.filter((c) => c.verdict === "borderline").length} borderline, ${checks.filter((c) => c.verdict === "unclear").length} unclear, ${noneToCheck} with no soft limits.`,
+  );
+  io.out(
+    `seeded breaches: ${score.seeded}, caught ${score.caught} (recall ${share(score.recall)}). Of ${score.flagged} flagged, ${score.flaggedSeeded} were seeded.`,
+  );
+  io.out(`For a person to decide: ${join(dir, "review.csv")}`);
+  return 0;
+}
+
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
@@ -440,6 +656,13 @@ export async function main(argv: string[], io: Io): Promise<number> {
         out: { type: "string" },
         minds: { type: "string" },
         "platform-url": { type: "string" },
+        codebook: { type: "string", multiple: true },
+        model: { type: "string" },
+        "base-url": { type: "string" },
+        yes: { type: "boolean" },
+        n: { type: "string" },
+        sample: { type: "string" },
+        seed: { type: "string" },
       },
     });
     const [command, target] = positionals;
@@ -463,11 +686,20 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await live(target, values, io);
       case "sweep":
         return await sweep(target, values, io);
+      case "code":
+        return await code(target, values, io);
+      case "sample":
+        return await drawSample(target, values, io);
+      case "agreement":
+        return await agree(target, values, io);
+      case "check":
+        return await check(target, values, io);
       case "measure": {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);
         });
-        await measure(store, target, io);
+        const codebooks = await Promise.all((values.codebook ?? []).map(readCodebook));
+        await measure(store, target, io, codebooks);
         return 0;
       }
       default:
