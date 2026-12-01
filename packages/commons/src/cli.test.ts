@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -479,6 +479,36 @@ test("persistence is written for a line that pauses its residents", async () => 
   expect(rows).toHaveLength(1 + 4);
   expect(rows.filter((row) => row.includes(",true,"))).toHaveLength(2);
   expect(out).toContain("Before and after the residents were paused");
+  await rm(dir, { recursive: true });
+  await rm(plan, { recursive: true });
+});
+
+test("sweep runs every point of a grid and writes one steady table", async () => {
+  const plan = await smallNorms();
+  await writeFile(
+    join(plan, "small-sweep.yaml"),
+    'plan: plan.yaml\ngrid:\n  "rules.start.belief": [0.1, 0.9]\n',
+  );
+  const dir = await mkdtemp(join(tmpdir(), "commons-sweep-"));
+  const { code, out } = await run(["sweep", join(plan, "small-sweep.yaml"), "--out", dir]);
+  expect(code).toBe(0);
+  expect(out).toContain("2 points, 6 worlds");
+  expect((await readdir(dir)).sort()).toEqual(["norms.csv", "points.jsonl", "steady.csv"]);
+  await rm(dir, { recursive: true });
+  await rm(plan, { recursive: true });
+});
+
+test("sweep names a bad point and runs nothing", async () => {
+  const plan = await smallNorms();
+  await writeFile(
+    join(plan, "bad.yaml"),
+    'plan: plan.yaml\ngrid:\n  "rules.mix.samritan": [0.1]\n',
+  );
+  const dir = await mkdtemp(join(tmpdir(), "commons-sweep-"));
+  const { code, err } = await run(["sweep", join(plan, "bad.yaml"), "--out", dir]);
+  expect(code).toBe(1);
+  expect(err).toContain("point 1 (rules.mix.samritan=0.1)");
+  expect(await readdir(dir)).toEqual([]);
   await rm(dir, { recursive: true });
   await rm(plan, { recursive: true });
 });

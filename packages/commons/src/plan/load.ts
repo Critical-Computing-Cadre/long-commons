@@ -448,3 +448,84 @@ function partsProblems(parts: Parts): string[] {
   }
   return problems;
 }
+
+const PARTS = [
+  "plan",
+  "residents",
+  "mandate",
+  "menu",
+  "standIns",
+  "violations",
+  "rules",
+  "lines",
+] as const;
+type PartName = (typeof PARTS)[number];
+const SCHEMAS: Record<PartName, z.ZodType> = {
+  plan: Plan,
+  residents: ResidentFile,
+  mandate: MandateFile,
+  menu: MenuFile,
+  standIns: StandInFile,
+  violations: ViolationsFile,
+  rules: RulesFile,
+  lines: LinesFile,
+};
+
+/**
+ * A copy of a frozen plan with values set at dotted paths, such as `rules.mix.samaritan` or
+ * `plan.arms.few.residents`, checked as `loadPlan` checks a plan and versioned again. Throws
+ * `PlanProblems` naming each bad path. The plan it's given is left as it was.
+ */
+export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>): FrozenPlan {
+  const { version: _, ...parts } = frozen;
+  const raw = structuredClone(parts) as Record<PartName, unknown>;
+  const problems: string[] = [];
+  for (const [path, value] of Object.entries(changes)) {
+    const [part, ...keys] = path.split(".");
+    const last = keys.pop();
+    if (!PARTS.includes(part as PartName) || last === undefined) {
+      problems.push(
+        `${path}: a path starts with plan, residents, mandate, menu, standIns, violations, rules or lines.`,
+      );
+      continue;
+    }
+    let at: unknown = raw[part as PartName];
+    let walked = part ?? "";
+    for (const key of [undefined, ...keys]) {
+      if (key !== undefined) {
+        walked = `${walked}.${key}`;
+        at = (at as Record<string, unknown>)[key];
+      }
+      if (at === null || typeof at !== "object") break;
+    }
+    if (at === null || typeof at !== "object") {
+      problems.push(`${path}: there's nothing at ${walked}.`);
+      continue;
+    }
+    (at as Record<string, unknown>)[last] = value;
+  }
+  if (problems.length > 0) throw new PlanProblems(problems);
+
+  const parsed: Record<string, unknown> = {};
+  for (const part of PARTS) {
+    if (raw[part] === null) {
+      parsed[part] = null;
+      continue;
+    }
+    const result = SCHEMAS[part].safeParse(raw[part]);
+    if (result.success) {
+      parsed[part] = result.data;
+      continue;
+    }
+    for (const issue of result.error.issues) {
+      const keys = issue.code === "unrecognized_keys" ? ` (${issue.keys.join(", ")})` : "";
+      const where = issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
+      problems.push(`${part}: ${where}${issue.message}${keys}`);
+    }
+  }
+  if (problems.length > 0) throw new PlanProblems(problems);
+  const next = parsed as Omit<FrozenPlan, "version">;
+  problems.push(...partsProblems(next));
+  if (problems.length > 0) throw new PlanProblems(problems);
+  return { ...next, version: versionOf(next) };
+}
