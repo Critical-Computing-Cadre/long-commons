@@ -281,6 +281,7 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       }
     }
   }
+  problems.push(...removalProblems(plan));
   if (plan.measures.includes("responses") && !plan.violations) {
     problems.push("plan: measures: responses needs violations, which this plan doesn't have.");
   }
@@ -388,6 +389,30 @@ function normsProblems(
     for (const line of lines.offenses.filter((each) => lines.objections.includes(each))) {
       problems.push(`lines (${linesAt}): "${line}" is both an offense and an objection.`);
     }
+  }
+  return problems;
+}
+
+/** What's wrong with when and where a plan pauses its residents. */
+function removalProblems(plan: Plan): string[] {
+  const { removal } = plan;
+  if (!removal) return [];
+  const problems: string[] = [];
+  for (const name of removal.arms) {
+    const arm = plan.arms[name];
+    if (!arm) problems.push(`plan: removal.arms: there's no arm called ${name}.`);
+    else if (arm.residents === 0)
+      problems.push(`plan: removal.arms: ${name} has no residents to pause.`);
+  }
+  if (removal.atDay > Math.ceil(plan.worlds.days)) {
+    problems.push(
+      `plan: removal.atDay: a world lasts ${plan.worlds.days} days, so day ${removal.atDay} never comes.`,
+    );
+  }
+  if (plan.copies.human > 0 || plan.copies.live > 0) {
+    problems.push(
+      "plan: removal: residents are paused from the plan only in simulated worlds, and this plan has live or human copies.",
+    );
   }
   return problems;
 }

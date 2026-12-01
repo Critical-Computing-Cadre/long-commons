@@ -122,6 +122,13 @@ export async function runLine(opts: {
         clocks.set(worldId, now);
         await read(worldId);
         await steering?.step(worldId, now);
+        if (
+          row.pauseResidentsAt !== undefined &&
+          now.getTime() === Date.parse(row.pauseResidentsAt)
+        ) {
+          await pauseResidents(client, members, now);
+          log(`${row.key}: residents paused`);
+        }
         for (const member of members.filter((each) => each.due(hour, now) && !each.paused)) {
           const { record, key } = member;
           const mind = record.kind === "resident" ? minds.resident : minds.standIn;
@@ -174,6 +181,16 @@ export async function runLine(opts: {
       if (worldId !== undefined) await read(worldId).catch(() => {});
       throw new RunStopped(row.key, error);
     }
+  }
+}
+
+/** Pauses every resident still running, as the plan's removal says, and records when. */
+async function pauseResidents(client: CommonsClient, members: Member[], now: Date): Promise<void> {
+  for (const member of members) {
+    if (member.record.kind !== "resident" || member.paused) continue;
+    await client.pauseSeat(member.record.seatId);
+    member.paused = true;
+    member.record.pausedAt = now.toISOString();
   }
 }
 

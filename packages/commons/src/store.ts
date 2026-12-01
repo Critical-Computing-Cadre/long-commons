@@ -28,6 +28,8 @@ export interface MemberRecord {
   mandate: string | null;
   /** For a resident: `operator`, or the pseudonym of the person it's a delegate for. */
   owner?: string;
+  /** For a resident paused by the plan's removal: when. */
+  pausedAt?: string;
   /** For a stand-in that follows a norms line's rules: its type and thresholds, as drawn. */
   traits?: Traits;
 }

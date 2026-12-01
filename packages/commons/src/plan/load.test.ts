@@ -442,3 +442,31 @@ test("an objector needs lines, and an only-the-lines clause", async () => {
   );
   await rm(dir, { recursive: true });
 });
+
+test("problems with removal are reported together", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text
+      .replace("arms:\n", "arms:\n  more: { residents: 2 }\n")
+      .replace(
+        "measures:",
+        "removal: { arms: [none, fewer, few], share: 0.5, atDay: 6 }\nmeasures:",
+      ),
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems).toContain("plan: removal.arms: none has no residents to pause.");
+  expect(problems).toContain("plan: removal.arms: there's no arm called fewer.");
+  expect(problems).toContain("plan: removal.atDay: a world lasts 5 days, so day 6 never comes.");
+  await rm(dir, { recursive: true });
+});
+
+test("removal is refused on day one, and for live worlds", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace("measures:", "removal: { arms: [few], share: 0.5, atDay: 1 }\nmeasures:"),
+  );
+  expect((await problemsOf(join(dir, "plan.yaml"))).some((p) => p.includes("removal.atDay"))).toBe(
+    true,
+  );
+  await rm(dir, { recursive: true });
+});

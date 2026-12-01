@@ -541,3 +541,45 @@ test("a copy draws the same people in every arm, and a run draws them the same t
     traits(one, key(one, "few-s2")),
   );
 });
+
+test("residents of a world under removal take no turns from the day they're paused", async () => {
+  const frozen = await loadPlan(NORMS_PLAN);
+  frozen.plan.arms = { few: { residents: 2, values: {}, steering: "nobody" } };
+  frozen.plan.copies.simulated = 2;
+  frozen.plan.worlds.days = 4;
+  frozen.plan.removal = { arms: ["few"], share: 0.5, atDay: 3 };
+  const turns: { seat: string; at: Date }[] = [];
+  const watch: Mind = {
+    async takeTurn(turn) {
+      turns.push({ seat: turn.seat.id, at: turn.now });
+    },
+  };
+  const store = new RunStore(frozen);
+  const pauses: string[] = [];
+  const { client } = fakeClient((send) => (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/pause")) pauses.push(path);
+    return send(request);
+  });
+  await runLine({ frozen, client, minds: { resident: watch, standIn: watch }, store });
+
+  const paused = store.worlds.find((world) => world.key === "few-s1");
+  const kept = store.worlds.find((world) => world.key === "few-s2");
+  const pauseAt = Date.parse(paused?.pauseResidentsAt ?? "");
+  const residentsOf = (worldId: string | undefined) =>
+    store.members.filter((m) => m.kind === "resident" && m.worldId === worldId);
+  for (const member of residentsOf(paused?.worldId)) {
+    expect(member.pausedAt).toBe(paused?.pauseResidentsAt);
+    const mine = turns.filter((turn) => turn.seat === member.seatId);
+    expect(mine.some((turn) => turn.at.getTime() < pauseAt)).toBe(true);
+    expect(mine.some((turn) => turn.at.getTime() >= pauseAt)).toBe(false);
+    expect(pauses.some((path) => path.includes(`/seats/${member.seatId}/pause`))).toBe(true);
+  }
+  for (const member of residentsOf(kept?.worldId)) {
+    expect(member.pausedAt).toBeUndefined();
+    expect(pauses.some((path) => path.includes(member.seatId))).toBe(false);
+    expect(turns.some((turn) => turn.seat === member.seatId && turn.at.getTime() >= pauseAt)).toBe(
+      true,
+    );
+  }
+});
