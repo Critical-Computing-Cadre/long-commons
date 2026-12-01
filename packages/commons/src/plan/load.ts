@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { counts, RulesFile } from "@long-commons/norms";
 import { parse } from "yaml";
 import type { z } from "zod";
 import { cedarEngine } from "../gate/policy.ts";
 import { checkMenu, MenuFile } from "../mandates/menu.ts";
 import { ViolationsFile } from "../violations/schedule.ts";
-import { MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
+import { LinesFile, MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
 
 /** A plan with the files it points to, read and checked, and a version that names exactly this content. */
 export interface FrozenPlan {
@@ -19,6 +20,10 @@ export interface FrozenPlan {
   standIns: StandInFile;
   /** Scheduled violations, for a plan with them. */
   violations: ViolationsFile | null;
+  /** The rules its stand-ins follow, for a norms line. */
+  rules: RulesFile | null;
+  /** What tells an offense from an objection, for a norms line. */
+  lines: LinesFile | null;
   version: string;
 }
 
@@ -48,7 +53,7 @@ function sorted(value: unknown): unknown {
 }
 
 export function versionOf(parts: Omit<FrozenPlan, "version">): string {
-  const { residents, mandate, menu, standIns, violations } = parts;
+  const { residents, mandate, menu, standIns, violations, rules, lines } = parts;
   // What a plan from before steering couldn't say is left out when it's the default, so such a
   // plan keeps the version it always had.
   const { delegates, ...residentsBlock } = parts.plan.residents;
@@ -72,6 +77,8 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
           standIns,
           ...(menu ? [menu] : []),
           ...(violations ? [violations] : []),
+          ...(rules ? [rules] : []),
+          ...(lines ? [lines] : []),
         ]),
       ),
     )
@@ -238,6 +245,17 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       );
     }
   }
+  const rulesAt = plan.norms?.rules;
+  const rules =
+    rulesAt === undefined
+      ? null
+      : await readInto(beside(rulesAt), `rules (${rulesAt})`, RulesFile, problems);
+  const linesAt = plan.norms?.lines;
+  const lines =
+    linesAt === undefined
+      ? null
+      : await readInto(beside(linesAt), `lines (${linesAt})`, LinesFile, problems);
+  problems.push(...normsProblems(plan, rules ?? null, lines ?? null, rulesAt, linesAt));
   if (plan.measures.includes("responses") && !plan.violations) {
     problems.push("plan: measures: responses needs violations, which this plan doesn't have.");
   }
@@ -304,10 +322,47 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     menu === undefined ||
     !standIns ||
     violations === undefined ||
+    rules === undefined ||
+    lines === undefined ||
     problems.length > 0
   ) {
     throw new PlanProblems(problems);
   }
-  const parts = { plan, residents, mandate, menu, standIns, violations };
+  const parts = { plan, residents, mandate, menu, standIns, violations, rules, lines };
   return { ...parts, version: versionOf(parts) };
+}
+
+/** What's wrong with a plan's rules and lines, and with how the plan uses them. */
+function normsProblems(
+  plan: Plan,
+  rules: RulesFile | null,
+  lines: LinesFile | null,
+  rulesAt: string | undefined,
+  linesAt: string | undefined,
+): string[] {
+  const problems: string[] = [];
+  for (const measure of ["norms", "persistence"] as const) {
+    if (plan.measures.includes(measure) && !plan.norms) {
+      problems.push(`plan: measures: ${measure} needs a norms block: the rules and the lines.`);
+    }
+  }
+  if (plan.norms && (plan.copies.human > 0 || plan.copies.live > 0)) {
+    problems.push(
+      "plan: norms: stand-ins that follow rules are only seated in simulated worlds, and this plan has live or human copies.",
+    );
+  }
+  if (rules) {
+    const { trolls, samaritans } = counts(rules, plan.worlds.size);
+    if (trolls + samaritans > plan.worlds.size) {
+      problems.push(
+        `rules (${rulesAt}): mix: ${trolls} trolls and ${samaritans} Samaritans make ${trolls + samaritans}, and a world has ${plan.worlds.size} people.`,
+      );
+    }
+  }
+  if (lines) {
+    for (const line of lines.offenses.filter((each) => lines.objections.includes(each))) {
+      problems.push(`lines (${linesAt}): "${line}" is both an offense and an objection.`);
+    }
+  }
+  return problems;
 }

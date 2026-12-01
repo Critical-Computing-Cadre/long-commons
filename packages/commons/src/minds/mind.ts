@@ -1,4 +1,5 @@
 import type { CatalogAction, SeatKind } from "@long-commons/contract";
+import type { Traits } from "@long-commons/norms";
 import type { GateResult } from "../gate/gate.ts";
 
 /** One visit by one member: what it is, what it can do, and the two ways through the gate. */
@@ -11,6 +12,8 @@ export interface Turn {
   instructions?: string[];
   /** For a person who owns a delegate: the delegate's username. */
   owns?: string;
+  /** A rule-following stand-in's type and thresholds. */
+  traits?: Traits;
   /** The world's present. */
   now: Date;
   /** How many things it may try to do this turn. Looking is free. */

@@ -1,0 +1,17 @@
+# Placeholder rules with the right shape. The study's come from Drew's model, fitted to Inwhan's
+# and Pengfei's estimates and to VidShare. Nothing here is an estimate.
+name: placeholder
+version: 1
+# What everyone believes at the start: the share of objections among offenses and objections.
+# Low is a bad start, high a good one.
+start: { belief: 0.2 }
+# How much of the old belief is kept when something new is seen.
+memory: 0.5
+norm: { form: logistic, slope: 10, midpoint: 0.5 }
+mix: { troll: 0.1, samaritan: 0 }
+followers:
+  offend: { dist: normal, mean: 0.45, sd: 0.15 }
+  object: { dist: normal, mean: 0.6, sd: 0.15 }
+# The chance an objection is a written reply rather than a downvote.
+written: 0.3
+active: 0.8

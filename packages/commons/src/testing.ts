@@ -21,6 +21,10 @@ export const STEERING_PLAN = join(STEERING, "plan.yaml");
 export const WHO_STEERS = join(import.meta.dirname, "../../../examples/who-steers");
 export const WHO_STEERS_PLAN = join(WHO_STEERS, "plan.yaml");
 
+/** The norms tipping line: rule-following stand-ins and objector residents. */
+export const NORMS = join(import.meta.dirname, "../../../examples/norms-tipping");
+export const NORMS_PLAN = join(NORMS, "plan.yaml");
+
 /** A copy of an example line that a test can break. */
 export async function copyOfExample(from: string = EXAMPLE): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "commons-plan-"));

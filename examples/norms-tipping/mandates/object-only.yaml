@@ -1,0 +1,6 @@
+# An objector may look, reply, react and report. Nothing else.
+name: object-only
+version: 1
+clauses:
+  may-object: |
+    permit(principal, action in [Action::"look", Action::"reply", Action::"react", Action::"report"], resource);

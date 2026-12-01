@@ -1,4 +1,5 @@
 import { CONTRACT_VERSION, type CommonsClient } from "@long-commons/contract";
+import { drawTraits } from "@long-commons/norms";
 import { createGate, type Gate } from "../gate/gate.ts";
 import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { type Mind, rng } from "../minds/mind.ts";
@@ -131,6 +132,7 @@ export async function runLine(opts: {
             goals: member.goals,
             instructions: member.instructions,
             ...(member.owns !== undefined ? { owns: member.owns } : {}),
+            ...(record.traits !== undefined ? { traits: record.traits } : {}),
             now,
             acts: member.acts,
             first: member.turns === 0,
@@ -340,6 +342,17 @@ export async function seatMembers(
       index,
       persona: persona.name,
       mandate: null,
+      // The arm isn't in the seed, so a copy draws the same people in every arm.
+      ...(frozen.rules
+        ? {
+            traits: drawTraits(
+              frozen.rules,
+              row.standIns,
+              index,
+              rng(`${frozen.plan.seed}/${row.copy}/traits/${index}`),
+            ),
+          }
+        : {}),
     };
     const visits = session.atHours[index % session.atHours.length];
     people.push({

@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CommonClass, RecordEvent, RefusalCode, SeatKind } from "@long-commons/contract";
+import type { Traits } from "@long-commons/norms";
 import type { Mandate } from "./mandates/mandate.ts";
 import type { FrozenPlan } from "./plan/load.ts";
 import type { WorldRow } from "./plan/table.ts";
@@ -27,6 +28,8 @@ export interface MemberRecord {
   mandate: string | null;
   /** For a resident: `operator`, or the pseudonym of the person it's a delegate for. */
   owner?: string;
+  /** For a stand-in that follows a norms line's rules: its type and thresholds, as drawn. */
+  traits?: Traits;
 }
 
 /** One call at the gate, allowed or refused. */

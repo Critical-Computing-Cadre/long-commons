@@ -5,6 +5,8 @@ import {
   copyOfExample,
   EXAMPLE,
   edit,
+  NORMS,
+  NORMS_PLAN,
   STEERING,
   STEERING_PLAN,
   WHO_STEERS,
@@ -345,4 +347,71 @@ test("more that validate refuses: timings, names, and measures that can't work",
     expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(expected);
     await rm(dir, { recursive: true });
   }
+});
+
+test("the norms example loads with its rules and lines", async () => {
+  const frozen = await loadPlan(NORMS_PLAN);
+  expect(frozen.rules?.name).toBe("placeholder");
+  expect(frozen.lines?.reacts).toEqual({ approve: "like", disapprove: "downvote" });
+  expect(frozen.lines?.offenses).toHaveLength(4);
+});
+
+test("a plan without norms has none, and keeps the version it had", async () => {
+  const frozen = await loadPlan(WHO_STEERS_PLAN);
+  expect(frozen.rules).toBeNull();
+  expect(frozen.lines).toBeNull();
+  expect(frozen.version).toBe("f16840caa6df");
+  expect((await loadPlan(STEERING_PLAN)).version).toBe("a68c3f6ee190");
+});
+
+test("changed rules give another version", async () => {
+  const dir = await copyOfExample(NORMS);
+  const first = await loadPlan(join(dir, "plan.yaml"));
+  await edit(join(dir, "rules.yaml"), (text) => text.replace("belief: 0.2", "belief: 0.8"));
+  expect((await loadPlan(join(dir, "plan.yaml"))).version).not.toBe(first.version);
+  await rm(dir, { recursive: true });
+});
+
+test("problems with norms are reported together", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "rules.yaml"), (text) =>
+    text.replace("mix: { troll: 0.1, samaritan: 0 }", "mix: { troll: 0.5, samaritan: 0.5 }"),
+  );
+  await edit(join(dir, "lines.yaml"), (text) =>
+    text.replace(
+      '  - "Please keep it civil."',
+      '  - "Placeholder offense 1: a reviewed mild insult goes here."',
+    ),
+  );
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text
+      .replace(
+        "copies: { simulated: 4 }",
+        "copies: { simulated: 4, live: 1 }\nlive: { minutes: 20, arrivalsCloseMinutes: 5, turnEveryMinutes: 2 }",
+      )
+      .replace("measures: [participation, refusals]", "measures: [participation, norms]"),
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems.some((p) => p.includes("mix") && p.includes("16"))).toBe(true);
+  expect(problems.some((p) => p.includes("both an offense and an objection"))).toBe(true);
+  expect(problems.some((p) => p.includes("norms") && p.includes("simulated"))).toBe(true);
+  await rm(dir, { recursive: true });
+});
+
+test("norm measures need a norms block", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text
+      .replace("norms: { rules: rules.yaml, lines: lines.yaml }\n", "")
+      .replace(
+        "measures: [participation, refusals]",
+        "measures: [participation, norms, persistence]",
+      ),
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems).toContain("plan: measures: norms needs a norms block: the rules and the lines.");
+  expect(problems).toContain(
+    "plan: measures: persistence needs a norms block: the rules and the lines.",
+  );
+  await rm(dir, { recursive: true });
 });
