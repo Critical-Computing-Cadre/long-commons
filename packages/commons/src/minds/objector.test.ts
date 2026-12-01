@@ -22,7 +22,7 @@ beforeAll(async () => {
   const { rules, lines } = frozen;
   if (!rules || !lines) throw new Error("The example has no rules or lines.");
   store = new RunStore(frozen);
-  const objector = objectorMind({ lines, written: rules.written });
+  const objector = objectorMind({ lines, written: rules.written, comments: rules.asReply > 0 });
   const trying: Mind = {
     async takeTurn(turn) {
       if (turn.first) await turn.act("post", { text: "Trying a post of my own." });

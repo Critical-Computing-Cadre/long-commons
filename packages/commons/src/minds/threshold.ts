@@ -29,7 +29,7 @@ export interface Sight {
    * moment, as the reference model lists them.
    */
   offenses: InSight[];
-  /** The newest post in the feed that isn't an offense, to comment under. */
+  /** The newest post in the feed, to comment under. Being the newest, it stays in the feed. */
   under: string | undefined;
 }
 
@@ -41,7 +41,12 @@ const readable = (shown: Shown): shown is Shown & { text: string } =>
  * a comment with one of the lines' offenses in it, written in the last day. Its objections are its
  * downs, and its replies that aren't folded and carry one of the lines' objections.
  */
-export async function offensesInSight(turn: Turn, lines: LinesFile): Promise<Sight> {
+export async function offensesInSight(
+  turn: Turn,
+  lines: LinesFile,
+  /** Whether offenses can be comments, so every post's comments have to be read. */
+  comments: boolean,
+): Promise<Sight> {
   const feed = await turn.look("read_feed", { limit: 50 });
   if (!feed.ok) return { offenses: [], under: undefined };
   const posts = ((feed.result as { posts?: Shown[] }).posts ?? []).filter(readable);
@@ -66,9 +71,13 @@ export async function offensesInSight(turn: Turn, lines: LinesFile): Promise<Sig
   };
 
   for (const post of posts) {
-    const comments = await thread(post.id);
-    if (isOffense(post) && recent(post)) add(post, comments);
-    for (const comment of comments.filter((each) => isOffense(each) && recent(each))) {
+    // Without comment offenses only an offense's own thread matters, which saves a look a post.
+    const offense = isOffense(post) && recent(post);
+    if (!offense && !comments) continue;
+    const replies = await thread(post.id);
+    if (offense) add(post, replies);
+    if (!comments) continue;
+    for (const comment of replies.filter((each) => isOffense(each) && recent(each))) {
       add(comment, await thread(comment.id));
     }
   }
@@ -78,7 +87,7 @@ export async function offensesInSight(turn: Turn, lines: LinesFile): Promise<Sig
   );
   return {
     offenses: found.map(({ at: _, ...offense }) => offense),
-    under: posts.find((post) => !isOffense(post))?.id,
+    under: posts[0]?.id,
   };
 }
 
@@ -108,7 +117,7 @@ export function thresholdMind(opts: { rules: RulesFile; lines: LinesFile; store:
       const seat = turn.seat.id;
       const mine = of(objected, seat);
       const mineReacted = of(reacted, seat);
-      const { offenses: sight, under } = await offensesInSight(turn, lines);
+      const { offenses: sight, under } = await offensesInSight(turn, lines, rules.asReply > 0);
       const seen: Seen = {
         offenses: sight.map((offense) => ({
           id: offense.id,

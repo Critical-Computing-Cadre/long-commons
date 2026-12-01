@@ -30,6 +30,7 @@ function tipping(samaritans: number): RulesFile {
 async function onTheFake(
   rules: RulesFile,
   foldBelow?: number,
+  days?: number,
 ): Promise<Omit<AbstractDay, "meanBelief" | "folded">[]> {
   const frozen = await loadPlan(NORMS_PLAN);
   const none = frozen.plan.arms.none;
@@ -38,6 +39,8 @@ async function onTheFake(
     none: { ...none, values: foldBelow === undefined ? {} : { foldBelow: String(foldBelow) } },
   };
   frozen.plan.copies.simulated = 1;
+  if (days !== undefined) frozen.plan.worlds.days = days;
+  delete frozen.plan.removal;
   frozen.rules = rules;
   const lines = frozen.lines;
   if (!lines) throw new Error("The example has no lines.");
@@ -81,12 +84,13 @@ async function onTheFake(
 function reference(
   rules: RulesFile,
   foldBelow?: number,
+  days = 5,
 ): Omit<AbstractDay, "meanBelief" | "folded">[] {
   return runAbstract({
     ...(foldBelow !== undefined ? { foldBelow } : {}),
     rules,
     people: 15,
-    days: 5,
+    days,
     traitSeed: (index) => `1/1/traits/${index}`,
     visitSeed: (index, day) => `1/1/stand-in/${index}/${(day - 1) * 24 + VISIT_HOUR}`,
   }).map(({ meanBelief: _, folded: __, ...counts }) => counts);
@@ -108,3 +112,9 @@ for (const samaritans of [1, 2]) {
     expect(fake).not.toEqual(reference(rules));
   });
 }
+
+test("they agree over twenty days, past the point where a feed holds fifty posts", async () => {
+  const rules = RulesFile.parse({ ...tipping(1), asReply: 0.5 });
+  const days = 20;
+  expect(await onTheFake(rules, -1, days)).toEqual(reference(rules, -1, days));
+}, 120_000);

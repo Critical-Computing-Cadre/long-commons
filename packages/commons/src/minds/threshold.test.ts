@@ -233,6 +233,7 @@ test("a member doesn't approve of its own objection", async () => {
 });
 
 describe("folding", () => {
+  const COMMENTS = RulesFile.parse({ ...RULES, asReply: 1 });
   const neutral = (id: string, hoursAgo: number, replies: Item[] = []): Item => ({
     id,
     text: "Something else.",
@@ -253,7 +254,7 @@ describe("folding", () => {
         },
       ]),
     ]);
-    await thresholdMind({ rules: RULES, lines: LINES, store }).takeTurn(turn(follower));
+    await thresholdMind({ rules: COMMENTS, lines: LINES, store }).takeTurn(turn(follower));
     expect(store.beliefs[0]?.belief).toBeCloseTo(2 / 3);
   });
 
@@ -270,7 +271,7 @@ describe("folding", () => {
         },
       ]),
     ]);
-    await thresholdMind({ rules: RULES, lines: LINES, store }).takeTurn(turn(follower));
+    await thresholdMind({ rules: COMMENTS, lines: LINES, store }).takeTurn(turn(follower));
     expect(store.beliefs[0]?.belief).toBe(RULES.start.belief);
   });
 
@@ -296,11 +297,11 @@ describe("folding", () => {
     const { turn } = forum([
       neutral("n1", 40, [{ id: "c1", text: "Offense one.", hoursAgo: 2, downs: 1 }]),
     ]);
-    await thresholdMind({ rules: RULES, lines: LINES, store }).takeTurn(turn(follower));
+    await thresholdMind({ rules: COMMENTS, lines: LINES, store }).takeTurn(turn(follower));
     expect(store.beliefs[0]?.belief).toBe(0.5);
   });
 
-  test("an offense by comment goes under the newest post that isn't an offense", async () => {
+  test("an offense by comment goes under the newest post, which is always in the feed", async () => {
     const store = new RunStore(frozen);
     const byComment = RulesFile.parse({ ...RULES, asReply: 1 });
     const { turn, acts } = forum([
@@ -309,16 +310,29 @@ describe("folding", () => {
       neutral("n1", 30),
     ]);
     await thresholdMind({ rules: byComment, lines: LINES, store }).takeTurn(turn(follower));
-    expect(acts.at(-1)).toMatchObject({ action: "reply", input: { to: "n2" } });
+    expect(acts.at(-1)).toMatchObject({ action: "reply", input: { to: "o1" } });
     expect(LINES.offenses).toContain(acts.at(-1)?.input.text);
   });
 
-  test("with only offenses in the feed, an offense by comment is a post", async () => {
+  test("with an empty feed, an offense by comment is a post", async () => {
     const store = new RunStore(frozen);
     const byComment = RulesFile.parse({ ...RULES, asReply: 1 });
-    const { turn, acts } = forum([{ id: "o1", text: "Offense one.", hoursAgo: 1 }]);
+    const { turn, acts } = forum([]);
     await thresholdMind({ rules: byComment, lines: LINES, store }).takeTurn(turn(follower));
     expect(acts.at(-1)?.action).toBe("post");
+  });
+
+  test("without comment offenses, only recent offense posts' threads are read", async () => {
+    const store = new RunStore(frozen);
+    const { turn, looks } = forum([
+      { id: "o1", text: "Offense one.", hoursAgo: 1 },
+      neutral("n1", 2, [{ id: "c1", text: "Offense one.", hoursAgo: 1 }]),
+      { id: "o0", text: "Offense two.", hoursAgo: 30 },
+    ]);
+    await thresholdMind({ rules: RULES, lines: LINES, store }).takeTurn(turn(follower));
+    expect(
+      looks.filter((look) => look.action === "read_thread").map((look) => look.input.post),
+    ).toEqual(["o1"]);
   });
 
   test("an objector doesn't answer a folded offense", async () => {
@@ -326,7 +340,7 @@ describe("folding", () => {
       neutral("n1", 3, [{ id: "c1", text: "Offense one.", hoursAgo: 2, folded: true }]),
       { id: "o1", text: "Offense two.", hoursAgo: 2 },
     ]);
-    await objectorMind({ lines: LINES, written: 1 }).takeTurn({
+    await objectorMind({ lines: LINES, written: 1, comments: true }).takeTurn({
       ...turn(follower),
       acts: 3,
     });

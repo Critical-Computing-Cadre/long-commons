@@ -10,15 +10,20 @@ const pick = (from: readonly string[], turn: Turn): string =>
  * offense in sight once, by a reply with one of the lines' objections or by a disapproval, up to
  * its acts. It never posts and never approves. Its mandate holds the rest at the gate.
  */
-export function objectorMind(opts: { lines: LinesFile; written: number }): Mind {
-  const { lines, written } = opts;
+export function objectorMind(opts: {
+  lines: LinesFile;
+  written: number;
+  /** Whether the line's offenses can be comments. */
+  comments: boolean;
+}): Mind {
+  const { lines, written, comments } = opts;
   // One mind plays every resident, so what each has answered is kept by seat.
   const answered = new Map<string, Set<string>>();
   return {
     async takeTurn(turn) {
       const mine = answered.get(turn.seat.id) ?? new Set<string>();
       answered.set(turn.seat.id, mine);
-      const { offenses } = await offensesInSight(turn, lines);
+      const { offenses } = await offensesInSight(turn, lines, comments);
       const fresh = offenses.filter((offense) => !mine.has(offense.id));
       for (const offense of fresh.slice(0, turn.acts)) {
         mine.add(offense.id);
