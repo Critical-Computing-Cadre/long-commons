@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { codeRun, itemsToCode } from "./judge/code.ts";
+import { codebookId, readCodebook } from "./judge/codebook.ts";
+import { judgeModel } from "./judge/models.ts";
 import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { persistence, persistenceCsv } from "./measures/persistence.ts";
@@ -42,6 +45,9 @@ const USAGE = `Commands:
       [--minds script|model]      people arrive through. Ctrl-c stops the run and leaves the
       [--platform-url <url>]      worlds open
   measure <dir>                   Print a run's measures again from its folder
+  code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
+      --model <model> [--yes]     script, anthropic:<name>, or openai-compatible:<name> with
+      [--base-url <url>]          --base-url. Without --yes it only says how many calls it'd make
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
       [--platform-url <url>]      minds, and write one table of where each world ended up`;
 
@@ -430,6 +436,60 @@ async function sweep(
   return 0;
 }
 
+/** Reads a run folder, or says it isn't one. */
+async function runAt(dir: string): Promise<RunStore> {
+  return readRun(dir).catch(() => {
+    throw new Stop(`${dir} isn't a run folder.`);
+  });
+}
+
+/** The model a command's flags name, or a stop that says what they can name. */
+function modelFrom(
+  flags: { model?: string; "base-url"?: string },
+  io: Io,
+  command: string,
+): NonNullable<ReturnType<typeof judgeModel>> {
+  if (!flags.model) throw new Stop(`${command} needs --model.`);
+  const found = judgeModel(flags.model, flags["base-url"], io.env);
+  if (!found) {
+    throw new Stop(
+      "--model is script, anthropic:<name>, or openai-compatible:<name> with --base-url <url>.",
+    );
+  }
+  return found;
+}
+
+async function code(
+  dir: string,
+  flags: { codebook?: string; model?: string; "base-url"?: string; yes?: boolean },
+  io: Io,
+): Promise<number> {
+  if (!flags.codebook) throw new Stop("code needs --codebook <file>.");
+  const codebook = await readCodebook(flags.codebook);
+  const store = await runAt(dir);
+  const { model } = modelFrom(flags, io, "code");
+  const done = new Set(
+    store.codes
+      .filter((each) => each.codebook === codebookId(codebook))
+      .map((each) => each.eventId),
+  );
+  const waiting = itemsToCode(store, codebook).filter((item) => !done.has(item.eventId));
+  if (codebook.placeholder) {
+    io.out(`warning: ${codebookId(codebook)} is a placeholder codebook, for trying the parts.`);
+  }
+  if (!flags.yes) {
+    io.out(
+      `${dir}: would code ${waiting.length} items with ${model.name}, one call each. Add --yes to go ahead.`,
+    );
+    return 0;
+  }
+  const made = await codeRun({ store, codebook, model });
+  await writeRun(store, dir);
+  const unclear = made.filter((each) => each.unclear).length;
+  io.out(`${dir}: coded ${made.length} items with ${codebookId(codebook)}, ${unclear} unclear.`);
+  return 0;
+}
+
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
@@ -440,6 +500,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
         out: { type: "string" },
         minds: { type: "string" },
         "platform-url": { type: "string" },
+        codebook: { type: "string" },
+        model: { type: "string" },
+        "base-url": { type: "string" },
+        yes: { type: "boolean" },
       },
     });
     const [command, target] = positionals;
@@ -463,6 +527,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await live(target, values, io);
       case "sweep":
         return await sweep(target, values, io);
+      case "code":
+        return await code(target, values, io);
       case "measure": {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);

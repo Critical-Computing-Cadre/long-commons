@@ -11,6 +11,8 @@ export interface Item {
   text: string;
   /** The words it replies to, if it replies. */
   answers?: string;
+  /** The events whose words are in the prompt, so a withdrawal can empty the call. */
+  quotes?: string[];
 }
 
 /** What an item can be judged to be: a codebook's categories, or a mandate's soft limits. */
@@ -94,6 +96,7 @@ export async function judge(opts: {
     output: answer.text,
     inputTokens: answer.inputTokens,
     outputTokens: answer.outputTokens,
+    quotes: item.quotes ?? [item.eventId],
   });
   const parsed = read(answer.text);
   const ids = criteria.categories.map((category) => category.id);

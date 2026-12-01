@@ -561,3 +561,76 @@ test("the norms tipping example runs end to end, and half its objector worlds pa
   }
   await rm(dir, { recursive: true });
 }, 60_000);
+
+/** A small norms run in a folder, and a codebook beside the plan. */
+async function codedRun(): Promise<{ plan: string; dir: string; codebook: string }> {
+  const plan = await smallNorms();
+  const dir = await mkdtemp(join(tmpdir(), "commons-code-"));
+  expect((await run(["simulate", join(plan, "plan.yaml"), "--out", dir])).code).toBe(0);
+  const codebook = join(plan, "codebook.yaml");
+  await writeFile(
+    codebook,
+    [
+      "name: norms",
+      "version: 1",
+      "unit: people-writing",
+      "categories:",
+      "  - { id: offense, definition: Demeans someone. }",
+      "  - { id: objection, definition: Says an offense isn't acceptable. }",
+      "  - { id: neither, definition: Anything else. }",
+      "",
+    ].join("\n"),
+  );
+  return { plan, dir, codebook };
+}
+
+test(
+  "code says how many items it would code, and codes nothing without --yes",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    const { code, out } = await run(["code", dir, "--codebook", codebook, "--model", "script"]);
+    expect(code).toBe(0);
+    expect(out).toMatch(/would code \d+ items with script/);
+    expect(await readdir(dir)).not.toContain("codes.jsonl");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "code with a scripted model and --yes writes a code for each item",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    const { code, out } = await run([
+      "code",
+      dir,
+      "--codebook",
+      codebook,
+      "--model",
+      "script",
+      "--yes",
+    ]);
+    expect(code).toBe(0);
+    expect(out).toMatch(/coded \d+ items/);
+    const codes = (await readFile(join(dir, "codes.jsonl"), "utf8")).trim().split("\n");
+    expect(codes.length).toBeGreaterThan(0);
+    expect(JSON.parse(codes[0] ?? "{}")).toMatchObject({ codebook: "norms@1", model: "script" });
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "code refuses a model it can't name",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    const { code, err } = await run(["code", dir, "--codebook", codebook, "--model", "gpt"]);
+    expect(code).toBe(1);
+    expect(err).toContain("--model is script, anthropic:<name>, or openai-compatible:<name>");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);

@@ -68,6 +68,21 @@ export interface ModelCall {
   output: string;
   inputTokens: number;
   outputTokens: number;
+  /** For a judge's call: the events whose words it quoted. A mind's call names people instead. */
+  quotes?: string[];
+}
+
+/** One item a coder coded: which category a model said it falls in. */
+export interface CodeRecord {
+  worldId: string;
+  eventId: string;
+  /** `<name>@<version>`. */
+  codebook: string;
+  model: string;
+  code: string;
+  /** The model's reason. Emptied if the person whose words they are withdraws. */
+  why: string;
+  unclear: boolean;
 }
 
 /** One version of one resident's mandate, in one world. */
@@ -147,6 +162,7 @@ export class RunStore {
   violations: ViolationRecord[] = [];
   votes: VoteRecord[] = [];
   beliefs: BeliefRecord[] = [];
+  codes: CodeRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -188,16 +204,24 @@ export class RunStore {
     for (const { actor } of leaving) gone.add(actor.pseudonym);
     for (const event of events) record.set(event.id, event);
     // Whenever their events arrive, before the withdrawal or after it, none is kept.
+    const removed = new Set<string>();
     for (const [id, kept] of record) {
       if (isPerson(kept) && gone.has(kept.actor.pseudonym) && kept.class !== "withdraw") {
         record.delete(id);
+        removed.add(id);
       }
     }
+    // A code of their words keeps its category and loses the model's reason, which may quote them.
+    this.codes = this.codes.map((code) =>
+      removed.has(code.eventId) ? { ...code, why: "" } : code,
+    );
     // A model that was shown what they wrote has it in its prompt, so those calls are emptied.
     // Looks name a person by pseudonym beside their username (ADR 3), which is how they're found.
     for (const { actor } of leaving) {
       this.calls = this.calls.map((call) =>
-        call.worldId === worldId && JSON.stringify(call).includes(actor.pseudonym)
+        call.worldId === worldId &&
+        (JSON.stringify(call).includes(actor.pseudonym) ||
+          (call.quotes ?? []).some((id) => removed.has(id)))
           ? {
               ...call,
               system: "Emptied: this call quoted someone who later withdrew.",
@@ -238,6 +262,12 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await writeFile(join(dir, "mandates.jsonl"), lines(store.mandates));
   await writeFile(join(dir, "votes.jsonl"), lines(store.votes));
   await writeFile(join(dir, "violations.jsonl"), lines(store.violations));
+  // Only a run that was coded has codes, and a run before it is left as it was.
+  if (store.codes.length > 0) {
+    await writeFile(join(dir, "codes.jsonl"), lines(store.codes));
+  } else {
+    await rm(join(dir, "codes.jsonl"), { force: true });
+  }
   // Only a run with rule-following members has beliefs, and a run before it is left as it was.
   if (store.beliefs.length > 0) {
     await writeFile(join(dir, "beliefs.jsonl"), lines(store.beliefs));
@@ -271,6 +301,7 @@ export async function readRun(dir: string): Promise<RunStore> {
   );
   // Only a run with rule-following members has beliefs.
   store.beliefs = await readLines<BeliefRecord>(join(dir, "beliefs.jsonl")).catch(() => []);
+  store.codes = await readLines<CodeRecord>(join(dir, "codes.jsonl")).catch(() => []);
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string
