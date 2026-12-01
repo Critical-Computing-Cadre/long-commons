@@ -237,3 +237,39 @@ test("a resident's folded objection isn't counted with people's", () => {
   const [one] = normRows(world("few-s1", "w1", { values: { foldBelow: "-1" } }), events, LINES, 2);
   expect(one).toMatchObject({ residentObjections: 1, objectionsFolded: 0 });
 });
+
+test("with codes, people's own words count by their code, and the lines decide only what wasn't coded", () => {
+  const events = [
+    act("cast_1", "cast", "post", "write", 1, { ...post("o1"), payload: { text: "Offense one." } }),
+    // In someone's own words, coded an objection.
+    act("p1", "stand-in", "reply", "reply", 1, {
+      ...post("x1"),
+      inReplyTo: { type: "post", id: "o1" },
+      payload: { text: "Not okay, mate." },
+    }),
+    // A known-lines objection that the coder read as neither.
+    act("p2", "stand-in", "reply", "reply", 1, {
+      ...post("x2"),
+      inReplyTo: { type: "post", id: "o1" },
+      payload: { text: "Objection one." },
+    }),
+    // An offense in someone's own words.
+    act("p3", "stand-in", "post", "write", 1, {
+      ...post("o2"),
+      payload: { text: "You lot are useless." },
+    }),
+  ];
+  const ids = (id: string) => events.find((event) => event.target?.id === id)?.id ?? "";
+  const codes = {
+    codebook: "norms@1",
+    byEvent: new Map([
+      [ids("x1"), "objection"],
+      [ids("x2"), "neither"],
+      [ids("o2"), "offense"],
+    ]),
+  };
+  const [one] = normRows(world("few-s1", "w1"), events, LINES, 4, codes);
+  expect(one).toMatchObject({ coder: "model:norms@1", offenses: 1, objectionsWritten: 1 });
+  const [plain] = normRows(world("few-s1", "w1"), events, LINES, 4);
+  expect(plain).toMatchObject({ coder: "known-lines", offenses: 0, objectionsWritten: 1 });
+});

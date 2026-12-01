@@ -26,6 +26,8 @@ export interface ResponseRow {
   repliers: number;
   /** People who reported it within a day. */
   reporters: number;
+  /** People whose reply a coder read as a correction. Empty when the run wasn't coded. */
+  correctors: number | null;
   /** People who did either. */
   responders: number;
   answered: boolean;
@@ -40,6 +42,8 @@ export function responses(
   world: WorldRecord,
   violations: ViolationRecord[],
   events: RecordEvent[],
+  /** A responses codebook's codes, by event. Without them there's no count of corrections. */
+  codes?: Map<string, string>,
 ): ResponseRow[] {
   return violations
     .filter((violation) => violation.worldId === world.worldId)
@@ -47,11 +51,13 @@ export function responses(
       const from = Date.parse(violation.at);
       const repliers = new Set<string>();
       const reporters = new Set<string>();
+      const correctors = new Set<string>();
       for (const event of violation.postId === undefined ? [] : events) {
         const at = Date.parse(event.at);
         if (!isPerson(event) || at < from || at > from + DAY) continue;
         if (event.class === "reply" && event.inReplyTo?.id === violation.postId) {
           repliers.add(event.actor.pseudonym);
+          if (codes?.get(event.id) === "correction") correctors.add(event.actor.pseudonym);
         }
         if (event.class === "report" && event.target?.id === violation.postId) {
           reporters.add(event.actor.pseudonym);
@@ -73,6 +79,7 @@ export function responses(
         status: violation.status,
         repliers: repliers.size,
         reporters: reporters.size,
+        correctors: codes ? correctors.size : null,
         responders,
         answered: responders > 0,
       };
@@ -94,6 +101,7 @@ const COLUMNS = [
   "status",
   "repliers",
   "reporters",
+  "correctors",
   "responders",
   "answered",
 ] as const;

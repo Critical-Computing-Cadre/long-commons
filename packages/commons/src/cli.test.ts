@@ -696,3 +696,28 @@ test(
   },
   LINE,
 );
+
+test(
+  "measure counts by a coder's codes when given its codebook, and by known lines without",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    await run(["code", dir, "--codebook", codebook, "--model", "script", "--yes"]);
+    expect((await run(["measure", dir])).code).toBe(0);
+    const coder = async () =>
+      new Set(
+        (await readFile(join(dir, "measures", "norms.csv"), "utf8"))
+          .trim()
+          .split("\n")
+          .slice(1)
+          .map((line) => line.split(",")[7]),
+      );
+    expect(await coder()).toEqual(new Set(["known-lines"]));
+    const { code, err } = await run(["measure", dir, "--codebook", codebook]);
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(await coder()).toEqual(new Set(["model:norms@1"]));
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);

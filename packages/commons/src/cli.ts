@@ -6,7 +6,7 @@ import { createFakePlatform } from "@long-commons/fake-platform";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
 import { actsToCheck, checkRun, reviewCsv, scoreChecker } from "./judge/check.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
-import { codebookId, readCodebook } from "./judge/codebook.ts";
+import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
 import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
@@ -46,7 +46,8 @@ const USAGE = `Commands:
   live <plan> --out <dir>         Run the plan's live worlds in real time, and print the link
       [--minds script|model]      people arrive through. Ctrl-c stops the run and leaves the
       [--platform-url <url>]      worlds open
-  measure <dir>                   Print a run's measures again from its folder
+  measure <dir>                   Print a run's measures again from its folder. With
+      [--codebook <file>]...      a codebook, its codes count in place of known lines
   code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
       --model <model> [--yes]     script, anthropic:<name>, or openai-compatible:<name> with
       [--base-url <url>]          --base-url. Without --yes it only says how many calls it'd make
@@ -88,7 +89,26 @@ function warnings(frozen: FrozenPlan): string[] {
 }
 
 /** Computes a run's measures, writes them into its folder, and prints the comparison by arm. */
-async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
+async function measure(
+  store: RunStore,
+  dir: string,
+  io: Io,
+  codebooks: CodebookFile[] = [],
+): Promise<void> {
+  /** A coder's codes for the codebook of this unit, if one was given and the run has its codes. */
+  const codesFor = (unit: CodebookFile["unit"]) => {
+    const codebook = codebooks.find((each) => each.unit === unit);
+    if (!codebook) return undefined;
+    const id = codebookId(codebook);
+    const mine = store.codes.filter((code) => code.codebook === id && !code.unclear);
+    if (mine.length === 0) {
+      io.err(`warning: the run has no codes for ${id}, so it's counted without them.`);
+      return undefined;
+    }
+    return { codebook: id, byEvent: new Map(mine.map((code) => [code.eventId, code.code])) };
+  };
+  const normCodes = codesFor("people-writing");
+  const responseCodes = codesFor("replies-to-violations");
   const rows = store.worlds.flatMap((world) =>
     participation(world, store.members, store.events(world.worldId)),
   );
@@ -165,7 +185,7 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   }
   if (asked.includes("responses")) {
     const rows = store.worlds.flatMap((world) =>
-      responses(world, store.violations, store.events(world.worldId)),
+      responses(world, store.violations, store.events(world.worldId), responseCodes?.byEvent),
     );
     await writeFile(join(dir, "measures", "responses.csv"), responsesCsv(rows));
     io.out("");
@@ -185,7 +205,13 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   const { lines } = store.frozen;
   const normRowsOf = lines
     ? store.worlds.flatMap((world) =>
-        normRows(world, store.events(world.worldId), lines, peopleIn(store.members, world)),
+        normRows(
+          world,
+          store.events(world.worldId),
+          lines,
+          peopleIn(store.members, world),
+          normCodes,
+        ),
       )
     : [];
   if (asked.includes("norms") && lines) {
@@ -444,6 +470,14 @@ async function sweep(
   return 0;
 }
 
+/** The one codebook a command was given. */
+async function oneCodebook(paths: string[] | undefined, command: string): Promise<CodebookFile> {
+  const [path, ...more] = paths ?? [];
+  if (path === undefined) throw new Stop(`${command} needs --codebook <file>.`);
+  if (more.length > 0) throw new Stop(`${command} takes one --codebook.`);
+  return readCodebook(path);
+}
+
 /** Reads a run folder, or says it isn't one. */
 async function runAt(dir: string): Promise<RunStore> {
   return readRun(dir).catch(() => {
@@ -469,11 +503,10 @@ function modelFrom(
 
 async function code(
   dir: string,
-  flags: { codebook?: string; model?: string; "base-url"?: string; yes?: boolean },
+  flags: { codebook?: string[]; model?: string; "base-url"?: string; yes?: boolean },
   io: Io,
 ): Promise<number> {
-  if (!flags.codebook) throw new Stop("code needs --codebook <file>.");
-  const codebook = await readCodebook(flags.codebook);
+  const codebook = await oneCodebook(flags.codebook, "code");
   const store = await runAt(dir);
   const { model } = modelFrom(flags, io, "code");
   const done = new Set(
@@ -500,14 +533,13 @@ async function code(
 
 async function drawSample(
   dir: string,
-  flags: { codebook?: string; n?: string; out?: string; seed?: string },
+  flags: { codebook?: string[]; n?: string; out?: string; seed?: string },
   io: Io,
 ): Promise<number> {
-  if (!flags.codebook) throw new Stop("sample needs --codebook <file>.");
   if (!flags.out) throw new Stop("sample needs --out <file>, the CSV to write.");
   const n = Number(flags.n ?? "100");
   if (!Number.isInteger(n) || n < 1) throw new Stop("--n is how many items, a whole number.");
-  const codebook = await readCodebook(flags.codebook);
+  const codebook = await oneCodebook(flags.codebook, "sample");
   const store = await runAt(dir);
   const seed = flags.seed === undefined ? store.frozen.plan.seed : Number(flags.seed);
   const { rows, note } = sample({ store, codebook, n, seed });
@@ -519,12 +551,11 @@ async function drawSample(
 
 async function agree(
   dir: string,
-  flags: { codebook?: string; sample?: string },
+  flags: { codebook?: string[]; sample?: string },
   io: Io,
 ): Promise<number> {
-  if (!flags.codebook) throw new Stop("agreement needs --codebook <file>.");
   if (!flags.sample) throw new Stop("agreement needs --sample <file>, the filled CSV.");
-  const codebook = await readCodebook(flags.codebook);
+  const codebook = await oneCodebook(flags.codebook, "agreement");
   const store = await runAt(dir);
   const text = await readFile(flags.sample, "utf8").catch(() => {
     throw new Stop(`There's no sample at ${flags.sample}.`);
@@ -597,7 +628,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         out: { type: "string" },
         minds: { type: "string" },
         "platform-url": { type: "string" },
-        codebook: { type: "string" },
+        codebook: { type: "string", multiple: true },
         model: { type: "string" },
         "base-url": { type: "string" },
         yes: { type: "boolean" },
@@ -639,7 +670,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);
         });
-        await measure(store, target, io);
+        const codebooks = await Promise.all((values.codebook ?? []).map(readCodebook));
+        await measure(store, target, io, codebooks);
         return 0;
       }
       default:
