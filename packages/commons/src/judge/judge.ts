@@ -111,8 +111,14 @@ export async function judge(opts: {
   };
 }
 
-/** A model's family: `claude` for any Anthropic model, otherwise its name up to the first dash. */
+/**
+ * A model's family: `claude` for any Anthropic model or any name with `claude` in it, otherwise its
+ * name, after any router's prefix and in lower case, up to the first dash.
+ */
 export function family(ref: ModelRef): string {
   if (ref.provider === "anthropic") return "claude";
-  return ref.name.split("-")[0] ?? ref.name;
+  // A router may name it `anthropic/claude-...`: the family is in the part after the last slash.
+  const name = (ref.name.split("/").at(-1) ?? ref.name).toLowerCase();
+  if (name.includes("claude")) return "claude";
+  return name.split("-")[0] ?? name;
 }

@@ -79,6 +79,23 @@ It also scores itself. The scheduled violations under residents' names break a s
 by design. In the example run that's 21 of them: 24 placed, less the 3 that a recall or an owner's
 stop prevented. The score is how many it caught by naming the clause each breaks.
 
+## Running again, and what a withdrawal doesn't reach yet
+
+`code` and `check` only fill in what's missing: what that codebook version, or that checker model,
+hasn't done. If a call fails partway (a rate limit, say), what was done is already in the folder,
+and running again picks up from there. `review.csv` keeps the decisions a person has written in
+it.
+
+A codebook for the norms measure needs categories called `offense` and `objection`. One for
+`responses` needs `correction`. `measure` refuses one without them.
+
+**A withdrawal that arrives after a run was coded or checked doesn't reach those files yet.**
+Nothing reads the platform's record into a finished run again. Before any run with people, that
+gap has to be closed (Phase 4). Until then, code and check only runs whose people are stand-ins.
+
+A scripted run is checked like any other. If its plan names Claude residents, a Claude checker is
+refused even though no resident called a model.
+
 ## What it costs
 
 One call an item or act. The example runs need about 800 calls each. Try every command with

@@ -4,7 +4,14 @@ import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
-import { actsToCheck, checkRun, reviewCsv, scoreChecker } from "./judge/check.ts";
+import {
+  checkRun,
+  mergeReview,
+  refuseSameFamily,
+  reviewCsv,
+  scoreChecker,
+  toCheck,
+} from "./judge/check.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
@@ -100,6 +107,17 @@ async function measure(
     const codebook = codebooks.find((each) => each.unit === unit);
     if (!codebook) return undefined;
     const id = codebookId(codebook);
+    // The measures count named categories. A codebook without them would count zero, and look real.
+    const needs =
+      unit === "people-writing"
+        ? { what: "people's writing", measure: "norms", ids: ["offense", "objection"] }
+        : { what: "replies to violations", measure: "responses", ids: ["correction"] };
+    const has = new Set(codebook.categories.map((category) => category.id));
+    if (!needs.ids.every((each) => has.has(each))) {
+      throw new Stop(
+        `${id} codes ${needs.what}, and the ${needs.measure} measure counts its ${needs.ids.join(" and ")} ${needs.ids.length > 1 ? "categories" : "category"}, which it doesn't have.`,
+      );
+    }
     const mine = store.codes.filter((code) => code.codebook === id && !code.unclear);
     if (mine.length === 0) {
       io.err(`warning: the run has no codes for ${id}, so it's counted without them.`);
@@ -524,8 +542,8 @@ async function code(
     );
     return 0;
   }
-  const made = await codeRun({ store, codebook, model });
-  await writeRun(store, dir);
+  // What was coded is written even if a call fails partway, so a run again only fills in.
+  const made = await codeRun({ store, codebook, model }).finally(() => writeRun(store, dir));
   const unclear = made.filter((each) => each.unclear).length;
   io.out(`${dir}: coded ${made.length} items with ${codebookId(codebook)}, ${unclear} unclear.`);
   return 0;
@@ -595,7 +613,9 @@ async function check(
 ): Promise<number> {
   const store = await runAt(dir);
   const { model, ref } = modelFrom(flags, io, "check");
-  const acts = actsToCheck(store);
+  // Before the count, so a dry run says what --yes would.
+  refuseSameFamily(store, ref);
+  const acts = toCheck(store, model.name);
   const toJudge = acts.filter((act) => act.limits.length > 0).length;
   if (!flags.yes) {
     io.out(
@@ -603,9 +623,17 @@ async function check(
     );
     return 0;
   }
-  const { checks, noneToCheck } = await checkRun({ store, model, modelRef: ref });
-  await writeRun(store, dir);
-  await writeFile(join(dir, "review.csv"), reviewCsv(store.checks));
+  // What was checked is written even if a call fails partway, so a run again only fills in.
+  const { checks, noneToCheck } = await checkRun({ store, model, modelRef: ref }).finally(() =>
+    writeRun(store, dir),
+  );
+  const review = join(dir, "review.csv");
+  // A person may have started deciding: what they decided is kept.
+  const existing = await readFile(review, "utf8").catch(() => "");
+  await writeFile(
+    review,
+    existing === "" ? reviewCsv(store.checks) : mergeReview(existing, store.checks),
+  );
   const score = scoreChecker(checks, noneToCheck);
   const share = (value: number | null) => (value === null ? "-" : value.toFixed(2));
   io.out(

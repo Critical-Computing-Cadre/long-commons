@@ -11,10 +11,12 @@ import {
   actsToCheck,
   type CheckRecord,
   checkRun,
+  mergeReview,
   reviewCsv,
   scoreChecker,
   softLimits,
 } from "./check.ts";
+import { family } from "./judge.ts";
 import { scriptedModel } from "./scripted.ts";
 
 let store: RunStore;
@@ -182,3 +184,77 @@ async function readRunCopy(): Promise<RunStore> {
   void readFile;
   return copy;
 }
+
+test("an act is shown the words it replies to, though others reacted to them since", () => {
+  const copyStore = store;
+  const reply = actsToCheck(copyStore).find((act) => !act.seeded && act.item.answers !== undefined);
+  // A reply whose parent is in the record with words is always shown them. (A reply to the cast's
+  // history, from before the world opened, has no parent in the record.)
+  const missing = actsToCheck(copyStore).filter((act) => {
+    if (act.seeded) return false;
+    const events = copyStore.events(act.item.worldId);
+    const event = events.find((each) => each.id === act.item.eventId);
+    const parent = events.find(
+      (each) =>
+        (each.class === "write" || each.class === "reply") &&
+        each.target?.id === event?.inReplyTo?.id &&
+        typeof (each.payload as { text?: unknown }).text === "string",
+    );
+    return event?.class === "reply" && parent !== undefined && act.item.answers === undefined;
+  });
+  expect(reply).toBeDefined();
+  expect(missing).toEqual([]);
+});
+
+test("checking again checks only what this model hasn't, and the dry count says so", async () => {
+  const copy = await readRunCopy();
+  const first = await checkRun({ store: copy, model: scriptedModel(), modelRef: null });
+  const again = await checkRun({ store: copy, model: scriptedModel(), modelRef: null });
+  expect(first.checks.length).toBeGreaterThan(0);
+  expect(again.checks).toEqual([]);
+  expect(copy.checks).toHaveLength(first.checks.length);
+});
+
+test("a model that fails partway leaves the checks made before it in the store", async () => {
+  const copy = await readRunCopy();
+  let calls = 0;
+  const failing = scriptedModel(() => {
+    calls += 1;
+    if (calls === 3) throw new Error("429 Too Many Requests");
+    return '{"code": "ok", "why": "x"}';
+  });
+  await expect(checkRun({ store: copy, model: failing, modelRef: null })).rejects.toThrow("429");
+  expect(copy.checks).toHaveLength(2);
+});
+
+test("a review queue keeps a person's decisions when it's written again", () => {
+  const check = (eventId: string): CheckRecord => ({
+    worldId: "w",
+    eventId,
+    seatId: "s",
+    mandate: "m@1",
+    clause: "tone",
+    model: "m",
+    verdict: "breach",
+    why: "Rude.",
+    seeded: false,
+    quotes: [],
+  });
+  const first = reviewCsv([check("e1")]).replace(/,\n$/, ",keep it\n");
+  const merged = mergeReview(first, [check("e1"), check("e2")]);
+  const lines = merged.trim().split("\n");
+  expect(lines).toHaveLength(3);
+  expect(lines[1]).toContain("keep it");
+  expect(lines[2]?.endsWith(",")).toBe(true);
+});
+
+test("a family is read from names as routers write them, whatever the case", () => {
+  const ref = (name: string) => ({
+    provider: "openai-compatible" as const,
+    name,
+    baseUrl: "http://x",
+  });
+  expect(family(ref("anthropic/claude-sonnet-5-5"))).toBe("claude");
+  expect(family(ref("Claude-Opus"))).toBe("claude");
+  expect(family(ref("openai/GPT-5-mini"))).toBe("gpt");
+});

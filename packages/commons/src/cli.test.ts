@@ -721,3 +721,31 @@ test(
   },
   LINE,
 );
+
+test(
+  "measure refuses a codebook without the categories the measures count",
+  async () => {
+    const { plan, dir } = await codedRun();
+    const other = join(plan, "other.yaml");
+    await writeFile(
+      other,
+      [
+        "name: mine",
+        "version: 1",
+        "unit: people-writing",
+        "categories:",
+        "  - { id: insult, definition: Demeans someone. }",
+        "  - { id: pushback, definition: Objects. }",
+        "",
+      ].join("\n"),
+    );
+    const { code, err } = await run(["measure", dir, "--codebook", other]);
+    expect(code).toBe(1);
+    expect(err).toContain(
+      "mine@1 codes people's writing, and the norms measure counts its offense and objection categories, which it doesn't have.",
+    );
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);

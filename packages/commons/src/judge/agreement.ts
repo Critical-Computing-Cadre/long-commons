@@ -1,4 +1,4 @@
-import { csv } from "../measures/csv.ts";
+import { csv, parseCsv } from "../measures/csv.ts";
 import { rng } from "../minds/mind.ts";
 import type { RunStore } from "../store.ts";
 import { itemsToCode } from "./code.ts";
@@ -66,49 +66,16 @@ export function sample(opts: {
 
 export const sampleCsv = (rows: SampleRow[]): string => csv(COLUMNS, rows);
 
-/** Reads a filled sample back. Cells may be quoted, with commas, quotes and line breaks inside. */
+/** Reads a filled sample back, as a spreadsheet may have saved it. */
 export function parseSample(text: string): SampleRow[] {
-  const records: string[][] = [];
-  let record: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (c === '"') quoted = false;
-      else cell += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") {
-      record.push(cell);
-      cell = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      record.push(cell);
-      records.push(record);
-      record = [];
-      cell = "";
-    } else cell += c;
-  }
-  if (cell !== "" || record.length > 0) {
-    record.push(cell);
-    records.push(record);
-  }
-  const [head, ...body] = records.filter((each) => each.some((value) => value !== ""));
-  const at = (name: string) => head?.indexOf(name) ?? -1;
-  return body.map((values) => {
-    const get = (name: (typeof COLUMNS)[number]) => (values[at(name)] ?? "").trim();
-    return {
-      eventId: get("eventId"),
-      arm: get("arm"),
-      text: values[at("text")] ?? "",
-      answers: values[at("answers")] ?? "",
-      coderA: get("coderA"),
-      coderB: get("coderB"),
-    };
-  });
+  return parseCsv(text).map((row) => ({
+    eventId: (row.eventId ?? "").trim(),
+    arm: (row.arm ?? "").trim(),
+    text: row.text ?? "",
+    answers: row.answers ?? "",
+    coderA: (row.coderA ?? "").trim(),
+    coderB: (row.coderB ?? "").trim(),
+  }));
 }
 
 /** Cohen's kappa between two coders' codes. Null with fewer than two items, or one category. */

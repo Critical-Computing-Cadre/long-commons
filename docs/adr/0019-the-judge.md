@@ -42,7 +42,22 @@ reading one item and naming a category.
 - **`code` and `check` cost money,** so they say how many calls they'd make and stop unless given
   `--yes`. `--model script` is free, for trying the parts.
 
+- **The measures count named categories:** a `people-writing` codebook needs `offense` and
+  `objection`, and a `replies-to-violations` one needs `correction`. `measure` refuses one without
+  them, rather than count zero.
+- **Running `code` or `check` again only fills in** what that codebook version or that model
+  hasn't done. Each code and check goes into the run as it's made, and the folder is written even
+  if a call fails partway, so paid work isn't lost. `review.csv` keeps any decision a person has
+  already written in it.
+
 ## Consequences
+
+- **Not yet: a withdrawal after a run was coded or checked.** A withdrawal empties codes, checks
+  and judge calls when the run reads it from the platform's record, which happens while a world
+  runs. Once a run is finished, nothing reads the record again, so a withdrawal that arrives
+  later doesn't reach `codes.jsonl`, `checks.jsonl`, `calls.jsonl`, `review.csv` or a sample CSV.
+  This has to be closed before human worlds (Phase 4), with a command that reads the record again
+  into a finished run and empties what it must.
 
 - With Claude residents, the checker has to be a model behind an OpenAI-compatible endpoint.
 - The checker runs after a run. During live and human worlds it becomes a scheduled job (Phase 4).

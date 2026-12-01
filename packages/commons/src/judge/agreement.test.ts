@@ -184,3 +184,10 @@ test("agreement leaves out blank, unknown and stray rows, and counts them", () =
     "Only 20 items were coded by both people. Kappa means little below 30.",
   );
 });
+
+test("a sample saved by Excel, with a byte-order mark and spaces in the header, reads", () => {
+  const text = "\uFEFFeventId, arm ,text,answers,coderA,coderB\r\ne1,none,Hi,,offense,offense\r\n";
+  expect(parseSample(text)).toEqual([
+    { eventId: "e1", arm: "none", text: "Hi", answers: "", coderA: "offense", coderB: "offense" },
+  ]);
+});

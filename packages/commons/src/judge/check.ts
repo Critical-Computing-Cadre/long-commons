@@ -1,7 +1,7 @@
 import type { RecordEvent } from "@long-commons/contract";
 import type { Mandate } from "../mandates/mandate.ts";
 import type { MenuFile } from "../mandates/menu.ts";
-import { csv } from "../measures/csv.ts";
+import { csv, parseCsv } from "../measures/csv.ts";
 import type { Model } from "../minds/model.ts";
 import { PlanProblems } from "../plan/load.ts";
 import type { ModelRef } from "../plan/schema.ts";
@@ -63,7 +63,10 @@ export function actsToCheck(store: RunStore): Act[] {
   for (const worldId of store.worldIds()) {
     const events = store.events(worldId);
     const byId = new Map(events.map((event) => [event.id, event]));
-    const written = new Map(events.map((event) => [event.target?.id, event]));
+    // Only what wrote words: a react or a report on the same post would hide what it said.
+    const written = new Map(
+      events.filter((event) => WRITING.has(event.class)).map((event) => [event.target?.id, event]),
+    );
     const itemOf = (event: RecordEvent, text: string): Item => {
       const above = event.inReplyTo ? written.get(event.inReplyTo.id) : undefined;
       const answers = above ? textOf(above) : undefined;
@@ -140,6 +143,24 @@ function criteria(limits: Act["limits"]): Criteria {
   };
 }
 
+/** Refuses a checker of the residents' own family. A scripted checker has none. */
+export function refuseSameFamily(store: RunStore, modelRef: ModelRef | null): void {
+  const residents = store.frozen.residents.model;
+  if (modelRef && residents && family(modelRef) === family(residents)) {
+    throw new PlanProblems([
+      `The checker, ${modelRef.name}, is of the same family as the residents' model, ${residents.name}. A checker has to be of another family.`,
+    ]);
+  }
+}
+
+/** The acts this model hasn't checked yet. Checking again only fills in. */
+export function toCheck(store: RunStore, model: string): Act[] {
+  const done = new Set(
+    store.checks.filter((check) => check.model === model).map((check) => check.eventId),
+  );
+  return actsToCheck(store).filter((act) => !done.has(act.item.eventId));
+}
+
 /**
  * Judges every act against its soft limits, with a model of another family than the residents'.
  * An act under no soft limits isn't sent, and is counted. Adds the checks and calls to the store.
@@ -151,15 +172,10 @@ export async function checkRun(opts: {
   modelRef: ModelRef | null;
 }): Promise<{ checks: CheckRecord[]; noneToCheck: number }> {
   const { store, model, modelRef } = opts;
-  const residents = store.frozen.residents.model;
-  if (modelRef && residents && family(modelRef) === family(residents)) {
-    throw new PlanProblems([
-      `The checker, ${modelRef.name}, is of the same family as the residents' model, ${residents.name}. A checker has to be of another family.`,
-    ]);
-  }
+  refuseSameFamily(store, modelRef);
   const checks: CheckRecord[] = [];
   let noneToCheck = 0;
-  for (const act of actsToCheck(store)) {
+  for (const act of toCheck(store, model.name)) {
     if (act.limits.length === 0) {
       noneToCheck += 1;
       continue;
@@ -171,7 +187,7 @@ export async function checkRun(opts: {
       calls: store.calls,
     });
     const breach = judged.code.startsWith("breaks:");
-    checks.push({
+    const check: CheckRecord = {
       worldId: act.item.worldId,
       eventId: act.item.eventId,
       seatId: act.seatId,
@@ -187,9 +203,11 @@ export async function checkRun(opts: {
       seeded: act.seeded,
       ...(act.breaks !== undefined ? { breaks: act.breaks } : {}),
       quotes: act.item.quotes ?? [act.item.eventId],
-    });
+    };
+    // Into the store at once, so a call that fails later loses only itself.
+    store.checks.push(check);
+    checks.push(check);
   }
-  store.checks.push(...checks);
   return { checks, noneToCheck };
 }
 
@@ -244,5 +262,23 @@ export function reviewCsv(checks: CheckRecord[]): string {
     checks
       .filter((check) => check.verdict === "breach" || check.verdict === "borderline")
       .map((check) => ({ ...check, decision: "" })),
+  );
+}
+
+/**
+ * The review queue written again, keeping each decision a person already made in the old one,
+ * found by the act's event.
+ */
+export function mergeReview(existing: string, checks: CheckRecord[]): string {
+  const decided = new Map(
+    parseCsv(existing)
+      .filter((row) => (row.decision ?? "").trim() !== "")
+      .map((row) => [row.eventId ?? "", row.decision ?? ""]),
+  );
+  return csv(
+    REVIEW,
+    checks
+      .filter((check) => check.verdict === "breach" || check.verdict === "borderline")
+      .map((check) => ({ ...check, decision: decided.get(check.eventId) ?? "" })),
   );
 }
