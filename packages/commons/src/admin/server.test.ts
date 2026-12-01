@@ -74,10 +74,10 @@ test("the review queue, and a decision on it", async () => {
   expect(queue.status).toBe(200);
   const item = queue.body.items[0].id;
   const app = createAdminApp({ root, now: () => new Date("2026-12-01T12:00:00Z") });
-  const posted = await app.request(`/api/runs/who-1/review/${encodeURIComponent(item)}`, {
+  const posted = await app.request("/api/runs/who-1/review", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ decision: "upheld", note: "Yes.", by: "Ana" }),
+    body: JSON.stringify({ item, decision: "upheld", note: "Yes.", by: "Ana" }),
   });
   expect(posted.status).toBe(200);
   const after = await get("/api/runs/who-1/review");
@@ -85,10 +85,10 @@ test("the review queue, and a decision on it", async () => {
   expect(decided.decisions).toEqual([
     { item, decision: "upheld", note: "Yes.", by: "Ana", at: "2026-12-01T12:00:00.000Z" },
   ]);
-  const bad = await app.request(`/api/runs/who-1/review/${encodeURIComponent(item)}`, {
+  const bad = await app.request("/api/runs/who-1/review", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ decision: "maybe", by: "" }),
+    body: JSON.stringify({ item, decision: "maybe", by: "" }),
   });
   expect(bad.status).toBe(400);
 });

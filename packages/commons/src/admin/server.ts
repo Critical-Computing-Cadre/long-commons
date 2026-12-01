@@ -20,7 +20,12 @@ async function inside(root: string, path: string): Promise<string | null> {
   }
 }
 
+/**
+ * A decision, with its item in the body: an item's id holds slashes (an event, then a model whose
+ * name may have its own), which a path can't carry through every server.
+ */
 const Decision = z.strictObject({
+  item: z.string().min(1).max(500),
   decision: z.enum(["upheld", "overturned"]),
   note: z.string().max(2000).default(""),
   by: z.string().trim().min(1).max(100),
@@ -77,14 +82,14 @@ export function createAdminApp(opts: { root: string; now?: () => Date }): Hono {
     return found ? c.json(reviewQueue(found.store)) : c.notFound();
   });
 
-  app.post("/api/runs/:run/review/:item", async (c) => {
+  app.post("/api/runs/:run/review", async (c) => {
     const found = await withRun(c.req.param("run"));
     if (!found) return c.notFound();
     const parsed = Decision.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success)
       return c.json({ error: "A decision is upheld or overturned, by someone." }, 400);
     try {
-      await decide(found.store, found.dir, { item: c.req.param("item"), ...parsed.data }, now());
+      await decide(found.store, found.dir, parsed.data, now());
     } catch (error) {
       return c.json({ error: error instanceof Error ? error.message : String(error) }, 404);
     }

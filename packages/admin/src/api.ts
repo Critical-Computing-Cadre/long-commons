@@ -51,10 +51,11 @@ export const api = {
     item: string,
     decision: { decision: "upheld" | "overturned"; note: string; by: string },
   ) =>
-    call<ReviewQueue>(`${run(name)}/review/${encodeURIComponent(item)}`, {
+    // The item goes in the body: its id holds slashes, which a path can't carry.
+    call<ReviewQueue>(`${run(name)}/review`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(decision),
+      body: JSON.stringify({ item, ...decision }),
     }),
   plan: (path: string) => call<PlanAnswer>(`/api/plans?path=${encodeURIComponent(path)}`),
 };

@@ -2,6 +2,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { checkRun } from "../judge/check.ts";
+import { scriptedModel } from "../judge/scripted.ts";
+import { scriptedMinds } from "../minds/scripted.ts";
+import { loadPlan } from "../plan/load.ts";
+import { RunStore, writeRun } from "../store.ts";
+import { fakeClient, WHO_STEERS_PLAN } from "../testing.ts";
+import { runLine } from "../worlds/manager.ts";
 import { startAdmin } from "./serve.ts";
 
 test("the admin app is served on this computer only, with its API, and stops when asked", async () => {
@@ -35,3 +42,38 @@ test("without a built app, it says how to build one, and the API still answers",
   await server.close();
   await rm(root, { recursive: true });
 });
+
+test("a decision reaches the real server, though its item's id has slashes in it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "admin-serve-"));
+  const frozen = await loadPlan(WHO_STEERS_PLAN);
+  frozen.plan.copies.simulated = 1;
+  const store = new RunStore(frozen);
+  await runLine({
+    frozen,
+    client: fakeClient().client,
+    minds: scriptedMinds(frozen, store),
+    store,
+  });
+  // A model a router names with a slash, so an item is eventId/vendor/model-x.
+  const model = { ...scriptedModel(), name: "vendor/model-x" };
+  await checkRun({ store, model, modelRef: null });
+  await writeRun(store, join(root, "who-1"));
+  const server = await startAdmin({ root, port: 0, dist: join(root, "no-dist") });
+  type Queue = {
+    items: { id: string; decisions: { item: string; decision: string; by: string }[] }[];
+  };
+  const queue = (await (await fetch(`${server.url}api/runs/who-1/review`)).json()) as Queue;
+  const item = queue.items[0]?.id ?? "";
+  expect(item.split("/")).toHaveLength(3);
+  const posted = await fetch(`${server.url}api/runs/who-1/review`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ item, decision: "upheld", note: "", by: "Ana" }),
+  });
+  expect(posted.status).toBe(200);
+  const after = (await (await fetch(`${server.url}api/runs/who-1/review`)).json()) as Queue;
+  const decided = after.items.find((each) => each.id === item);
+  expect(decided?.decisions[0]).toMatchObject({ item, decision: "upheld", by: "Ana" });
+  await server.close();
+  await rm(root, { recursive: true });
+}, 60_000);
