@@ -256,13 +256,23 @@ const REVIEW = [
   "decision",
 ] as const;
 
-/** Breaches and borderlines, for a person to decide. The `decision` column is theirs. */
-export function reviewCsv(checks: CheckRecord[]): string {
+/**
+ * Breaches and borderlines, for a person to decide. The `decision` column is theirs: given the
+ * decisions recorded so far, it carries the one in force on each.
+ */
+export function reviewCsv(
+  checks: CheckRecord[],
+  decisions: { item: string; decision: string }[] = [],
+): string {
+  const inForce = new Map(decisions.map((each) => [each.item, each.decision]));
   return csv(
     REVIEW,
     checks
       .filter((check) => check.verdict === "breach" || check.verdict === "borderline")
-      .map((check) => ({ ...check, decision: "" })),
+      .map((check) => ({
+        ...check,
+        decision: inForce.get(`${check.eventId}/${check.model}`) ?? "",
+      })),
   );
 }
 
