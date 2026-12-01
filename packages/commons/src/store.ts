@@ -101,9 +101,11 @@ export interface CodeRecord {
   codebook: string;
   model: string;
   code: string;
-  /** The model's reason. Emptied if the person whose words they are withdraws. */
+  /** The model's reason. Emptied if anyone whose words it was shown withdraws. */
   why: string;
   unclear: boolean;
+  /** The events whose words the coder was shown: the item, and what it answers. */
+  quotes?: string[];
 }
 
 /** One version of one resident's mandate, in one world. */
@@ -235,7 +237,9 @@ export class RunStore {
     }
     // A code of their words keeps its category and loses the model's reason, which may quote them.
     this.codes = this.codes.map((code) =>
-      removed.has(code.eventId) ? { ...code, why: "" } : code,
+      removed.has(code.eventId) || (code.quotes ?? []).some((id) => removed.has(id))
+        ? { ...code, why: "" }
+        : code,
     );
     this.checks = this.checks.map((check) =>
       check.quotes.some((id) => removed.has(id)) ? { ...check, why: "" } : check,
@@ -272,6 +276,19 @@ async function readLines<T>(path: string): Promise<T[]> {
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => JSON.parse(line) as T);
+}
+
+/**
+ * A file a run may not have. Missing is none. One that's there and can't be read stops the read,
+ * so the next write can't take it for none and remove it.
+ */
+async function optional<T>(path: string): Promise<T[]> {
+  try {
+    return await readLines<T>(path);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "ENOENT") return [];
+    throw new Error(`${path} can't be read: ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 /** Writes a run to a folder, replacing whatever run was there. */
@@ -332,8 +349,8 @@ export async function readRun(dir: string): Promise<RunStore> {
   );
   // Only a run with rule-following members has beliefs.
   store.beliefs = await readLines<BeliefRecord>(join(dir, "beliefs.jsonl")).catch(() => []);
-  store.codes = await readLines<CodeRecord>(join(dir, "codes.jsonl")).catch(() => []);
-  store.checks = await readLines<CheckRecord>(join(dir, "checks.jsonl")).catch(() => []);
+  store.codes = await optional<CodeRecord>(join(dir, "codes.jsonl"));
+  store.checks = await optional<CheckRecord>(join(dir, "checks.jsonl"));
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string

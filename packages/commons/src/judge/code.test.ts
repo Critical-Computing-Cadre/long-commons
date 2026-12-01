@@ -180,8 +180,11 @@ test("a withdrawal after coding keeps the code and empties the reason and the ca
   );
   const own = people.codes.find((code) => code.eventId === "e-x");
   expect(own).toMatchObject({ code: "offense", why: "" });
-  // p6's reply quoted p5's words, so its call is emptied, though p6's code keeps its reason.
-  expect(people.codes.find((code) => code.eventId === "e-y")?.why).not.toBe("");
+  // p6's reply was coded with p5's words beside it, so its call and its reason are emptied too.
+  expect(people.codes.find((code) => code.eventId === "e-y")).toMatchObject({
+    code: "offense",
+    why: "",
+  });
   expect(people.calls.every((call) => !JSON.stringify(call).includes("My own words."))).toBe(true);
 });
 
@@ -205,4 +208,59 @@ test("the examples' codebooks load, and say they're placeholders", async () => {
     expect(codebook.placeholder).toBe(true);
     expect(codebook.categories.length).toBe(3);
   }
+});
+
+test("a withdrawal empties the reason of a code that quoted the person, though the code is someone else's", async () => {
+  const store = new RunStore(frozen);
+  store.addEvents(
+    "w1",
+    [
+      event("p5", "participant", "write", "x", { payload: { text: "Secret words." } }),
+      event("p6", "participant", "reply", "y", {
+        inReplyTo: { type: "post", id: "x" },
+        payload: { text: "An answer." },
+      }),
+    ],
+    "2",
+  );
+  const quoting = scriptedModel((_, user) =>
+    JSON.stringify({
+      code: "neither",
+      why: `It answers ${user.includes("Secret") ? "'Secret words.'" : "nothing"}`,
+    }),
+  );
+  await codeRun({ store, codebook: CODEBOOK, model: quoting });
+  store.addEvents(
+    "w1",
+    [event("p5", "participant", "withdraw", "bye", { action: "member.withdrawn", payload: {} })],
+    "3",
+  );
+  expect(store.codes.find((code) => code.eventId === "e-y")).toMatchObject({
+    code: "neither",
+    why: "",
+  });
+});
+
+test("a model that fails partway leaves the codes made before it in the store", async () => {
+  const store = run();
+  let calls = 0;
+  const failing = scriptedModel(() => {
+    calls += 1;
+    if (calls === 3) throw new Error("429 Too Many Requests");
+    return '{"code": "neither", "why": "x"}';
+  });
+  await expect(codeRun({ store, codebook: CODEBOOK, model: failing })).rejects.toThrow("429");
+  expect(store.codes).toHaveLength(2);
+  expect(await codeRun({ store, codebook: CODEBOOK, model: scriptedModel() })).toHaveLength(1);
+});
+
+test("a codes file that can't be read stops the read, and isn't taken for none", async () => {
+  const store = run();
+  await codeRun({ store, codebook: CODEBOOK, model: scriptedModel() });
+  const dir = await mkdtemp(join(tmpdir(), "codes-"));
+  await writeRun(store, dir);
+  const { appendFile } = await import("node:fs/promises");
+  await appendFile(join(dir, "codes.jsonl"), "{not json\n");
+  await expect(readRun(dir)).rejects.toThrow();
+  await rm(dir, { recursive: true });
 });

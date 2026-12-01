@@ -65,7 +65,7 @@ export async function codeRun(opts: {
   const made: CodeRecord[] = [];
   for (const item of itemsToCode(store, codebook).filter((each) => !done.has(each.eventId))) {
     const judged = await judge({ model, criteria: codebook, item, calls: store.calls });
-    made.push({
+    const code: CodeRecord = {
       worldId: item.worldId,
       eventId: item.eventId,
       codebook: id,
@@ -73,8 +73,11 @@ export async function codeRun(opts: {
       code: judged.code,
       why: judged.why,
       unclear: judged.unclear,
-    });
+      quotes: item.quotes ?? [item.eventId],
+    };
+    // Into the store at once, so a call that fails later loses only itself.
+    store.codes.push(code);
+    made.push(code);
   }
-  store.codes.push(...made);
   return made;
 }
