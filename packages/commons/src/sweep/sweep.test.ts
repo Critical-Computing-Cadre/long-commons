@@ -16,6 +16,16 @@ test("withChanges sets values at dotted paths, and versions the result", async (
   expect(withChanges(frozen, {}).version).toBe(frozen.version);
 });
 
+test("withChanges leaves out a key set to null", async () => {
+  const frozen = await loadPlan(NORMS_PLAN);
+  const changed = withChanges(frozen, {
+    "plan.removal": null,
+    "plan.measures": ["participation", "norms"],
+  });
+  expect(changed.plan.removal).toBeUndefined();
+  expect("removal" in changed.plan).toBe(false);
+});
+
 test("withChanges reports a path that isn't there and a value that doesn't fit", async () => {
   const frozen = await loadPlan(NORMS_PLAN);
   const problems = (changes: Record<string, unknown>) => {
@@ -84,7 +94,8 @@ async function smallSweep(): Promise<{ dir: string; frozen: FrozenPlan }> {
   await edit(join(dir, "plan.yaml"), (text) =>
     text
       .replace("days: 5", "days: 2")
-      .replace("copies: { simulated: 4 }", "copies: { simulated: 1 }"),
+      .replace("copies: { simulated: 4 }", "copies: { simulated: 1 }")
+      .replace("atDay: 3", "atDay: 2"),
   );
   await writeFile(
     join(dir, "small-sweep.yaml"),
@@ -121,4 +132,14 @@ test("a sweep run twice gives the same tables, byte for byte", async () => {
   }
   for (const out of outs) await rm(out, { recursive: true });
   await rm(dir, { recursive: true });
+});
+
+test("the example sweep has eight points, every one valid", async () => {
+  const { sweep, frozen } = await loadSweep(join(NORMS, "sweep.yaml"));
+  const made = points(sweep, frozen);
+  expect(made).toHaveLength(8);
+  for (const point of made) {
+    expect(point.frozen.plan.removal).toBeUndefined();
+    expect(Object.values(point.frozen.plan.arms).every((arm) => arm.residents === 0)).toBe(true);
+  }
 });

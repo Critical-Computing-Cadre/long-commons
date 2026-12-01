@@ -24,6 +24,12 @@ menu, the people of a world vote on them, and they can recall a resident
 ([how](docs/guides/steering.md)). The steering study's three arms run simulated, with owners,
 paired worlds, and scheduled violations ([how](docs/guides/who-steers.md)).
 
+A third line, `norms-tipping`, asks how many objectors it takes to turn a community's norm
+against offending, and whether the norm holds once they're gone. Its stand-ins follow rules with
+thresholds instead of a script, objector residents answer offenses and nothing else, residents can
+be paused partway, and a sweep runs the line over a grid of settings into one table
+([how](docs/guides/norms-tipping.md)). Its numbers are placeholders for now.
+
 It doesn't run a study with people yet. Truman 3 passes the contract's tests for worlds, seats,
 the record, and the clock ([how](docs/guides/running-on-truman.md)), and doesn't have the civic
 door or the scheduled one. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
@@ -36,7 +42,9 @@ door or the scheduled one. The design is in [docs/design/design-plan-v1.md](docs
 | `packages/contract-tests` | A test suite any platform runs against itself                                     |
 | `packages/fake-platform`  | A small forum in memory that passes the suite                                     |
 | `packages/commons`        | The Long Commons itself: plans, the gate, minds, the world manager, measures      |
+| `packages/norms`          | Rules for members who follow a norm by threshold, and a reference model           |
 | `examples/agent-share`    | The first line: three arms that differ in how many AI residents a world has       |
+| `examples/norms-tipping`  | The third line: objectors, rule-following stand-ins, and a pause partway          |
 
 ## Try it
 

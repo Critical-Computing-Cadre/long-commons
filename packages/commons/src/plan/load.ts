@@ -473,7 +473,7 @@ const SCHEMAS: Record<PartName, z.ZodType> = {
 
 /**
  * A copy of a frozen plan with values set at dotted paths, such as `rules.mix.samaritan` or
- * `plan.arms.few.residents`, checked as `loadPlan` checks a plan and versioned again. Throws
+ * `plan.arms.few.residents`, or left out where the value is null, checked as `loadPlan` checks a plan and versioned again. Throws
  * `PlanProblems` naming each bad path. The plan it's given is left as it was.
  */
 export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>): FrozenPlan {
@@ -502,7 +502,9 @@ export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>
       problems.push(`${path}: there's nothing at ${walked}.`);
       continue;
     }
-    (at as Record<string, unknown>)[last] = value;
+    // Null leaves a key out, so a sweep can turn off what the plan has, such as its removal.
+    if (value === null) delete (at as Record<string, unknown>)[last];
+    else (at as Record<string, unknown>)[last] = value;
   }
   if (problems.length > 0) throw new PlanProblems(problems);
 

@@ -92,7 +92,7 @@ test("a world-day's offenses, objections and reactions, from the lines", () => {
     disapprovals: 1,
   });
   expect(one?.offenseRate).toBeCloseTo(2 / 3);
-  expect(one?.objectionRate).toBe(1);
+  expect(one?.objectionRate).toBeCloseTo(2 / 3);
   expect(two).toMatchObject({
     day: 2,
     active: 0,
@@ -135,6 +135,8 @@ test("persistence splits a paused world and its match at the same day", () => {
       pausedAt: "2027-01-06T00:00:00.000Z",
       offenseRateBefore: 1,
       offenseRateAfter: 1,
+      objectionRateBefore: 0,
+      objectionRateAfter: 0,
     }),
     expect.objectContaining({
       worldKey: "few-s2",
@@ -142,6 +144,8 @@ test("persistence splits a paused world and its match at the same day", () => {
       pausedAt: null,
       offenseRateBefore: 1,
       offenseRateAfter: null,
+      objectionRateBefore: 0,
+      objectionRateAfter: null,
     }),
   ]);
 });

@@ -32,7 +32,10 @@ export interface NormRow {
   disapprovals: number;
   /** `offenses / active`. Empty when nobody was active. */
   offenseRate: number | null;
-  /** People's objections over all offenses that day. Empty when there were none. */
+  /**
+   * People's objections over people active that day, as the offense rate is. Not over that day's
+   * offenses: people also object to the day before's, so that ratio runs far past one.
+   */
   objectionRate: number | null;
 }
 
@@ -89,7 +92,6 @@ export function normRows(world: WorldRecord, events: RecordEvent[], lines: Lines
     const residentObjections = residents.filter(
       (e) => isWrittenObjection(e) || isOneClick(e),
     ).length;
-    const allOffenses = today.filter(isOffense).length;
     return {
       line: world.line,
       planVersion: world.planVersion,
@@ -107,8 +109,7 @@ export function normRows(world: WorldRecord, events: RecordEvent[], lines: Lines
       approvals: people.filter((event) => onObjection(event, lines.reacts.approve)).length,
       disapprovals: people.filter((event) => onObjection(event, lines.reacts.disapprove)).length,
       offenseRate: active === 0 ? null : offenses / active,
-      objectionRate:
-        allOffenses === 0 ? null : (objectionsWritten + objectionsOneClick) / allOffenses,
+      objectionRate: active === 0 ? null : (objectionsWritten + objectionsOneClick) / active,
     };
   });
 }

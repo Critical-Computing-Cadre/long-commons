@@ -139,7 +139,11 @@ test("a share of one pauses every world of the arm, and other arms none", async 
 });
 
 test("the table shows when residents pause only when some world does", async () => {
-  const without = formatTable(await normsWith(() => {}));
+  const without = formatTable(
+    await normsWith((frozen) => {
+      delete frozen.plan.removal;
+    }),
+  );
   expect(without).not.toContain("pause");
   const rows = await normsWith((frozen) => {
     frozen.plan.removal = { arms: ["few"], share: 0.5, atDay: 3 };

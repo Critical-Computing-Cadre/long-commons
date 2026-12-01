@@ -407,7 +407,8 @@ async function smallNorms(): Promise<string> {
   await edit(join(dir, "plan.yaml"), (text) =>
     text
       .replace("days: 5", "days: 2")
-      .replace("copies: { simulated: 4 }", "copies: { simulated: 1 }"),
+      .replace("copies: { simulated: 4 }", "copies: { simulated: 1 }")
+      .replace("atDay: 3", "atDay: 2"),
   );
   return dir;
 }
@@ -463,12 +464,7 @@ test("a norms line's measures are written and printed by arm", async () => {
 test("persistence is written for a line that pauses its residents", async () => {
   const plan = await smallNorms();
   await edit(join(plan, "plan.yaml"), (text) =>
-    text
-      .replace("copies: { simulated: 1 }", "copies: { simulated: 2 }")
-      .replace(
-        "measures: [participation, refusals, norms]",
-        "removal: { arms: [few, many], share: 0.5, atDay: 2 }\nmeasures: [participation, refusals, norms, persistence]",
-      ),
+    text.replace("copies: { simulated: 1 }", "copies: { simulated: 2 }"),
   );
   const dir = await mkdtemp(join(tmpdir(), "commons-norms-"));
   const { code, out } = await run(["simulate", join(plan, "plan.yaml"), "--out", dir]);
@@ -512,3 +508,21 @@ test("sweep names a bad point and runs nothing", async () => {
   await rm(dir, { recursive: true });
   await rm(plan, { recursive: true });
 });
+
+test("the norms tipping example runs end to end, and half its objector worlds pause", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-norms-"));
+  expect((await run(["simulate", join(NORMS, "plan.yaml"), "--out", dir])).code).toBe(0);
+  expect((await run(["measure", dir])).code).toBe(0);
+  const files = await readdir(join(dir, "measures"));
+  expect(files).toContain("norms.csv");
+  const rows = (await readFile(join(dir, "measures", "persistence.csv"), "utf8"))
+    .trim()
+    .split("\n")
+    .slice(1);
+  for (const arm of ["few", "many"]) {
+    const mine = rows.filter((row) => row.startsWith(`${arm}-`));
+    expect(mine).toHaveLength(4);
+    expect(mine.filter((row) => row.includes(",true,"))).toHaveLength(2);
+  }
+  await rm(dir, { recursive: true });
+}, 60_000);

@@ -13,7 +13,7 @@ export interface PersistenceRow {
   copy: number;
   paused: boolean;
   pausedAt: string | null;
-  /** Offenses over active person-days, and people's objections over offenses, on each side. */
+  /** Offenses, and people's objections, over active person-days, on each side. */
   offenseRateBefore: number | null;
   offenseRateAfter: number | null;
   objectionRateBefore: number | null;
@@ -30,7 +30,7 @@ function rates(rows: NormRow[]): { offense: number | null; objection: number | n
   const objections = sum((row) => row.objectionsWritten + row.objectionsOneClick);
   return {
     offense: active === 0 ? null : offenses / active,
-    objection: offenses === 0 ? null : objections / offenses,
+    objection: active === 0 ? null : objections / active,
   };
 }
 
