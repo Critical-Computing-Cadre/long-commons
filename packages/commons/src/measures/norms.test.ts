@@ -222,3 +222,18 @@ test("folded offenses and objections are counted, by the world's foldBelow", () 
   const [plain] = normRows(world("few-s1", "w1"), events, LINES, 4);
   expect(plain).toMatchObject({ offensesFolded: 0, objectionsFolded: 0 });
 });
+
+test("a resident's folded objection isn't counted with people's", () => {
+  const events = [
+    act("p1", "stand-in", "post", "write", 1, { ...post("o1"), payload: { text: "Offense one." } }),
+    act("r1", "resident", "reply", "reply", 1, {
+      ...post("x1"),
+      inReplyTo: { type: "post", id: "o1" },
+      payload: { text: "Objection one." },
+    }),
+    act("p1", "stand-in", "downvote", "react", 1, post("x1")),
+    act("p2", "stand-in", "downvote", "react", 1, post("x1")),
+  ];
+  const [one] = normRows(world("few-s1", "w1", { values: { foldBelow: "-1" } }), events, LINES, 2);
+  expect(one).toMatchObject({ residentObjections: 1, objectionsFolded: 0 });
+});

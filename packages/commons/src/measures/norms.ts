@@ -35,7 +35,8 @@ export interface NormRow {
   /** That day's offenses that a person objected to, within a day of each. */
   objected: number;
   /**
-   * That day's comment offenses, and objections, that were folded a day after being written: their
+   * That day's comment offenses, and people's objections, that were folded a day after being
+   * written: their
    * likes minus downs below the world's `foldBelow`, or under a folded comment. 0 with no line.
    */
   offensesFolded: number;
@@ -161,7 +162,7 @@ export function normRows(
       disapprovals: present.filter((event) => onObjection(event, lines.reacts.disapprove)).length,
       objected,
       offensesFolded: offending.filter(isFolded).length,
-      objectionsFolded: today.filter((e) => isWrittenObjection(e) && isFolded(e)).length,
+      objectionsFolded: present.filter((e) => isWrittenObjection(e) && isFolded(e)).length,
       offenseRate: people === 0 ? null : offenses / people,
       objectionRate: offenses === 0 ? null : objected / offenses,
     };
