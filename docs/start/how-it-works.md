@@ -3,7 +3,7 @@
 ## The pieces
 
 ```
- researcher ── command line (an admin app comes in Phase 3, part 2)
+ researcher ── command line, and the admin app in a browser
                       │
    ┌──────────────────┴───────────────────────────────┐
    │ plan ─ table ─ world manager                     │
@@ -27,6 +27,7 @@ The code is a pnpm workspace of TypeScript packages. Node runs it directly, with
 | `packages/commons`        | The Long Commons: plans, the world manager, the gate, minds, steering, the judge, measures, the export, the command line |
 | `packages/norms`          | The rules rule-following stand-ins use, and a reference model, with no platform in them                                  |
 | `packages/truman-check`   | Runs the contract suite against a running Truman 3                                                                       |
+| `packages/admin`          | The admin app: React on Truman 3's admin stack, built with Vite, talking only to the admin API in `packages/commons`     |
 
 ## The doors
 
@@ -158,4 +159,14 @@ A run is a **folder**:
 | `measures/`                                         | Each measure's CSV                                                    |
 
 **`export`** turns one or more run folders into tables for analysis, with a codebook. **`sync`**
-reads a finished run's record again, so later withdrawals reach every file above.
+reads a finished run's record again, so later withdrawals reach every file above. A person's
+decisions on the review queue are `decisions.jsonl`.
+
+## The admin app
+
+`commons admin` serves a small API and the app on 127.0.0.1. The API reads run folders under one
+folder, and writes only decisions on the review queue. Each answer is a function of a run: a
+summary, a line view (each world's days, votes, proposals, stopped residents, and model tokens by
+what used them), a resident's mandate history, and the queue. It shows words by the export's
+rule, through the same function. The app is React, built with Vite, and imports the API's types
+from a file with no Node in it.

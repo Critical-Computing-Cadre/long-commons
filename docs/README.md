@@ -40,6 +40,8 @@ The guides, in the order you'd likely meet them:
   the tools to check it against people.
 - [Exporting a line](guides/exporting-a-line.md): one set of tables for analysis, and late
   withdrawals.
+- [The admin app](guides/the-admin-app.md): runs, a line view, mandates and the review queue in a
+  browser.
 - [Running on Truman 3](guides/running-on-truman.md): the same lines on a real platform.
 - [Implementing the contract](guides/implementing-the-contract.md): adding the Long Commons's doors
   to another platform.

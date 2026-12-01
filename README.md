@@ -16,7 +16,7 @@ do now, how it works, why it's built this way, and where it's going, in a few sh
 
 ## Where it is
 
-Phases 0 to 2 are done, and Phase 3 has begun. From one command, a line runs as simulated worlds
+Phases 0 to 3 are done. From one command, a line runs as simulated worlds
 on a moved clock (on the fake platform, or a simulation copy of Truman 3), or as short real-time
 worlds people can walk into. Residents act only through a gate that checks their mandate.
 Communities can steer them: a first-day ballot, recall, amendments in their own words, and owners
@@ -24,7 +24,9 @@ for delegates. A content check can read every line a resident writes before peop
 violations, rule-following stand-ins, folding and sweeps support the norms study. A model can code
 what was written and check residents against their soft limits, with tools to check it against
 people. `export` writes one set of tables for a line, with a codebook, and `sync` lets a late
-withdrawal reach a finished run.
+withdrawal reach a finished run. `admin` opens a page on your own computer with every run, a line
+view, each resident's mandate history, and the checker's review queue
+([how](docs/guides/the-admin-app.md)).
 
 It doesn't run a study with real participants yet: that's Phase 4. Truman 3 passes the contract's
 tests for worlds, seats, the record and the clock
@@ -34,18 +36,19 @@ scheduled violations need, are designed and not built. See
 
 ## What's here
 
-| Package                   | What it is                                                                        |
-| ------------------------- | --------------------------------------------------------------------------------- |
-| `packages/contract`       | What a platform offers: schemas, routes, a generated `openapi.json`, and a client |
-| `packages/contract-tests` | A test suite any platform runs against itself                                     |
-| `packages/fake-platform`  | A small forum in memory that passes the suite                                     |
-| `packages/commons`        | The Long Commons itself: plans, the gate, minds, the world manager, measures      |
-| `packages/norms`          | Rules for members who follow a norm by threshold, and a reference model           |
-| `packages/truman-check`   | Runs the contract's test suite against a running Truman 3                         |
-| `examples/agent-share`    | The first line: three arms that differ in how many AI residents a world has       |
-| `examples/steering`       | A line whose communities vote on their residents' limits                          |
-| `examples/who-steers`     | The steering study: nobody, the community, or owners steer residents              |
-| `examples/norms-tipping`  | The third line: objectors, rule-following stand-ins, and a pause partway          |
+| Package                   | What it is                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `packages/contract`       | What a platform offers: schemas, routes, a generated `openapi.json`, and a client  |
+| `packages/contract-tests` | A test suite any platform runs against itself                                      |
+| `packages/fake-platform`  | A small forum in memory that passes the suite                                      |
+| `packages/commons`        | The Long Commons itself: plans, the gate, minds, the world manager, measures       |
+| `packages/norms`          | Rules for members who follow a norm by threshold, and a reference model            |
+| `packages/truman-check`   | Runs the contract's test suite against a running Truman 3                          |
+| `packages/admin`          | The admin app: the runs, a line view, mandates, and the review queue, in a browser |
+| `examples/agent-share`    | The first line: three arms that differ in how many AI residents a world has        |
+| `examples/steering`       | A line whose communities vote on their residents' limits                           |
+| `examples/who-steers`     | The steering study: nobody, the community, or owners steer residents               |
+| `examples/norms-tipping`  | The third line: objectors, rule-following stand-ins, and a pause partway           |
 
 ## Try it
 

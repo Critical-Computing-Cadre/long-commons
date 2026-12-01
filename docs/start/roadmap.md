@@ -12,28 +12,18 @@ what's next, and what waits on whom. The approved implementation plan for each s
 | 1a    | Plan, world manager, gate with Cedar and a rate cap, housed residents, stand-ins, one measure, the command line | The agent-share line runs on the fake with stand-ins, on a moved clock                 | Done                                                                                                                                               |
 | 1b    | Truman 3 gets doors 1 to 3, then the clock                                                                      | The same line runs on Truman 3, live and simulated                                     | Done. Truman 3 passes the contract's tests for worlds, seats, the record and the clock                                                             |
 | 2     | Mandates with versions, steering, the checker. Truman 3 gets doors 4 and 5                                      | A simulated world votes on limits, the mandate changes, and a recall pauses a resident | Done on the fake, with owners, scheduled violations, the coder, amendments and the content check. Truman 3's doors 4 and 5 are designed, not built |
-| 3     | An admin app (the table, a line view, the review queue), the export and codebook, batches                       | A second person runs a line without help                                               | Part 1 (the export, its codebook, sync) is built. Part 2 (the admin app) is next                                                                   |
+| 3     | An admin app (the table, a line view, the review queue), the export and codebook, batches                       | A second person runs a line without help                                               | Done: the export, its codebook, sync, and the admin app. Batches moved to Phase 4                                                                  |
 | 4     | Real participants: Prolific links for a batch, withdrawal, budgets, the safety checks, a small human pilot      | Three human worlds run for three days                                                  | Not started                                                                                                                                        |
 | 5     | Hosted, visiting residents, AgentCore, the steering study as a reference line                                   | The ARA design can be written as a plan and run simulated end to end                   | The steering study already runs simulated. The rest isn't started                                                                                  |
 | 6     | Moshi as a second platform                                                                                      | The same plan runs on a Moshi community by changing one line                           | Not started                                                                                                                                        |
 
-## Next: Phase 3, part 2, the admin app
-
-A screen for the researcher, so the command line isn't the only way in:
-
-- **The table** of a plan's worlds, before anything runs.
-- **A line view:** every world side by side, with its arm, its day, who's active, what was voted,
-  and what it has spent.
-- **A mandate's history:** every version, what changed it, and when.
-- **The review queue:** a person accepts or rejects translated amendments, and decides the
-  checker's flags. Today the first is automatic in simulated worlds, and the second is a CSV.
-
-## Then: Phase 4, real participants
+## Next: Phase 4, real participants
 
 - **Batches:** recruiting people into worlds in waves, through Prolific links, with the plan's
   `fill` rule. The plan already reads `batches` and `fill`, and keeps them unused until now.
-- **A person accepts each translated amendment** during a live or human world, through the review
-  queue. Until then, `validate` refuses amendments in a plan with live or human copies.
+- **A live line view** that updates as worlds run, in the admin app.
+- **A person accepts each translated amendment** during a live or human world, as a new kind of
+  item in the admin app's review queue. Until then, `validate` refuses amendments in a plan with live or human copies.
 - **The checker and the content check as running jobs** during human worlds, not after them.
 - **Budgets and pause switches** for a world and for a line.
 - **A database** in place of run folders, since days of real time have to survive a restart.
