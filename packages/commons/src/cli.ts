@@ -15,12 +15,14 @@ import {
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
+import { scriptedTranslator } from "./judge/translate.ts";
 import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { persistence, persistenceCsv } from "./measures/persistence.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
 import { compareResponses, responses, responsesCsv } from "./measures/responses.ts";
 import { compareSteering, steeringCsv, steeringRows } from "./measures/steering.ts";
+import type { Model } from "./minds/model.ts";
 import { modelMind } from "./minds/model.ts";
 import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
@@ -48,6 +50,7 @@ const USAGE = `Commands:
   simulate <plan> --out <dir>     Run the plan's simulated worlds and write the run to a folder
       [--minds script|model]      Who plays the members. script is the default: on a real platform
                                   it writes one line a turn and reads nothing
+      [--translator <model>]      For a line with amendments: who reads proposals as choices
       [--platform-url <url>]      Where the platform is, unless the plan's platform is fake.
                                   The grant comes from COMMONS_GRANT
   live <plan> --out <dir>         Run the plan's live worlds in real time, and print the link
@@ -315,7 +318,13 @@ function connect(
 
 async function simulate(
   planPath: string,
-  flags: { out?: string; minds?: string; "platform-url"?: string },
+  flags: {
+    out?: string;
+    minds?: string;
+    "platform-url"?: string;
+    translator?: string;
+    "base-url"?: string;
+  },
   io: Io,
 ): Promise<number> {
   if (!flags.out) throw new Stop("simulate needs --out <dir>, a folder to write the run to.");
@@ -326,6 +335,24 @@ async function simulate(
   const frozen = await loadPlan(planPath);
   const { community } = frozen.plan;
   const store = new Store(frozen);
+  // Members propose amendments in their own words, and a model reads them as choices.
+  let translator: Model | undefined;
+  if (frozen.plan.steering?.amendments) {
+    if (!flags.translator) {
+      throw new Stop(
+        "This line has amendments, so simulate needs --translator: script, anthropic:<name>, or openai-compatible:<name> with --base-url.",
+      );
+    }
+    if (flags.translator === "script") translator = scriptedTranslator();
+    else {
+      const found = judgeModel(flags.translator, flags["base-url"], io.env);
+      if (!found)
+        throw new Stop(
+          "--translator is script, anthropic:<name>, or openai-compatible:<name> with --base-url.",
+        );
+      translator = found.model;
+    }
+  }
   const out = flags.out;
   // Before the run, not after it: a run with models is paid for.
   await mkdir(out, { recursive: true }).catch(() => {
@@ -365,7 +392,14 @@ async function simulate(
 
   let code = 0;
   try {
-    await runLine({ frozen, client, minds, store, log: io.err });
+    await runLine({
+      frozen,
+      client,
+      minds,
+      store,
+      log: io.err,
+      ...(translator ? { translator } : {}),
+    });
   } catch (error) {
     if (!(error instanceof RunStopped)) {
       // Nothing was made: the platform couldn't be reached, or can't serve this plan.
@@ -659,6 +693,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         codebook: { type: "string", multiple: true },
         model: { type: "string" },
         "base-url": { type: "string" },
+        translator: { type: "string" },
         yes: { type: "boolean" },
         n: { type: "string" },
         sample: { type: "string" },

@@ -426,6 +426,11 @@ function partsProblems(parts: Parts): string[] {
     );
   }
   const { steering } = plan;
+  if (steering?.amendments && (plan.copies.live > 0 || plan.copies.human > 0)) {
+    problems.push(
+      "plan: steering.amendments: a person has to accept each translation in a live or human world, which isn't built yet, so amendments are for simulated worlds only.",
+    );
+  }
   if (steering) {
     const hours = plan.worlds.days * 24;
     const closes = steering.ballot.atHour + steering.ballot.openHours;

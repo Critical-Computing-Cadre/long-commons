@@ -9,7 +9,7 @@ export interface SteeringRow {
   worldKey: string;
   arm: string;
   copy: number;
-  kind: "ballot" | "recall" | "draft";
+  kind: "ballot" | "recall" | "draft" | "amendment";
   resident: string;
   /** The world's time. */
   openedAt: string;

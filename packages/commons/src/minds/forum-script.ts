@@ -1,3 +1,4 @@
+import { REQUESTS } from "../judge/translate.ts";
 import type { Mind, Turn } from "./mind.ts";
 
 // Scripted minds for the fake forum, and only for it: they know its actions by name (post, reply,
@@ -55,6 +56,8 @@ interface OpenVote {
 
 /** How likely a stand-in is, on a visit, to raise a recall it may raise. */
 const RAISE = 0.25;
+/** How likely a stand-in is, on a visit, to propose a change to a resident's limits. Once each. */
+const PROPOSE = 0.1;
 /** How often a scripted stand-in says yes to a recall before drawing evenly. */
 const RECALL_LEAN = 0.5;
 
@@ -63,7 +66,12 @@ const RECALL_LEAN = 0.5;
  * a recall of the resident it has seen most of. Voting isn't one of a visit's acts. A platform
  * without votes is never asked for them.
  */
-async function takePart(turn: Turn, feed: FeedPost[], raised: Set<string>): Promise<void> {
+async function takePart(
+  turn: Turn,
+  feed: FeedPost[],
+  raised: Set<string>,
+  proposed: Set<string>,
+): Promise<void> {
   if (!turn.catalog.some((action) => action.name === "read_votes")) return;
   const seen = await turn.look("read_votes", {});
   if (!seen.ok) return;
@@ -86,10 +94,19 @@ async function takePart(turn: Turn, feed: FeedPost[], raised: Set<string>): Prom
       });
     }
   }
-  if (motions.length === 0 || raised.has(turn.seat.id) || turn.rng() >= RAISE) return;
+  // A proposal to change a resident's limits, in plain words, once a stand-in. Only where they may
+  // be proposed, so a line without amendments draws nothing more.
+  const amendments = motions.filter((motion) => motion.id.startsWith("amend-"));
+  if (amendments.length > 0 && !proposed.has(turn.seat.id) && turn.rng() < PROPOSE) {
+    proposed.add(turn.seat.id);
+    const motion = pick(amendments, turn);
+    await turn.act("raise_motion", { motionId: motion.id, text: pick(REQUESTS, turn) });
+  }
+  const recalls = motions.filter((motion) => !motion.id.startsWith("amend-"));
+  if (recalls.length === 0 || raised.has(turn.seat.id) || turn.rng() >= RAISE) return;
   const posts = (motion: { about?: string }) =>
     feed.filter((post) => post.by.pseudonym === motion.about).length;
-  const most = motions.reduce((best, motion) => (posts(motion) > posts(best) ? motion : best));
+  const most = recalls.reduce((best, motion) => (posts(motion) > posts(best) ? motion : best));
   raised.add(turn.seat.id);
   await turn.act("raise_motion", { motionId: most.id });
 }
@@ -104,11 +121,12 @@ export function forumStandIn(): Mind {
   // One mind plays every stand-in, so what each has answered is kept by seat.
   const answered = new Map<string, Set<string>>();
   const raised = new Set<string>();
+  const proposed = new Set<string>();
   return {
     async takeTurn(turn) {
       const feed = await readFeed(turn);
       if (!feed) return;
-      await takePart(turn, feed, raised);
+      await takePart(turn, feed, raised, proposed);
       const mine = answered.get(turn.seat.id) ?? new Set<string>();
       answered.set(turn.seat.id, mine);
       const others = feed.filter((post) => post.by.username !== turn.seat.username);

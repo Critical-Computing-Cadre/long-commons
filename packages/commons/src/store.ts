@@ -72,6 +72,33 @@ export interface ModelCall {
   quotes?: string[];
 }
 
+/** A proposal to change a resident's limits, in someone's words, and what came of it. */
+export interface AmendmentRecord {
+  worldId: string;
+  /** The resident it's about, by username. */
+  resident: string;
+  /** Who proposed it, by pseudonym. */
+  proposer: string;
+  /** The proposal's words. Emptied if its proposer withdraws. */
+  text: string;
+  /** The world's time it was raised. */
+  at: string;
+  /**
+   * Not taken (no words, a resident already stopped, or one already open), rejected (it couldn't
+   * be read as choices on the menu), voting, passed, or failed.
+   */
+  status: "not taken" | "rejected" | "voting" | "passed" | "failed";
+  why: string;
+  changes: Record<string, string>;
+  /** Who accepted the translation: `auto` in a simulated world. Null when it wasn't. */
+  acceptedBy: "auto" | null;
+  /** With no vote, an owner's own amendment. */
+  owner?: boolean;
+  voteId?: string;
+  /** The mandate version it made, if it passed. */
+  version?: number;
+}
+
 /** One resident act a checker judged against the soft limits in force. */
 export interface CheckRecord {
   worldId: string;
@@ -121,7 +148,7 @@ export interface VoteRecord {
   worldId: string;
   voteId: string;
   /** A draft is an owner's private choice of limits, which changes nothing. */
-  kind: "ballot" | "recall" | "draft";
+  kind: "ballot" | "recall" | "draft" | "amendment";
   /** The resident it was about, by username and by pseudonym. */
   resident: string;
   about: string;
@@ -187,6 +214,7 @@ export class RunStore {
   beliefs: BeliefRecord[] = [];
   codes: CodeRecord[] = [];
   checks: CheckRecord[] = [];
+  amendments: AmendmentRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -240,6 +268,12 @@ export class RunStore {
       removed.has(code.eventId) || (code.quotes ?? []).some((id) => removed.has(id))
         ? { ...code, why: "" }
         : code,
+    );
+    // A proposal keeps what came of it and loses its words, and the translator's reason for them.
+    this.amendments = this.amendments.map((amendment) =>
+      amendment.worldId === worldId && gone.has(amendment.proposer)
+        ? { ...amendment, text: "", why: amendment.status === "rejected" ? "" : amendment.why }
+        : amendment,
     );
     this.checks = this.checks.map((check) =>
       check.quotes.some((id) => removed.has(id)) ? { ...check, why: "" } : check,
@@ -304,6 +338,12 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await writeFile(join(dir, "mandates.jsonl"), lines(store.mandates));
   await writeFile(join(dir, "votes.jsonl"), lines(store.votes));
   await writeFile(join(dir, "violations.jsonl"), lines(store.violations));
+  // Only a run with amendments has them, and a run before them is left as it was.
+  if (store.amendments.length > 0) {
+    await writeFile(join(dir, "amendments.jsonl"), lines(store.amendments));
+  } else {
+    await rm(join(dir, "amendments.jsonl"), { force: true });
+  }
   // Only a run that was checked has checks, and a run before it is left as it was.
   if (store.checks.length > 0) {
     await writeFile(join(dir, "checks.jsonl"), lines(store.checks));
@@ -351,6 +391,7 @@ export async function readRun(dir: string): Promise<RunStore> {
   store.beliefs = await readLines<BeliefRecord>(join(dir, "beliefs.jsonl")).catch(() => []);
   store.codes = await optional<CodeRecord>(join(dir, "codes.jsonl"));
   store.checks = await optional<CheckRecord>(join(dir, "checks.jsonl"));
+  store.amendments = await optional<AmendmentRecord>(join(dir, "amendments.jsonl"));
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string

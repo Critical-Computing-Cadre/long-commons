@@ -8,6 +8,7 @@ import {
   EXAMPLE_PLAN,
   edit,
   NORMS,
+  STEERING,
   STEERING_PLAN,
   WHO_STEERS,
   WHO_STEERS_PLAN,
@@ -744,6 +745,41 @@ test(
     expect(err).toContain(
       "mine@1 codes people's writing, and the norms measure counts its offense and objection categories, which it doesn't have.",
     );
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "a line with amendments needs a translator, and with a scripted one it records every proposal",
+  async () => {
+    const plan = await copyOfExample(STEERING);
+    await edit(join(plan, "plan.yaml"), (text) =>
+      text.replace(
+        "  recall: {",
+        "  amendments: { fromDay: 2, openHours: 12, oneIn: 3, min: 2, activeHours: 24 }\n  recall: {",
+      ),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "commons-amend-"));
+    const without = await run(["simulate", join(plan, "plan.yaml"), "--out", dir]);
+    expect(without.code).toBe(1);
+    expect(without.err).toContain("--translator");
+    const { code } = await run([
+      "simulate",
+      join(plan, "plan.yaml"),
+      "--out",
+      dir,
+      "--translator",
+      "script",
+    ]);
+    expect(code).toBe(0);
+    const amendments = (await readFile(join(dir, "amendments.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { status: string; acceptedBy: string | null });
+    expect(amendments.length).toBeGreaterThan(0);
+    expect(amendments.some((each) => each.acceptedBy === "auto")).toBe(true);
     await rm(dir, { recursive: true });
     await rm(plan, { recursive: true });
   },

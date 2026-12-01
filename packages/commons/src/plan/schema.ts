@@ -51,6 +51,21 @@ export const Steering = z.strictObject({
     /** Someone is recently active if they did anything in the last this many hours. */
     activeHours: z.number().positive(),
   }),
+  /**
+   * Changes to a resident's limits that members propose in their own words, after the ballot.
+   * Each is translated to choices on the menu and put to a vote that passes as a recall does.
+   */
+  amendments: z
+    .strictObject({
+      /** The first day a member may propose one. The day a world opens is day 1. */
+      fromDay: z.int().min(1),
+      openHours: z.number().positive(),
+      /** One in this many of the recently active people have to vote, and never fewer than min. */
+      oneIn: z.int().min(1),
+      min: z.int().min(1),
+      activeHours: z.number().positive(),
+    })
+    .optional(),
   /** For an arm its owners steer. */
   owners: z
     .strictObject({
