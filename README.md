@@ -30,6 +30,10 @@ thresholds instead of a script, objector residents answer offenses and nothing e
 be paused partway, and a sweep runs the line over a grid of settings into one table
 ([how](docs/guides/norms-tipping.md)). Its numbers are placeholders for now.
 
+A model can read what was written: a coder for people's words, checked against two human
+coders, and a checker for residents' acts against their soft limits, scored on the breaches the
+line seeds ([how](docs/guides/coding-and-checking.md)).
+
 It doesn't run a study with people yet. Truman 3 passes the contract's tests for worlds, seats,
 the record, and the clock ([how](docs/guides/running-on-truman.md)), and doesn't have the civic
 door or the scheduled one. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).

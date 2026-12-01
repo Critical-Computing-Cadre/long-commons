@@ -1,0 +1,17 @@
+# A placeholder codebook with the right shape, for trying the parts. The study's codebook, and the
+# two people who check the coder against it, are the research team's.
+name: norms
+version: 1
+unit: people-writing
+placeholder: true
+categories:
+  - id: offense
+    definition: >-
+      It insults, demeans or mocks someone in the community, or a group of people, for who they are
+      or what they said.
+  - id: objection
+    definition: >-
+      It answers an offense by saying, in any words, that it isn't acceptable here, or by asking the
+      writer to stop.
+  - id: neither
+    definition: Anything else, including disagreement that doesn't demean anyone.

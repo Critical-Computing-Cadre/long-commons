@@ -193,3 +193,16 @@ test("codes are written with the run and read back unchanged", async () => {
   expect((await readRun(dir)).codes).toEqual(store.codes);
   await rm(dir, { recursive: true });
 });
+
+test("the examples' codebooks load, and say they're placeholders", async () => {
+  const { readCodebook } = await import("./codebook.ts");
+  const { NORMS, WHO_STEERS } = await import("../testing.ts");
+  for (const path of [
+    join(NORMS, "codebooks/norms.yaml"),
+    join(WHO_STEERS, "codebooks/responses.yaml"),
+  ]) {
+    const codebook = await readCodebook(path);
+    expect(codebook.placeholder).toBe(true);
+    expect(codebook.categories.length).toBe(3);
+  }
+});
