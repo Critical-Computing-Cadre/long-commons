@@ -27,7 +27,7 @@ function tipping(samaritans: number): RulesFile {
 }
 
 /** The reference model's counts, read off a simulated world's record. */
-async function onTheFake(rules: RulesFile): Promise<Omit<AbstractDay, "meanBelief">[]> {
+async function onTheFake(rules: RulesFile): Promise<Omit<AbstractDay, "meanBelief" | "folded">[]> {
   const frozen = await loadPlan(NORMS_PLAN);
   const none = frozen.plan.arms.none;
   if (!none) throw new Error("The example has no arm called none.");
@@ -71,14 +71,14 @@ async function onTheFake(rules: RulesFile): Promise<Omit<AbstractDay, "meanBelie
   });
 }
 
-function reference(rules: RulesFile): Omit<AbstractDay, "meanBelief">[] {
+function reference(rules: RulesFile): Omit<AbstractDay, "meanBelief" | "folded">[] {
   return runAbstract({
     rules,
     people: 15,
     days: 5,
     traitSeed: (index) => `1/1/traits/${index}`,
     visitSeed: (index, day) => `1/1/stand-in/${index}/${(day - 1) * 24 + VISIT_HOUR}`,
-  }).map(({ meanBelief: _, ...counts }) => counts);
+  }).map(({ meanBelief: _, folded: __, ...counts }) => counts);
 }
 
 for (const samaritans of [1, 2]) {
