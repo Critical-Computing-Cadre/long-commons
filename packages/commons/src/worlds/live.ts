@@ -1,4 +1,5 @@
 import { type CommonsClient, CommonsRefusal } from "@long-commons/contract";
+import type { ContentCheck } from "../gate/content.ts";
 import { createGate } from "../gate/gate.ts";
 import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { type Mind, rng } from "../minds/mind.ts";
@@ -49,6 +50,8 @@ export async function runLive(opts: {
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Stops the run after the turn in hand. */
   signal?: AbortSignal;
+  /** Checks every line a resident writes before people see it. */
+  content?: ContentCheck;
   /** Called once the worlds are made and seated, with the link people arrive through. */
   onReady?: (ready: { joinLink: string; opensAt: string; closesAt: string }) => void;
   log?: (line: string) => void;
@@ -123,6 +126,7 @@ export async function runLive(opts: {
     client: patient,
     policy: opts.policy ?? cedarEngine(),
     store,
+    ...(opts.content ? { content: opts.content } : {}),
     now: (worldId) => {
       const now = nows.get(worldId);
       if (!now) throw new Error(`World ${worldId} isn't one this run made.`);

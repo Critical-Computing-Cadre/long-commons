@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
 import {
   checkRun,
@@ -15,6 +16,7 @@ import {
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
+import { scriptedModel } from "./judge/scripted.ts";
 import { scriptedTranslator } from "./judge/translate.ts";
 import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
@@ -51,6 +53,7 @@ const USAGE = `Commands:
       [--minds script|model]      Who plays the members. script is the default: on a real platform
                                   it writes one line a turn and reads nothing
       [--translator <model>]      For a line with amendments: who reads proposals as choices
+      [--content-check <model>]   For a line that checks residents' lines: the model, or script
       [--platform-url <url>]      Where the platform is, unless the plan's platform is fake.
                                   The grant comes from COMMONS_GRANT
   live <plan> --out <dir>         Run the plan's live worlds in real time, and print the link
@@ -81,6 +84,13 @@ function warnings(frozen: FrozenPlan): string[] {
   }
   if (frozen.plan.copies.simulated === 0 && frozen.plan.copies.live === 0) {
     found.push("there are no simulated or live worlds to run.");
+  }
+  const facesPeople = frozen.plan.copies.live > 0 || frozen.plan.copies.human > 0;
+  const hasResidents = Object.values(frozen.plan.arms).some((arm) => arm.residents > 0);
+  if (facesPeople && hasResidents && !frozen.plan.residents.contentCheck) {
+    found.push(
+      "residents write in live worlds with no content check: nothing would read their lines before people do.",
+    );
   }
   if (frozen.violations) {
     const worlds = frozen.plan.copies.simulated + frozen.plan.copies.human;
@@ -360,6 +370,7 @@ async function simulate(
   });
 
   const client = connect(frozen, flags, io, "simulate");
+  const content = contentFrom(frozen, flags, io, store);
 
   let minds: Minds;
   if (mindsFlag === "script") {
@@ -399,6 +410,7 @@ async function simulate(
       store,
       log: io.err,
       ...(translator ? { translator } : {}),
+      ...(content ? { content } : {}),
     });
   } catch (error) {
     if (!(error instanceof RunStopped)) {
@@ -423,7 +435,13 @@ async function simulate(
 
 async function live(
   planPath: string,
-  flags: { out?: string; minds?: string; "platform-url"?: string },
+  flags: {
+    out?: string;
+    minds?: string;
+    "platform-url"?: string;
+    "content-check"?: string;
+    "base-url"?: string;
+  },
   io: Io,
 ): Promise<number> {
   if (!flags.out) throw new Stop("live needs --out <dir>, a folder to write the run to.");
@@ -442,6 +460,7 @@ async function live(
     throw new Stop(`--out ${out} can't be made into a folder.`);
   });
   const client = connect(frozen, flags, io, "live");
+  const content = contentFrom(frozen, flags, io, store);
   let resident = plainScript();
   if (mindsFlag === "model") {
     if (!frozen.residents.model)
@@ -461,6 +480,7 @@ async function live(
       store,
       minds: { resident },
       log: io.err,
+      ...(content ? { content } : {}),
       ...(io.signal ? { signal: io.signal } : {}),
       onReady: ({ joinLink, opensAt, closesAt }) => {
         io.out(`The worlds open at ${opensAt} and close at ${closesAt}.`);
@@ -528,6 +548,40 @@ async function oneCodebook(paths: string[] | undefined, command: string): Promis
   if (path === undefined) throw new Stop(`${command} needs --codebook <file>.`);
   if (more.length > 0) throw new Stop(`${command} takes one --codebook.`);
   return readCodebook(path);
+}
+
+/** The content check a plan asks for, from a flag or the plan's model. None if it asks for none. */
+function contentFrom(
+  frozen: FrozenPlan,
+  flags: { "content-check"?: string; "base-url"?: string },
+  io: Io,
+  store: RunStore,
+): ContentCheck | undefined {
+  const asked = frozen.plan.residents.contentCheck;
+  const policy = frozen.contentPolicy;
+  if (!asked || !policy) return undefined;
+  if (policy.placeholder) {
+    io.out(`warning: ${policy.name}@${policy.version} is a placeholder content policy.`);
+  }
+  const flag = flags["content-check"];
+  if (flag === "script") {
+    return modelContentCheck({ model: scriptedModel(), policy, calls: store.calls });
+  }
+  if (flag !== undefined) {
+    const found = judgeModel(flag, flags["base-url"], io.env);
+    if (!found) {
+      throw new Stop(
+        "--content-check is script, anthropic:<name>, or openai-compatible:<name> with --base-url.",
+      );
+    }
+    return modelContentCheck({ model: found.model, policy, calls: store.calls });
+  }
+  if (!asked.model) {
+    throw new Stop(
+      "This plan checks every resident line, and names no model for it: give --content-check (script, for a free dry run).",
+    );
+  }
+  return modelContentCheck({ model: modelFor(asked.model, io.env), policy, calls: store.calls });
 }
 
 /** Reads a run folder, or says it isn't one. */
@@ -694,6 +748,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         model: { type: "string" },
         "base-url": { type: "string" },
         translator: { type: "string" },
+        "content-check": { type: "string" },
         yes: { type: "boolean" },
         n: { type: "string" },
         sample: { type: "string" },

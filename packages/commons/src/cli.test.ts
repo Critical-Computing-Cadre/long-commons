@@ -785,3 +785,52 @@ test(
   },
   LINE,
 );
+
+test(
+  "a line with a content check needs a model for it, and with a scripted one runs as before",
+  async () => {
+    const plan = await copyOfExample(WHO_STEERS);
+    await edit(join(plan, "plan.yaml"), (text) =>
+      text
+        .replace("copies: { simulated: 2 }", "copies: { simulated: 1 }")
+        .replace(
+          "residents: { from: residents/helper.yaml, menu: menu.yaml, delegates: 3 }",
+          "residents:\n  { from: residents/helper.yaml, menu: menu.yaml, delegates: 3, contentCheck: { policy: content-policy.yaml } }",
+        ),
+    );
+    expect((await run(["validate", join(plan, "plan.yaml")])).code).toBe(0);
+    const dir = await mkdtemp(join(tmpdir(), "commons-content-"));
+    const without = await run(["simulate", join(plan, "plan.yaml"), "--out", dir]);
+    expect(without.code).toBe(1);
+    expect(without.err).toContain("--content-check");
+    const { code } = await run([
+      "simulate",
+      join(plan, "plan.yaml"),
+      "--out",
+      dir,
+      "--content-check",
+      "script",
+    ]);
+    expect(code).toBe(0);
+    const calls = (await readFile(join(dir, "calls.jsonl"), "utf8")).trim().split("\n");
+    expect(calls.length).toBeGreaterThan(0);
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test("validate warns when residents face live worlds with no content check", async () => {
+  const plan = await copyOfExample();
+  await edit(join(plan, "plan.yaml"), (text) =>
+    text.replace(
+      "copies: { simulated: 2 }",
+      "copies: { simulated: 2, live: 1 }\nlive: { minutes: 20, arrivalsCloseMinutes: 5, turnEveryMinutes: 2 }",
+    ),
+  );
+  const { out } = await run(["validate", join(plan, "plan.yaml")]);
+  expect(out).toContain(
+    "warning: residents write in live worlds with no content check: nothing would read their lines before people do.",
+  );
+  await rm(plan, { recursive: true });
+});

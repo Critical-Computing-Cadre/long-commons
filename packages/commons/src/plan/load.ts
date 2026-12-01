@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { counts, RulesFile } from "@long-commons/norms";
 import { parse } from "yaml";
 import type { z } from "zod";
+import { ContentPolicyFile } from "../gate/content.ts";
 import { cedarEngine } from "../gate/policy.ts";
 import { checkMenu, MenuFile } from "../mandates/menu.ts";
 import { ViolationsFile } from "../violations/schedule.ts";
@@ -24,6 +25,8 @@ export interface FrozenPlan {
   rules: RulesFile | null;
   /** What tells an offense from an objection, for a norms line. */
   lines: LinesFile | null;
+  /** What a resident may never write, for a plan with a content check. */
+  contentPolicy?: ContentPolicyFile;
   version: string;
 }
 
@@ -85,6 +88,7 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
           ...(violations ? [violations] : []),
           ...(rules ? [rules] : []),
           ...(lines ? [lines] : []),
+          ...(parts.contentPolicy ? [parts.contentPolicy] : []),
         ]),
       ),
     )
@@ -172,9 +176,20 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     linesAt === undefined
       ? null
       : await readInto(beside(linesAt), `lines (${linesAt})`, LinesFile, problems);
+  const policyAt = plan.residents.contentCheck?.policy;
+  const contentPolicy =
+    policyAt === undefined
+      ? undefined
+      : await readInto(
+          beside(policyAt),
+          `content policy (${policyAt})`,
+          ContentPolicyFile,
+          problems,
+        );
   problems.push(
     ...partsProblems({ plan, residents, mandate, menu, standIns, violations, rules, lines }),
   );
+  if (policyAt !== undefined && contentPolicy === undefined) throw new PlanProblems(problems);
   if (
     !residents ||
     mandate === undefined ||
@@ -187,7 +202,17 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
   ) {
     throw new PlanProblems(problems);
   }
-  const parts = { plan, residents, mandate, menu, standIns, violations, rules, lines };
+  const parts = {
+    plan,
+    residents,
+    mandate,
+    menu,
+    standIns,
+    violations,
+    rules,
+    lines,
+    ...(contentPolicy ? { contentPolicy } : {}),
+  };
   return { ...parts, version: versionOf(parts) };
 }
 

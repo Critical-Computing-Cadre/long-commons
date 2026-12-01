@@ -44,7 +44,7 @@ export interface GateRow {
   class: CommonClass | null;
   kind: "act" | "look" | null;
   allowed: boolean;
-  refusedBy: "mandate" | "gate" | "platform" | null;
+  refusedBy: "mandate" | "gate" | "platform" | "content" | null;
   clause: string | null;
   code: RefusalCode | null;
   message: string | null;

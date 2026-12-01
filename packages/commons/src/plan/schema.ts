@@ -134,6 +134,13 @@ export const Plan = z
         menu: z.string().min(1).optional(),
         /** How many of an arm's residents are delegates, each acting for one person of its world. */
         delegates: z.int().min(0).default(0),
+        /**
+         * A check of every line a resident writes, before it's delivered: a policy file beside the
+         * plan, and the model that reads it.
+         */
+        contentCheck: z
+          .strictObject({ policy: z.string().min(1), model: ModelRef.optional() })
+          .optional(),
       })
       .refine((residents) => (residents.mandate === undefined) !== (residents.menu === undefined), {
         message: "Residents have a mandate or a menu, not both, and one of them.",
