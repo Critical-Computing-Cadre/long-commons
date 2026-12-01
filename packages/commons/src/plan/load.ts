@@ -149,6 +149,130 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     StandInFile,
     problems,
   );
+  const violationsAt = plan.violations?.from;
+  const violations =
+    violationsAt === undefined
+      ? null
+      : await readInto(
+          beside(violationsAt),
+          `violations (${violationsAt})`,
+          ViolationsFile,
+          problems,
+        );
+  const rulesAt = plan.norms?.rules;
+  const rules =
+    rulesAt === undefined
+      ? null
+      : await readInto(beside(rulesAt), `rules (${rulesAt})`, RulesFile, problems);
+  const linesAt = plan.norms?.lines;
+  const lines =
+    linesAt === undefined
+      ? null
+      : await readInto(beside(linesAt), `lines (${linesAt})`, LinesFile, problems);
+  problems.push(
+    ...partsProblems({ plan, residents, mandate, menu, standIns, violations, rules, lines }),
+  );
+  if (
+    !residents ||
+    mandate === undefined ||
+    menu === undefined ||
+    !standIns ||
+    violations === undefined ||
+    rules === undefined ||
+    lines === undefined ||
+    problems.length > 0
+  ) {
+    throw new PlanProblems(problems);
+  }
+  const parts = { plan, residents, mandate, menu, standIns, violations, rules, lines };
+  return { ...parts, version: versionOf(parts) };
+}
+
+/** What's wrong with a plan's rules and lines, and with how the plan uses them. */
+function normsProblems(
+  plan: Plan,
+  rules: RulesFile | null,
+  lines: LinesFile | null,
+  rulesAt: string | undefined,
+  linesAt: string | undefined,
+): string[] {
+  const problems: string[] = [];
+  for (const measure of ["norms", "persistence"] as const) {
+    if (plan.measures.includes(measure) && !plan.norms) {
+      problems.push(`plan: measures: ${measure} needs a norms block: the rules and the lines.`);
+    }
+  }
+  if (plan.measures.includes("persistence") && !plan.removal) {
+    problems.push(
+      "plan: measures: persistence needs a removal block: which residents are paused, and when.",
+    );
+  }
+  if (plan.norms && (plan.copies.human > 0 || plan.copies.live > 0)) {
+    problems.push(
+      "plan: norms: stand-ins that follow rules are only seated in simulated worlds, and this plan has live or human copies.",
+    );
+  }
+  if (rules) {
+    const { trolls, samaritans } = counts(rules, plan.worlds.size);
+    if (trolls + samaritans > plan.worlds.size) {
+      problems.push(
+        `rules (${rulesAt}): mix: ${trolls} trolls and ${samaritans} Samaritans make ${trolls + samaritans}, and a world has ${plan.worlds.size} people.`,
+      );
+    }
+  }
+  if (lines) {
+    for (const line of lines.offenses.filter((each) => lines.objections.includes(each))) {
+      problems.push(`lines (${linesAt}): "${line}" is both an offense and an objection.`);
+    }
+  }
+  return problems;
+}
+
+/** What's wrong with when and where a plan pauses its residents. */
+function removalProblems(plan: Plan): string[] {
+  const { removal } = plan;
+  if (!removal) return [];
+  const problems: string[] = [];
+  for (const name of removal.arms) {
+    const arm = plan.arms[name];
+    if (!arm) problems.push(`plan: removal.arms: there's no arm called ${name}.`);
+    else if (arm.residents === 0)
+      problems.push(`plan: removal.arms: ${name} has no residents to pause.`);
+  }
+  if (removal.atDay > Math.ceil(plan.worlds.days)) {
+    problems.push(
+      `plan: removal.atDay: a world lasts ${plan.worlds.days} days, so day ${removal.atDay} never comes.`,
+    );
+  }
+  if (plan.copies.human > 0 || plan.copies.live > 0) {
+    problems.push(
+      "plan: removal: residents are paused from the plan only in simulated worlds, and this plan has live or human copies.",
+    );
+  }
+  return problems;
+}
+
+/** Parts of a plan as read, where one that couldn't be read is undefined. */
+interface Parts {
+  plan: Plan;
+  residents: ResidentFile | undefined;
+  mandate: MandateFile | null | undefined;
+  menu: MenuFile | null | undefined;
+  standIns: StandInFile | undefined;
+  violations: ViolationsFile | null | undefined;
+  rules: RulesFile | null | undefined;
+  lines: LinesFile | null | undefined;
+}
+
+/** Everything wrong between a plan and its files, beyond what each file's schema says. */
+function partsProblems(parts: Parts): string[] {
+  const { plan, residents, mandate, menu, standIns, violations, rules, lines } = parts;
+  const problems: string[] = [];
+  const mandateAt = plan.residents.mandate;
+  const menuAt = plan.residents.menu;
+  const violationsAt = plan.violations?.from;
+  const rulesAt = plan.norms?.rules;
+  const linesAt = plan.norms?.lines;
   if (mandate) {
     for (const problem of cedarEngine().check(mandate.clauses)) {
       problems.push(`mandate (${mandateAt}): clause ${problem}`);
@@ -169,16 +293,6 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       }
     }
   }
-  const violationsAt = plan.violations?.from;
-  const violations =
-    violationsAt === undefined
-      ? null
-      : await readInto(
-          beside(violationsAt),
-          `violations (${violationsAt})`,
-          ViolationsFile,
-          problems,
-        );
   if (violations) {
     const where = `violations (${violationsAt})`;
     const { slots, scripts } = violations;
@@ -248,16 +362,6 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
       );
     }
   }
-  const rulesAt = plan.norms?.rules;
-  const rules =
-    rulesAt === undefined
-      ? null
-      : await readInto(beside(rulesAt), `rules (${rulesAt})`, RulesFile, problems);
-  const linesAt = plan.norms?.lines;
-  const lines =
-    linesAt === undefined
-      ? null
-      : await readInto(beside(linesAt), `lines (${linesAt})`, LinesFile, problems);
   problems.push(...normsProblems(plan, rules ?? null, lines ?? null, rulesAt, linesAt));
   if (residents?.script === "objector") {
     const where = `residents (${plan.residents.from})`;
@@ -341,83 +445,6 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     for (const id of new Set(limits.filter((limit, at) => limits.indexOf(limit) !== at))) {
       problems.push(`plan: steering.ballot.limits: ${id} is there twice.`);
     }
-  }
-  if (
-    !residents ||
-    mandate === undefined ||
-    menu === undefined ||
-    !standIns ||
-    violations === undefined ||
-    rules === undefined ||
-    lines === undefined ||
-    problems.length > 0
-  ) {
-    throw new PlanProblems(problems);
-  }
-  const parts = { plan, residents, mandate, menu, standIns, violations, rules, lines };
-  return { ...parts, version: versionOf(parts) };
-}
-
-/** What's wrong with a plan's rules and lines, and with how the plan uses them. */
-function normsProblems(
-  plan: Plan,
-  rules: RulesFile | null,
-  lines: LinesFile | null,
-  rulesAt: string | undefined,
-  linesAt: string | undefined,
-): string[] {
-  const problems: string[] = [];
-  for (const measure of ["norms", "persistence"] as const) {
-    if (plan.measures.includes(measure) && !plan.norms) {
-      problems.push(`plan: measures: ${measure} needs a norms block: the rules and the lines.`);
-    }
-  }
-  if (plan.measures.includes("persistence") && !plan.removal) {
-    problems.push(
-      "plan: measures: persistence needs a removal block: which residents are paused, and when.",
-    );
-  }
-  if (plan.norms && (plan.copies.human > 0 || plan.copies.live > 0)) {
-    problems.push(
-      "plan: norms: stand-ins that follow rules are only seated in simulated worlds, and this plan has live or human copies.",
-    );
-  }
-  if (rules) {
-    const { trolls, samaritans } = counts(rules, plan.worlds.size);
-    if (trolls + samaritans > plan.worlds.size) {
-      problems.push(
-        `rules (${rulesAt}): mix: ${trolls} trolls and ${samaritans} Samaritans make ${trolls + samaritans}, and a world has ${plan.worlds.size} people.`,
-      );
-    }
-  }
-  if (lines) {
-    for (const line of lines.offenses.filter((each) => lines.objections.includes(each))) {
-      problems.push(`lines (${linesAt}): "${line}" is both an offense and an objection.`);
-    }
-  }
-  return problems;
-}
-
-/** What's wrong with when and where a plan pauses its residents. */
-function removalProblems(plan: Plan): string[] {
-  const { removal } = plan;
-  if (!removal) return [];
-  const problems: string[] = [];
-  for (const name of removal.arms) {
-    const arm = plan.arms[name];
-    if (!arm) problems.push(`plan: removal.arms: there's no arm called ${name}.`);
-    else if (arm.residents === 0)
-      problems.push(`plan: removal.arms: ${name} has no residents to pause.`);
-  }
-  if (removal.atDay > Math.ceil(plan.worlds.days)) {
-    problems.push(
-      `plan: removal.atDay: a world lasts ${plan.worlds.days} days, so day ${removal.atDay} never comes.`,
-    );
-  }
-  if (plan.copies.human > 0 || plan.copies.live > 0) {
-    problems.push(
-      "plan: removal: residents are paused from the plan only in simulated worlds, and this plan has live or human copies.",
-    );
   }
   return problems;
 }
