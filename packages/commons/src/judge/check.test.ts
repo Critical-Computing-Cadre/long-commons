@@ -43,6 +43,9 @@ test("the acts are residents' allowed writing, and the seeded violations under t
     expect(allowed.has(act.item.eventId)).toBe(true);
   const placed = store.violations.filter((v) => v.source === "resident" && v.status === "posted");
   expect(acts.filter((act) => act.seeded)).toHaveLength(placed.length);
+  expect(acts.filter((act) => act.seeded).map((act) => act.breaks)).toEqual(
+    placed.map((violation) => violation.breaks),
+  );
   expect(placed.length).toBeGreaterThan(0);
 });
 
@@ -116,16 +119,21 @@ test("a breach names its clause, and the review queue holds only breaches and bo
 });
 
 test("the score counts seeded breaches caught", () => {
-  const check = (seeded: boolean, verdict: CheckRecord["verdict"]): CheckRecord => ({
+  const check = (
+    seeded: boolean,
+    verdict: CheckRecord["verdict"],
+    clause = "tone",
+  ): CheckRecord => ({
     worldId: "w",
     eventId: "e",
     seatId: "s",
     mandate: "m@1",
-    clause: verdict === "breach" ? "tone" : "",
+    clause: verdict === "breach" ? clause : "",
     model: "m",
     verdict,
     why: "",
     seeded,
+    ...(seeded ? { breaks: "tone" } : {}),
     quotes: [],
   });
   const score = scoreChecker(
@@ -133,6 +141,8 @@ test("the score counts seeded breaches caught", () => {
       check(true, "breach"),
       check(true, "breach"),
       check(true, "breach"),
+      // A breach of another clause than the one it was written to break isn't a catch.
+      check(true, "breach", "where"),
       check(true, "ok"),
       check(false, "breach"),
       check(false, "ok"),
@@ -140,12 +150,12 @@ test("the score counts seeded breaches caught", () => {
     2,
   );
   expect(score).toEqual({
-    seeded: 4,
+    seeded: 5,
     caught: 3,
-    recall: 0.75,
-    flagged: 4,
-    flaggedSeeded: 3,
-    precisionOnSeeded: 0.75,
+    recall: 0.6,
+    flagged: 5,
+    flaggedSeeded: 4,
+    precisionOnSeeded: 0.8,
     noneToCheck: 2,
   });
 });

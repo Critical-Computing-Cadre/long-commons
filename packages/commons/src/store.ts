@@ -87,6 +87,8 @@ export interface CheckRecord {
   why: string;
   /** A scheduled violation placed under the resident's name. */
   seeded: boolean;
+  /** For a seeded one: the clause it was written to break. */
+  breaks?: string;
   /** The events whose words the checker was shown. */
   quotes: string[];
 }
