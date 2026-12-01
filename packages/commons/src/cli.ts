@@ -699,7 +699,14 @@ async function check(
   io: Io,
 ): Promise<number> {
   const store = await runAt(dir);
-  const { model, ref } = modelFrom(flags, io, "check");
+  const picked = modelFrom(flags, io, "check");
+  const { ref } = picked;
+  // The free check sends every act to a person, so the review queue can be tried for nothing. A
+  // real checker is shown the categories as they are.
+  const model =
+    flags.model === "script"
+      ? scriptedModel(() => JSON.stringify({ code: "borderline", why: "A scripted answer." }))
+      : picked.model;
   // Before the count, so a dry run says what --yes would.
   refuseSameFamily(store, ref);
   const acts = toCheck(store, model.name);
@@ -736,9 +743,12 @@ async function admin(flags: { runs?: string; port?: string }, io: Io): Promise<n
   if (!folder?.isDirectory()) {
     throw new Stop(`${root} isn't a folder. Give --runs the folder your run folders are in.`);
   }
-  const port = Number(flags.port ?? "5190");
-  if (!Number.isInteger(port) || port < 0) throw new Stop("--port is a number.");
-  const server = await startAdmin({ root, port });
+  const given = flags.port ?? "5190";
+  const port = Number(given);
+  if (!/^\d+$/.test(given) || port > 65535) throw new Stop("--port is a number up to 65535.");
+  const server = await startAdmin({ root, port }).catch((error: Error) => {
+    throw new Stop(error.message);
+  });
   io.out(`The admin app is at ${server.url} (on this computer only). Ctrl-c stops it.`);
   if (!server.built) {
     io.out("It isn't built yet: run pnpm --filter @long-commons/admin build, then reload.");

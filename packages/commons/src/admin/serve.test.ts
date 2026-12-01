@@ -55,7 +55,10 @@ test("a decision reaches the real server, though its item's id has slashes in it
     store,
   });
   // A model a router names with a slash, so an item is eventId/vendor/model-x.
-  const model = { ...scriptedModel(), name: "vendor/model-x" };
+  const model = {
+    ...scriptedModel(() => '{"code": "borderline", "why": "Unsure."}'),
+    name: "vendor/model-x",
+  };
   await checkRun({ store, model, modelRef: null });
   await writeRun(store, join(root, "who-1"));
   const server = await startAdmin({ root, port: 0, dist: join(root, "no-dist") });
