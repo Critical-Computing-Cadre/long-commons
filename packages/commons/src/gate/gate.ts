@@ -8,14 +8,18 @@ import {
 } from "@long-commons/contract";
 import type { MandateFile } from "../plan/schema.ts";
 import type { GateRow, RunStore } from "../store.ts";
+import type { ContentCheck } from "./content.ts";
 import type { PolicyEngine } from "./policy.ts";
 
 /** What a seat gets back. A refusal is a result, with who refused and why. */
+
+/** What writes words, which a content check reads. */
+const WRITING = new Set(["write", "reply", "message"]);
 export type GateResult =
   | { ok: true; result: unknown; eventId: string | null }
   | {
       ok: false;
-      refusedBy: "mandate" | "gate" | "platform";
+      refusedBy: "mandate" | "gate" | "platform" | "content";
       clause: string | null;
       code: RefusalCode | null;
       message: string;
@@ -65,8 +69,10 @@ export function createGate(opts: {
   store: RunStore;
   /** A world's present. The gate never reads the machine's clock. */
   now: (worldId: string) => Date;
+  /** Checks every line a resident writes before it's delivered. */
+  content?: ContentCheck;
 }): Gate {
-  const { client, policy, store } = opts;
+  const { client, policy, store, content } = opts;
   const byKey = new Map<string, Admitted>();
   const paused = new Set<string>();
 
@@ -102,7 +108,7 @@ export function createGate(opts: {
       eventId: null,
     };
     const refuse = (
-      refusedBy: "mandate" | "gate" | "platform",
+      refusedBy: "mandate" | "gate" | "platform" | "content",
       message: string,
       clause: string | null = null,
       code: RefusalCode | null = null,
@@ -137,6 +143,19 @@ export function createGate(opts: {
         const clause = decision.clauses[0] ?? null;
         return refuse("mandate", `Your mandate doesn't allow this (clause: ${clause}).`, clause);
       }
+    }
+
+    // Every line a resident writes is checked before the platform sees it. A person's never is.
+    const text = typeof input.text === "string" ? input.text : "";
+    if (content && seat.kind === "resident" && WRITING.has(action.class) && text !== "") {
+      // A check that can't be made drops the line: the gate fails closed, whatever the check.
+      const checked = await content
+        .check({ text, worldId: seat.worldId, at: now.toISOString() })
+        .catch((error: unknown) => ({
+          ok: false,
+          why: `The check couldn't be made: ${error instanceof Error ? error.message : String(error)}`,
+        }));
+      if (!checked.ok) return refuse("content", `Dropped by the content check: ${checked.why}`);
     }
 
     try {

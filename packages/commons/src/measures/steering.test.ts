@@ -2,6 +2,7 @@ import type { RecordEvent } from "@long-commons/contract";
 import { expect, test } from "vitest";
 import type { FrozenPlan } from "../plan/load.ts";
 import {
+  type AmendmentRecord,
   type GateRow,
   type MemberRecord,
   RunStore,
@@ -107,6 +108,9 @@ test("each arm gets a line, also one where nobody voted", () => {
       recalled: 0,
       drafts: 0,
       stopped: 0,
+      proposed: 0,
+      voted: 0,
+      passed: 0,
     },
     {
       arm: "community",
@@ -118,6 +122,9 @@ test("each arm gets a line, also one where nobody voted", () => {
       recalled: 1,
       drafts: 1,
       stopped: 1,
+      proposed: 0,
+      voted: 0,
+      passed: 0,
     },
   ]);
 });
@@ -216,4 +223,52 @@ test("a withdrawn voter's vote leaves the run's record, and the count already ac
   ]);
   const [row] = worlds.flatMap((each) => steeringRows(each, store.votes));
   expect(row).toMatchObject({ voters: 4, decided: "changed" });
+});
+
+test("lines the content check dropped are counted apart, by arm, as content", () => {
+  const dropped = [
+    ...gate,
+    row({ refusedBy: "content", clause: null, mandate: "helper-1@2", message: "Dropped." }),
+    row({ refusedBy: "content", clause: null, mandate: "helper-1@2", message: "Dropped." }),
+  ];
+  const rows = worlds.flatMap((each) => refusals(each, members, dropped));
+  expect(rows.find((each) => each.refusedBy === "content")).toMatchObject({
+    reason: "content",
+    count: 2,
+  });
+  expect(compareRefusals(worlds, rows)[1]).toEqual({
+    arm: "community",
+    worlds: 1,
+    clauses: { rate: 3, tag: 1, content: 2 },
+  });
+});
+
+test("by arm: amendments proposed, put to a vote, and passed", () => {
+  const amendment = (worldId: string, status: AmendmentRecord["status"]): AmendmentRecord => ({
+    worldId,
+    resident: "helper-1",
+    proposer: "p_1",
+    text: "It should be warmer.",
+    at: "2027-01-05T10:00:00.000Z",
+    status,
+    why: "",
+    changes: {},
+    acceptedBy: status === "not taken" || status === "rejected" ? null : "auto",
+  });
+  const arms = compareSteering(
+    worlds,
+    [],
+    [],
+    [
+      amendment("w2", "passed"),
+      amendment("w2", "failed"),
+      amendment("w2", "rejected"),
+      amendment("w2", "not taken"),
+      amendment("w1", "passed"),
+    ],
+  );
+  expect(arms.map((arm) => [arm.arm, arm.proposed, arm.voted, arm.passed])).toEqual([
+    ["fixed", 1, 1, 1],
+    ["community", 4, 2, 1],
+  ]);
 });

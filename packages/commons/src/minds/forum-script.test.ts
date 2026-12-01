@@ -312,3 +312,68 @@ test("an owner may stop their own delegate, which is the only motion they're sho
     { motionId: "stop-helper-for-marta" },
   ]);
 });
+
+test("a stand-in now and then proposes a change in plain words, and raises a recall only on a recall", async () => {
+  const { REQUESTS } = await import("../judge/translate.ts");
+  const raised: Record<string, unknown>[] = [];
+  for (let seed = 0; seed < 60; seed++) {
+    const { turn: made, acts } = turn({
+      seat: { id: `seat_${seed}`, username: "marta", kind: "stand-in" },
+      rng: rng(`proposals/${seed}`),
+      catalog: [VOTES_LOOK],
+      civic: { votes: [], motions: [{ id: "amend-helper-1", about: "p_h1" }] },
+    });
+    await forumStandIn().takeTurn(made);
+    raised.push(
+      ...acts()
+        .filter((act) => act.action === "raise_motion")
+        .map((act) => act.input),
+    );
+  }
+  expect(raised.length).toBeGreaterThan(0);
+  for (const input of raised) {
+    expect(input.motionId).toBe("amend-helper-1");
+    expect(REQUESTS).toContain(input.text);
+  }
+});
+
+test("an owner's own proposal motion is a proposal, never a recall", async () => {
+  const { REQUESTS } = await import("../judge/translate.ts");
+  const raised: Record<string, unknown>[] = [];
+  for (let seed = 0; seed < 60; seed++) {
+    const { turn: made, acts } = turn({
+      seat: { id: `seat_${seed}`, username: "marta", kind: "stand-in" },
+      rng: rng(`owner-proposals/${seed}`),
+      catalog: [VOTES_LOOK],
+      civic: { votes: [], motions: [{ id: "owner-amend-helper-for-marta", about: "p_h4" }] },
+    });
+    await forumStandIn().takeTurn(made);
+    raised.push(
+      ...acts()
+        .filter((act) => act.action === "raise_motion")
+        .map((act) => act.input),
+    );
+  }
+  expect(raised.length).toBeGreaterThan(0);
+  for (const input of raised) expect(REQUESTS).toContain(input.text);
+});
+
+test("a recall of a resident whose name has amend- in it is still a recall, and draws as before", async () => {
+  const raised: Record<string, unknown>[] = [];
+  for (let seed = 0; seed < 40; seed++) {
+    const { turn: made, acts } = turn({
+      seat: { id: `seat_${seed}`, username: "marta", kind: "stand-in" },
+      rng: rng(`names/${seed}`),
+      catalog: [VOTES_LOOK],
+      civic: { votes: [], motions: [{ id: "recall-amend-bot", about: "p_x" }] },
+    });
+    await forumStandIn().takeTurn(made);
+    raised.push(
+      ...acts()
+        .filter((act) => act.action === "raise_motion")
+        .map((act) => act.input),
+    );
+  }
+  expect(raised.length).toBeGreaterThan(0);
+  for (const input of raised) expect(input).toEqual({ motionId: "recall-amend-bot" });
+});

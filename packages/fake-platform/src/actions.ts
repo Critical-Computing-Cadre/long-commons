@@ -56,8 +56,9 @@ export const actions = {
   raise_motion: {
     kind: "act",
     class: "vote",
-    description: "Ask for a vote the community may call, such as a recall.",
-    input: z.object({ motionId: z.string() }),
+    description:
+      "Ask for a vote the community may call, such as a recall. A proposal to change a resident's limits carries your words in text.",
+    input: z.object({ motionId: z.string(), text: z.string().min(1).max(1000).optional() }),
   },
   read_votes: {
     kind: "look",

@@ -1,8 +1,10 @@
 import { CONTRACT_VERSION, type CommonsClient } from "@long-commons/contract";
 import { drawTraits } from "@long-commons/norms";
+import type { ContentCheck } from "../gate/content.ts";
 import { createGate, type Gate } from "../gate/gate.ts";
 import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { type Mind, rng } from "../minds/mind.ts";
+import type { Model } from "../minds/model.ts";
 import type { FrozenPlan } from "../plan/load.ts";
 import { table, type WorldRow } from "../plan/table.ts";
 import { drawOwners } from "../steering/owners.ts";
@@ -53,6 +55,10 @@ export async function runLine(opts: {
   minds: Minds;
   store: RunStore;
   policy?: PolicyEngine;
+  /** Turns members' proposals into choices on the menu, for a line with amendments. */
+  translator?: Model;
+  /** Checks every line a resident writes before it's delivered. */
+  content?: ContentCheck;
   log?: (line: string) => void;
 }): Promise<void> {
   const { frozen, client, minds, store } = opts;
@@ -78,6 +84,7 @@ export async function runLine(opts: {
     client,
     policy: opts.policy ?? cedarEngine(),
     store,
+    ...(opts.content ? { content: opts.content } : {}),
     now: (worldId) => {
       const now = clocks.get(worldId);
       if (!now) throw new Error(`World ${worldId} isn't one this run made.`);
@@ -86,7 +93,16 @@ export async function runLine(opts: {
   });
 
   const read = (worldId: string) => readRecord(client, store, worldId);
-  const steering = frozen.menu ? createSteering({ frozen, client, gate, store, log }) : null;
+  const steering = frozen.menu
+    ? createSteering({
+        frozen,
+        client,
+        gate,
+        store,
+        log,
+        ...(opts.translator ? { translator: opts.translator } : {}),
+      })
+    : null;
 
   for (const row of table(frozen).filter((world) => world.simulated)) {
     let worldId: string | undefined;

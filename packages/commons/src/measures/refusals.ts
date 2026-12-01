@@ -11,7 +11,7 @@ export interface RefusalRow {
   arm: string;
   copy: number;
   kind: SeatKind;
-  refusedBy: "mandate" | "gate" | "platform";
+  refusedBy: "mandate" | "gate" | "platform" | "content";
   /** The clause for a mandate, the platform's code for a platform, and empty for the gate. */
   reason: string;
   clause: string;
@@ -36,7 +36,12 @@ export function refusals(
     const kind = kinds.get(row.seatId);
     if (row.worldId !== world.worldId || row.allowed || !row.refusedBy || !kind) continue;
     const clause = row.clause ?? "";
-    const reason = row.refusedBy === "mandate" ? clause : (row.code ?? "");
+    const reason =
+      row.refusedBy === "mandate"
+        ? clause
+        : row.refusedBy === "content"
+          ? "content"
+          : (row.code ?? "");
     const mandate = row.mandate ?? "";
     const key = [kind, row.refusedBy, reason, mandate].join("\n");
     const found = rows.get(key);
@@ -82,7 +87,7 @@ export const refusalsCsv = (rows: RefusalRow[]): string => csv(COLUMNS, rows);
 export interface RefusalArm {
   arm: string;
   worlds: number;
-  /** What residents' mandates refused, by clause. */
+  /** What residents' mandates refused, by clause, and the content check dropped, as `content`. */
   clauses: Record<string, number>;
 }
 
@@ -96,7 +101,9 @@ export function compareRefusals(worlds: WorldRecord[], rows: RefusalRow[]): Refu
   }
   for (const row of rows) {
     const arm = arms.get(row.arm);
-    if (!arm || row.kind !== "resident" || row.refusedBy !== "mandate") continue;
+    if (!arm || row.kind !== "resident") continue;
+    if (row.refusedBy === "content") arm.clauses.content = (arm.clauses.content ?? 0) + row.count;
+    if (row.refusedBy !== "mandate") continue;
     arm.clauses[row.clause] = (arm.clauses[row.clause] ?? 0) + row.count;
   }
   return [...arms.values()];

@@ -71,3 +71,13 @@ replies. That isn't built yet.
 - Amendments: a community changing limits after the first day, or an owner changing them at all.
 - Whether a person saw a violation.
 - Any of this on Truman 3, which has neither the civic door nor the scheduled one.
+
+## The content check
+
+`examples/who-steers/amendments.yaml` also checks every line a resident writes before it's
+delivered ([ADR 21](../adr/0021-the-content-check.md)). A model reads each line against
+`content-policy.yaml`, a placeholder policy, and a line that breaks it is dropped. A line the model
+can't judge is dropped too. A dropped line is a refusal at the gate, `refusedBy: "content"`, and
+the refusals table counts it as `content`. Stand-ins' lines are never checked. `--content-check
+script` passes every line, for a free dry run. A real run names the model in the plan or with
+`--content-check`.

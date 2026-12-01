@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { counts, RulesFile } from "@long-commons/norms";
 import { parse } from "yaml";
 import type { z } from "zod";
+import { ContentPolicyFile } from "../gate/content.ts";
 import { cedarEngine } from "../gate/policy.ts";
 import { checkMenu, MenuFile } from "../mandates/menu.ts";
 import { ViolationsFile } from "../violations/schedule.ts";
@@ -24,6 +25,8 @@ export interface FrozenPlan {
   rules: RulesFile | null;
   /** What tells an offense from an objection, for a norms line. */
   lines: LinesFile | null;
+  /** What a resident may never write, for a plan with a content check. */
+  contentPolicy?: ContentPolicyFile;
   version: string;
 }
 
@@ -85,6 +88,7 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
           ...(violations ? [violations] : []),
           ...(rules ? [rules] : []),
           ...(lines ? [lines] : []),
+          ...(parts.contentPolicy ? [parts.contentPolicy] : []),
         ]),
       ),
     )
@@ -172,9 +176,20 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     linesAt === undefined
       ? null
       : await readInto(beside(linesAt), `lines (${linesAt})`, LinesFile, problems);
+  const policyAt = plan.residents.contentCheck?.policy;
+  const contentPolicy =
+    policyAt === undefined
+      ? undefined
+      : await readInto(
+          beside(policyAt),
+          `content policy (${policyAt})`,
+          ContentPolicyFile,
+          problems,
+        );
   problems.push(
     ...partsProblems({ plan, residents, mandate, menu, standIns, violations, rules, lines }),
   );
+  if (policyAt !== undefined && contentPolicy === undefined) throw new PlanProblems(problems);
   if (
     !residents ||
     mandate === undefined ||
@@ -187,7 +202,17 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
   ) {
     throw new PlanProblems(problems);
   }
-  const parts = { plan, residents, mandate, menu, standIns, violations, rules, lines };
+  const parts = {
+    plan,
+    residents,
+    mandate,
+    menu,
+    standIns,
+    violations,
+    rules,
+    lines,
+    ...(contentPolicy ? { contentPolicy } : {}),
+  };
   return { ...parts, version: versionOf(parts) };
 }
 
@@ -426,6 +451,39 @@ function partsProblems(parts: Parts): string[] {
     );
   }
   const { steering } = plan;
+  const amendments = steering?.amendments;
+  if (steering && amendments) {
+    // A ballot or an owner world's inherited limits set every limit on their list, so an
+    // amendment that passed before them would be undone. Amendments start after they've decided.
+    const decided = steering.ballot.atHour + steering.ballot.openHours;
+    const earliest = Math.ceil(decided / 24) + 1;
+    if ((amendments.fromDay - 1) * 24 < decided) {
+      problems.push(
+        `plan: steering.amendments.fromDay: the ballot decides at hour ${decided}, and an amendment from day ${amendments.fromDay} could pass before it and be undone. Start amendments on day ${earliest} or later.`,
+      );
+    }
+    const stopFrom = steering.owners?.stopFromDay;
+    if (stopFrom !== undefined && (stopFrom - 1) * 24 < decided) {
+      problems.push(
+        `plan: steering.owners.stopFromDay: an owner's amendment from day ${stopFrom} could be made before the paired world's limits take effect at hour ${decided}, and be undone. Start on day ${earliest} or later.`,
+      );
+    }
+    if (amendments.fromDay > Math.ceil(plan.worlds.days)) {
+      problems.push(
+        `plan: steering.amendments.fromDay: a world lasts ${plan.worlds.days} days, so no amendment could be proposed.`,
+      );
+    }
+    if (amendments.min > plan.worlds.size) {
+      problems.push(
+        `plan: steering.amendments.min: a world has ${plan.worlds.size} people, so no amendment could pass.`,
+      );
+    }
+  }
+  if (steering?.amendments && (plan.copies.live > 0 || plan.copies.human > 0)) {
+    problems.push(
+      "plan: steering.amendments: a person has to accept each translation in a live or human world, which isn't built yet, so amendments are for simulated worlds only.",
+    );
+  }
   if (steering) {
     const hours = plan.worlds.days * 24;
     const closes = steering.ballot.atHour + steering.ballot.openHours;
@@ -480,6 +538,7 @@ const SCHEMAS: Record<PartName, z.ZodType> = {
  */
 const FILES = [
   "plan.norms",
+  "plan.residents.contentCheck",
   "plan.residents.from",
   "plan.residents.mandate",
   "plan.residents.menu",
@@ -551,5 +610,7 @@ export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>
   const next = parsed as Omit<FrozenPlan, "version">;
   problems.push(...partsProblems(next));
   if (problems.length > 0) throw new PlanProblems(problems);
-  return { ...next, version: versionOf(next) };
+  // The content policy was read when the plan was loaded, and no path can change it.
+  const kept = frozen.contentPolicy ? { ...next, contentPolicy: frozen.contentPolicy } : next;
+  return { ...kept, version: versionOf(kept) };
 }

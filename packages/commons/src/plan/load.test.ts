@@ -489,3 +489,31 @@ test("a norms plan without comment offenses keeps the version it had before them
   expect((await loadPlan(join(dir, "plan.yaml"))).version).toBe("091c49166824");
   await rm(dir, { recursive: true });
 });
+
+test("amendments that could pass before the ballot decides, or never pass, are refused", async () => {
+  const dir = await copyOfExample(STEERING);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace(
+      "  recall: {",
+      "  amendments: { fromDay: 1, openHours: 2, oneIn: 3, min: 9, activeHours: 24 }\n  recall: {",
+    ),
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems).toContain(
+    "plan: steering.amendments.fromDay: the ballot decides at hour 25, and an amendment from day 1 could pass before it and be undone. Start amendments on day 3 or later.",
+  );
+  expect(problems).toContain(
+    "plan: steering.amendments.min: a world has 6 people, so no amendment could pass.",
+  );
+  await rm(dir, { recursive: true });
+});
+
+test("an owner's amendments can't start before the inherited limits take effect", async () => {
+  const dir = await copyOfExample(WHO_STEERS);
+  await edit(join(dir, "amendments.yaml"), (text) =>
+    text.replace("ballot: { atHour: 12, openHours: 8,", "ballot: { atHour: 12, openHours: 30,"),
+  );
+  const problems = await problemsOf(join(dir, "amendments.yaml"));
+  expect(problems.some((each) => each.startsWith("plan: steering.owners.stopFromDay:"))).toBe(true);
+  await rm(dir, { recursive: true });
+});

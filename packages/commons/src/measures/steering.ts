@@ -1,4 +1,4 @@
-import type { VoteRecord, WorldRecord } from "../store.ts";
+import type { AmendmentRecord, VoteRecord, WorldRecord } from "../store.ts";
 import { csv } from "./csv.ts";
 
 /** One vote in one world: who it was about, how many voted, and what came of it. */
@@ -9,7 +9,7 @@ export interface SteeringRow {
   worldKey: string;
   arm: string;
   copy: number;
-  kind: "ballot" | "recall" | "draft";
+  kind: "ballot" | "recall" | "draft" | "amendment";
   resident: string;
   /** The world's time. */
   openedAt: string;
@@ -84,6 +84,10 @@ export interface SteeringArm {
   drafts: number;
   /** Delegates their owner stopped. */
   stopped: number;
+  /** Amendments proposed, whatever came of them; put to a community's vote; and passed. */
+  proposed: number;
+  voted: number;
+  passed: number;
 }
 
 /** The steering record by arm. Every arm has a line, also one where nobody voted. */
@@ -91,6 +95,7 @@ export function compareSteering(
   worlds: WorldRecord[],
   votes: VoteRecord[],
   mandates: { worldId: string; cause: { kind: string } }[] = [],
+  amendments: AmendmentRecord[] = [],
 ): SteeringArm[] {
   const arms = new Map<string, WorldRecord[]>();
   for (const world of worlds) arms.set(world.arm, [...(arms.get(world.arm) ?? []), world]);
@@ -113,6 +118,14 @@ export function compareSteering(
       drafts: mine.filter((vote) => vote.kind === "draft" && vote.decided === "drafted").length,
       stopped: mandates.filter((each) => ids.has(each.worldId) && each.cause.kind === "stopped")
         .length,
+      proposed: amendments.filter((each) => ids.has(each.worldId)).length,
+      voted: amendments.filter(
+        (each) =>
+          ids.has(each.worldId) &&
+          (each.status === "voting" || each.status === "passed" || each.status === "failed") &&
+          !each.owner,
+      ).length,
+      passed: amendments.filter((each) => ids.has(each.worldId) && each.status === "passed").length,
     };
   });
 }

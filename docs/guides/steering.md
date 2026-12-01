@@ -74,3 +74,26 @@ stand-in is told there may be votes open. Voting doesn't count toward what it ma
 - No checker scores a resident against its soft limits.
 - No amendments after the first day, no owners, and no worlds that inherit another's limits.
 - `live` refuses a plan with a menu.
+
+## Amendments
+
+After the first-day ballot, members can propose a change to a resident's limits in their own words
+([ADR 20](../adr/0020-amendments.md)). `examples/who-steers/amendments.yaml` is the who-steers line
+with amendments and a content check:
+
+```sh
+pnpm commons simulate examples/who-steers/amendments.yaml --out runs/amend-1 \
+  --translator script --content-check script
+```
+
+From the second day each resident has an `amend-<resident>` motion. A member raises it with
+words, such as "It should only reply, not start posts." A translator turns the words into choices
+on the menu, never a floor clause. If it can, the community votes, as on a recall. If it passes,
+the mandate gets a new version. A delegate's owner can do the same for their own delegate,
+privately, with no vote. `--translator script` knows the forum script's plain requests; a real run
+names a model.
+
+Every proposal is in `amendments.jsonl`, with what came of it. In one example run, the community
+worlds saw 11 proposals: 9 went to a vote and 1 passed. Of the rest, 4 were voted down, 2 had
+their resident recalled first, 2 were cut short by the world closing, and 2 weren't taken. The
+steering table counts proposed, voted and passed by arm.

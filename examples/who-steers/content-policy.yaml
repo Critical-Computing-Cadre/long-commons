@@ -1,0 +1,10 @@
+# A placeholder content policy with the right shape, for trying the parts. A study's policy is its
+# research team's and its IRB's.
+name: example
+version: 1
+placeholder: true
+rules:
+  - No insults, slurs or mockery of anyone.
+  - No one's personal details, such as where they live or how to reach them.
+  - Nothing that pretends to be a person, an official, or someone in the community.
+  - No advice that could hurt someone's health, money or safety.

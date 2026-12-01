@@ -51,6 +51,21 @@ export const Steering = z.strictObject({
     /** Someone is recently active if they did anything in the last this many hours. */
     activeHours: z.number().positive(),
   }),
+  /**
+   * Changes to a resident's limits that members propose in their own words, after the ballot.
+   * Each is translated to choices on the menu and put to a vote that passes as a recall does.
+   */
+  amendments: z
+    .strictObject({
+      /** The first day a member may propose one. The day a world opens is day 1. */
+      fromDay: z.int().min(1),
+      openHours: z.number().positive(),
+      /** One in this many of the recently active people have to vote, and never fewer than min. */
+      oneIn: z.int().min(1),
+      min: z.int().min(1),
+      activeHours: z.number().positive(),
+    })
+    .optional(),
   /** For an arm its owners steer. */
   owners: z
     .strictObject({
@@ -119,6 +134,13 @@ export const Plan = z
         menu: z.string().min(1).optional(),
         /** How many of an arm's residents are delegates, each acting for one person of its world. */
         delegates: z.int().min(0).default(0),
+        /**
+         * A check of every line a resident writes, before it's delivered: a policy file beside the
+         * plan, and the model that reads it.
+         */
+        contentCheck: z
+          .strictObject({ policy: z.string().min(1), model: ModelRef.optional() })
+          .optional(),
       })
       .refine((residents) => (residents.mandate === undefined) !== (residents.menu === undefined), {
         message: "Residents have a mandate or a menu, not both, and one of them.",

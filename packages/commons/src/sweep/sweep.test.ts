@@ -202,3 +202,11 @@ test(
   },
   LINE,
 );
+
+test("withChanges keeps a plan's content policy, and refuses a path to its file", async () => {
+  const { WHO_STEERS } = await import("../testing.ts");
+  const frozen = await loadPlan(join(WHO_STEERS, "amendments.yaml"));
+  expect(frozen.contentPolicy).toBeDefined();
+  expect(withChanges(frozen, { "plan.seed": 2 }).contentPolicy).toEqual(frozen.contentPolicy);
+  expect(() => withChanges(frozen, { "plan.residents.contentCheck": null })).toThrow(PlanProblems);
+});

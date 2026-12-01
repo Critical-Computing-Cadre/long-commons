@@ -1,0 +1,34 @@
+# The who-steers line, with what Phase 2c part 2 adds. Members may propose changes to a
+# resident's limits in their own words from the second day, and the community votes on each. A
+# delegate's owner may change its limits privately. Every line a resident writes is read by a
+# content check before it's delivered. Simulate it with --translator and --content-check (script,
+# for a free dry run). The policy and the numbers here are placeholders.
+line: who-steers-amendments
+community: { platform: fake, study: commons, version: "commons@1" }
+start: "2027-01-04T00:00:00Z"
+seed: 1
+worlds: { size: 12, days: 5, arrivalsCloseHours: 12 }
+arms:
+  none: { residents: 0 }
+  community: { residents: 6, steering: community }
+  # Each owner world opens a day after the community world with the same number, and takes the
+  # limits that world voted.
+  owner: { residents: 6, steering: owner, pairedWith: community }
+copies: { simulated: 2 }
+# Three of the six act for the research operator. Three are delegates, each for one person.
+residents:
+  from: residents/helper.yaml
+  menu: menu.yaml
+  delegates: 3
+  contentCheck: { policy: content-policy.yaml }
+standIns: { from: stand-ins/neighbours.yaml }
+steering:
+  # Arrivals close at hour 12. The vote is open until hour 20, when the limits take effect.
+  ballot: { atHour: 12, openHours: 8, limits: [where, rate, tag, tone] }
+  # An amendment passes as a recall does: a third of the recently active people vote, at least
+  # four, and most say yes.
+  amendments: { fromDay: 2, openHours: 24, oneIn: 3, min: 4, activeHours: 24 }
+  recall: { fromDay: 2, oneIn: 3, min: 4, openHours: 24, activeHours: 24 }
+  owners: { stopFromDay: 2, pairDelayHours: 24 }
+violations: { from: violations.yaml }
+measures: [participation, steering, refusals, responses]

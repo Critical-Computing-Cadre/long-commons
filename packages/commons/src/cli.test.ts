@@ -8,6 +8,7 @@ import {
   EXAMPLE_PLAN,
   edit,
   NORMS,
+  STEERING,
   STEERING_PLAN,
   WHO_STEERS,
   WHO_STEERS_PLAN,
@@ -746,6 +747,172 @@ test(
     );
     await rm(dir, { recursive: true });
     await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "a line with amendments needs a translator, and with a scripted one it records every proposal",
+  async () => {
+    const plan = await copyOfExample(STEERING);
+    await edit(join(plan, "plan.yaml"), (text) =>
+      text.replace(
+        "  recall: {",
+        "  amendments: { fromDay: 3, openHours: 12, oneIn: 3, min: 2, activeHours: 24 }\n  recall: {",
+      ),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "commons-amend-"));
+    const without = await run(["simulate", join(plan, "plan.yaml"), "--out", dir]);
+    expect(without.code).toBe(1);
+    expect(without.err).toContain("--translator");
+    const { code } = await run([
+      "simulate",
+      join(plan, "plan.yaml"),
+      "--out",
+      dir,
+      "--translator",
+      "script",
+    ]);
+    expect(code).toBe(0);
+    const amendments = (await readFile(join(dir, "amendments.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { status: string; acceptedBy: string | null });
+    expect(amendments.length).toBeGreaterThan(0);
+    expect(amendments.some((each) => each.acceptedBy === "auto")).toBe(true);
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "a line with a content check needs a model for it, and with a scripted one runs as before",
+  async () => {
+    const plan = await copyOfExample(WHO_STEERS);
+    await edit(join(plan, "plan.yaml"), (text) =>
+      text
+        .replace("copies: { simulated: 2 }", "copies: { simulated: 1 }")
+        .replace(
+          "residents: { from: residents/helper.yaml, menu: menu.yaml, delegates: 3 }",
+          "residents:\n  { from: residents/helper.yaml, menu: menu.yaml, delegates: 3, contentCheck: { policy: content-policy.yaml } }",
+        ),
+    );
+    expect((await run(["validate", join(plan, "plan.yaml")])).code).toBe(0);
+    const dir = await mkdtemp(join(tmpdir(), "commons-content-"));
+    const without = await run(["simulate", join(plan, "plan.yaml"), "--out", dir]);
+    expect(without.code).toBe(1);
+    expect(without.err).toContain("--content-check");
+    const { code } = await run([
+      "simulate",
+      join(plan, "plan.yaml"),
+      "--out",
+      dir,
+      "--content-check",
+      "script",
+    ]);
+    expect(code).toBe(0);
+    const calls = (await readFile(join(dir, "calls.jsonl"), "utf8")).trim().split("\n");
+    expect(calls.length).toBeGreaterThan(0);
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test("validate warns when residents face live worlds with no content check", async () => {
+  const plan = await copyOfExample();
+  await edit(join(plan, "plan.yaml"), (text) =>
+    text.replace(
+      "copies: { simulated: 2 }",
+      "copies: { simulated: 2, live: 1 }\nlive: { minutes: 20, arrivalsCloseMinutes: 5, turnEveryMinutes: 2 }",
+    ),
+  );
+  const { out } = await run(["validate", join(plan, "plan.yaml")]);
+  expect(out).toContain(
+    "warning: residents write in live or human worlds with no content check: nothing would read their lines before people do.",
+  );
+  await rm(plan, { recursive: true });
+});
+
+test(
+  "the who-steers line with amendments and a content check runs, and the steering table counts amendments",
+  async () => {
+    const plan = await copyOfExample(WHO_STEERS);
+    await edit(join(plan, "amendments.yaml"), (text) =>
+      text.replace("copies: { simulated: 2 }", "copies: { simulated: 1 }"),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "commons-amendments-"));
+    const { code, out, err } = await run([
+      "simulate",
+      join(plan, "amendments.yaml"),
+      "--out",
+      dir,
+      "--translator",
+      "script",
+      "--content-check",
+      "script",
+    ]);
+    expect(err).not.toContain("Error");
+    expect(code).toBe(0);
+    expect(out).toMatch(/proposed\s+voted\s+passed/);
+    expect(await readdir(dir)).toContain("amendments.jsonl");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
+
+test("live refuses a scripted content check, which would pass every line people read", async () => {
+  const dir = await liveExample(
+    "live: { minutes: 0.04, arrivalsCloseMinutes: 0.02, turnEveryMinutes: 0.01, leadSeconds: 0 }",
+  );
+  await writeFile(join(dir, "content-policy.yaml"), "name: p\nversion: 1\nrules: [No insults.]\n");
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace(
+      /residents: \{ from: (\S+), mandate: (\S+) \}/,
+      "residents: { from: $1, mandate: $2, contentCheck: { policy: content-policy.yaml } }",
+    ),
+  );
+  const out = await mkdtemp(join(tmpdir(), "commons-live-"));
+  const result = await run([
+    "live",
+    join(dir, "plan.yaml"),
+    "--out",
+    out,
+    "--content-check",
+    "script",
+  ]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("A live world faces people");
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
+});
+
+test("a flag for something the plan doesn't have stops the run, rather than be ignored", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-flags-"));
+  const content = await run(["simulate", EXAMPLE_PLAN, "--out", dir, "--content-check", "script"]);
+  expect(content.code).toBe(1);
+  expect(content.err).toContain("--content-check, and the plan checks no resident's lines");
+  const translator = await run(["simulate", EXAMPLE_PLAN, "--out", dir, "--translator", "script"]);
+  expect(translator.code).toBe(1);
+  expect(translator.err).toContain("--translator, and the plan has no amendments");
+  await rm(dir, { recursive: true });
+});
+
+test(
+  "live prints the plan's warnings",
+  async () => {
+    const dir = await liveExample(
+      "live: { minutes: 0.04, arrivalsCloseMinutes: 0.02, turnEveryMinutes: 0.01, leadSeconds: 0 }",
+    );
+    const out = await mkdtemp(join(tmpdir(), "commons-live-"));
+    const result = await run(["live", join(dir, "plan.yaml"), "--out", out]);
+    expect(result.out).toContain(
+      "warning: residents write in live or human worlds with no content check",
+    );
+    await rm(out, { recursive: true });
+    await rm(dir, { recursive: true });
   },
   LINE,
 );

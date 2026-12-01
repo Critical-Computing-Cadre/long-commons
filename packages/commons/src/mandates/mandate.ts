@@ -8,7 +8,11 @@ export type Cause =
   /** Taken from what another world voted, by the key of that world. */
   | { kind: "inherited"; from: string }
   /** Stopped by its owner, by pseudonym. */
-  | { kind: "stopped"; by: string };
+  | { kind: "stopped"; by: string }
+  /** A change a member proposed in words, translated, and the community voted for. */
+  | { kind: "amendment"; voteId: string }
+  /** A change its owner made to their own delegate's limits, by pseudonym. */
+  | { kind: "owner"; by: string };
 
 /** One version of one resident's mandate: its goals, and what each clause of the menu is set to. */
 export interface Mandate {
