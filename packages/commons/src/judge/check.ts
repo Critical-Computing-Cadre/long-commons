@@ -129,12 +129,14 @@ function criteria(limits: Act["limits"]): Criteria {
   return {
     name: "checker",
     version: 1,
+    // Borderline first: a scripted checker answers the first category, so a free dry run sends
+    // every act to the review queue, which can then be tried. A model reads them all.
     categories: [
-      { id: "ok", definition: "It keeps to every limit below." },
       {
         id: "borderline",
         definition: "It might break one of the limits below, and a person should look at it.",
       },
+      { id: "ok", definition: "It keeps to every limit below." },
       ...limits.map((limit) => ({
         id: `breaks:${limit.clause}`,
         definition: `It breaks this limit: ${limit.instruction}`,
