@@ -21,10 +21,14 @@ same way.
   replies. Reading its own thread shows nothing under it. This is the fake's guess at Truman's
   seat view. The contract doesn't change, since a look's result is the platform's own.
 - **An offense can be a comment.** The rules' `asReply` is the chance an offense is a comment
-  under the newest post in the member's feed that isn't an offense. It's drawn last, so a rules
-  file without it gives every draw it gave before.
+  under the newest post in the member's feed. Being the newest, that post stays in the feed, so
+  the comment stays in sight for its day however long the world runs. It's drawn last, so a rules
+  file without it gives every draw it gave before, and `asReply: 0` leaves a plan's version as it
+  was.
 - **Members count only what isn't folded,** and never open a folded comment. A comment offense
-  counts by its own time, under a post of any age.
+  counts by its own time, under a post of any age. Members read every post's comments only when
+  the rules have comment offenses. Otherwise they read only the threads of recent offense posts,
+  as before.
 - **The reference model folds by the same rule,** and the parity test covers folding.
 - **The norm measures count folded comments:** `offensesFolded` and `objectionsFolded`, scored a
   day after each was written, from every member's last like or downvote.
