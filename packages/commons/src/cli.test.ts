@@ -446,3 +446,39 @@ test("objector residents are played by the objector script", async () => {
   await rm(dir, { recursive: true });
   await rm(plan, { recursive: true });
 });
+
+test("a norms line's measures are written and printed by arm", async () => {
+  const plan = await smallNorms();
+  const dir = await mkdtemp(join(tmpdir(), "commons-norms-"));
+  const { code, out } = await run(["simulate", join(plan, "plan.yaml"), "--out", dir]);
+  expect(code).toBe(0);
+  const norms = (await readFile(join(dir, "measures", "norms.csv"), "utf8")).trim().split("\n");
+  // A header, and two days of three worlds.
+  expect(norms).toHaveLength(1 + 2 * 3);
+  expect(out).toContain("Offenses and objections on the last day, by arm");
+  await rm(dir, { recursive: true });
+  await rm(plan, { recursive: true });
+});
+
+test("persistence is written for a line that pauses its residents", async () => {
+  const plan = await smallNorms();
+  await edit(join(plan, "plan.yaml"), (text) =>
+    text
+      .replace("copies: { simulated: 1 }", "copies: { simulated: 2 }")
+      .replace(
+        "measures: [participation, refusals, norms]",
+        "removal: { arms: [few, many], share: 0.5, atDay: 2 }\nmeasures: [participation, refusals, norms, persistence]",
+      ),
+  );
+  const dir = await mkdtemp(join(tmpdir(), "commons-norms-"));
+  const { code, out } = await run(["simulate", join(plan, "plan.yaml"), "--out", dir]);
+  expect(code).toBe(0);
+  const rows = (await readFile(join(dir, "measures", "persistence.csv"), "utf8"))
+    .trim()
+    .split("\n");
+  expect(rows).toHaveLength(1 + 4);
+  expect(rows.filter((row) => row.includes(",true,"))).toHaveLength(2);
+  expect(out).toContain("Before and after the residents were paused");
+  await rm(dir, { recursive: true });
+  await rm(plan, { recursive: true });
+});

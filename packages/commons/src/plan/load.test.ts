@@ -389,7 +389,7 @@ test("problems with norms are reported together", async () => {
         "copies: { simulated: 4 }",
         "copies: { simulated: 4, live: 1 }\nlive: { minutes: 20, arrivalsCloseMinutes: 5, turnEveryMinutes: 2 }",
       )
-      .replace("measures: [participation, refusals]", "measures: [participation, norms]"),
+      .replace("measures: [participation, refusals, norms]", "measures: [participation, norms]"),
   );
   const problems = await problemsOf(join(dir, "plan.yaml"));
   expect(problems.some((p) => p.includes("mix") && p.includes("16"))).toBe(true);
@@ -404,7 +404,7 @@ test("norm measures need a norms block", async () => {
     text
       .replace("norms: { rules: rules.yaml, lines: lines.yaml }\n", "")
       .replace(
-        "measures: [participation, refusals]",
+        "measures: [participation, refusals, norms]",
         "measures: [participation, norms, persistence]",
       ),
   );
@@ -467,6 +467,20 @@ test("removal is refused on day one, and for live worlds", async () => {
   );
   expect((await problemsOf(join(dir, "plan.yaml"))).some((p) => p.includes("removal.atDay"))).toBe(
     true,
+  );
+  await rm(dir, { recursive: true });
+});
+
+test("persistence needs a removal", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace(
+      "measures: [participation, refusals, norms]",
+      "measures: [participation, norms, persistence]",
+    ),
+  );
+  expect(await problemsOf(join(dir, "plan.yaml"))).toContain(
+    "plan: measures: persistence needs a removal block: which residents are paused, and when.",
   );
   await rm(dir, { recursive: true });
 });

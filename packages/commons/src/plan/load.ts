@@ -372,6 +372,11 @@ function normsProblems(
       problems.push(`plan: measures: ${measure} needs a norms block: the rules and the lines.`);
     }
   }
+  if (plan.measures.includes("persistence") && !plan.removal) {
+    problems.push(
+      "plan: measures: persistence needs a removal block: which residents are paused, and when.",
+    );
+  }
   if (plan.norms && (plan.copies.human > 0 || plan.copies.live > 0)) {
     problems.push(
       "plan: norms: stand-ins that follow rules are only seated in simulated worlds, and this plan has live or human copies.",

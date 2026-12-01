@@ -13,4 +13,4 @@ copies: { simulated: 4 }
 residents: { from: residents/objector.yaml, mandate: mandates/object-only.yaml }
 standIns: { from: stand-ins/people.yaml }
 norms: { rules: rules.yaml, lines: lines.yaml }
-measures: [participation, refusals]
+measures: [participation, refusals, norms]

@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { compareNorms, normRows, normsCsv } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
+import { persistence, persistenceCsv } from "./measures/persistence.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
 import { compareResponses, responses, responsesCsv } from "./measures/responses.ts";
 import { compareSteering, steeringCsv, steeringRows } from "./measures/steering.ts";
@@ -161,6 +163,43 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
         String(arm.posted),
         String(arm.answered),
         arm.share.toFixed(2),
+      ]),
+    ]);
+  }
+  const { lines } = store.frozen;
+  const normRowsOf = lines
+    ? store.worlds.flatMap((world) => normRows(world, store.events(world.worldId), lines))
+    : [];
+  if (asked.includes("norms") && lines) {
+    await writeFile(join(dir, "measures", "norms.csv"), normsCsv(normRowsOf));
+    const rate = (value: number | null) => (value === null ? "-" : value.toFixed(2));
+    io.out("");
+    grid("Offenses and objections on the last day, by arm (people only, counted by known lines):", [
+      ["arm", "worlds", "day", "offenses per active person", "objections per offense"],
+      ...compareNorms(normRowsOf).map((arm) => [
+        arm.arm,
+        String(arm.worlds),
+        String(arm.lastDay),
+        rate(arm.offenseRate),
+        rate(arm.objectionRate),
+      ]),
+    ]);
+  }
+  const { removal } = store.frozen.plan;
+  if (asked.includes("persistence") && lines && removal) {
+    const rows = persistence(normRowsOf, store.worlds, removal);
+    await writeFile(join(dir, "measures", "persistence.csv"), persistenceCsv(rows));
+    const rate = (value: number | null) => (value === null ? "-" : value.toFixed(2));
+    io.out("");
+    grid(`Before and after the residents were paused on day ${removal.atDay}:`, [
+      ["world", "paused", "offenses before", "after", "objections before", "after"],
+      ...rows.map((row) => [
+        row.worldKey,
+        row.paused ? "yes" : "no",
+        rate(row.offenseRateBefore),
+        rate(row.offenseRateAfter),
+        rate(row.objectionRateBefore),
+        rate(row.objectionRateAfter),
       ]),
     ]);
   }
