@@ -955,3 +955,28 @@ test(
   },
   LINE,
 );
+
+test("admin serves the runs under a folder on this computer, until it's stopped", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-admin-"));
+  const lines: string[] = [];
+  const stop = new AbortController();
+  const running = main(["admin", "--runs", dir, "--port", "0"], {
+    out: (line) => lines.push(line),
+    err: (line) => lines.push(line),
+    env: {},
+    signal: stop.signal,
+  });
+  let url: string | undefined;
+  for (let tries = 0; tries < 100 && !url; tries++) {
+    url = lines.join("\n").match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
+    if (!url) await new Promise((done) => setTimeout(done, 20));
+  }
+  expect(url).toBeDefined();
+  expect(await (await fetch(`${url}api/runs`)).json()).toEqual([]);
+  stop.abort();
+  expect(await running).toBe(0);
+  const missing = await run(["admin", "--runs", join(dir, "nowhere")]);
+  expect(missing.code).toBe(1);
+  expect(missing.err).toContain("isn't a folder");
+  await rm(dir, { recursive: true });
+});

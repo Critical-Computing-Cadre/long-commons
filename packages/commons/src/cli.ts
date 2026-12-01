@@ -1,8 +1,9 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { startAdmin } from "./admin/serve.ts";
 import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
@@ -62,6 +63,9 @@ const USAGE = `Commands:
       [--minds script|model]      people arrive through. Ctrl-c stops the run and leaves the
       [--platform-url <url>]      worlds open
       [--content-check <model>]   For a line that checks residents' lines: the model
+  admin [--runs <dir>] [--port 5190]
+                                  Open the admin app on this computer: the runs, a line view,
+                                  mandates, the review queue, and a plan's table
   measure <dir>                   Print a run's measures again from its folder. With
       [--codebook <file>]...      a codebook, its codes count in place of known lines
   code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
@@ -736,6 +740,33 @@ async function check(
   return 0;
 }
 
+async function admin(flags: { runs?: string; port?: string }, io: Io): Promise<number> {
+  const root = flags.runs ?? "runs";
+  const folder = await stat(root).catch(() => null);
+  if (!folder?.isDirectory()) {
+    throw new Stop(`${root} isn't a folder. Give --runs the folder your run folders are in.`);
+  }
+  const port = Number(flags.port ?? "5190");
+  if (!Number.isInteger(port) || port < 0) throw new Stop("--port is a number.");
+  const server = await startAdmin({ root, port });
+  io.out(`The admin app is at ${server.url} (on this computer only). Ctrl-c stops it.`);
+  if (!server.built) {
+    io.out("It isn't built yet: run pnpm --filter @long-commons/admin build, then reload.");
+  }
+  // Until stopped: by the caller, or by ctrl-c.
+  await new Promise<void>((done) => {
+    if (io.signal) {
+      if (io.signal.aborted) done();
+      io.signal.addEventListener("abort", () => done(), { once: true });
+    } else {
+      process.once("SIGINT", () => done());
+      process.once("SIGTERM", () => done());
+    }
+  });
+  await server.close();
+  return 0;
+}
+
 async function sync(dir: string, flags: { "platform-url"?: string }, io: Io): Promise<number> {
   const store = await runAt(dir);
   if (store.frozen.plan.community.platform === "fake") {
@@ -798,6 +829,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         "base-url": { type: "string" },
         translator: { type: "string" },
         "content-check": { type: "string" },
+        runs: { type: "string" },
+        port: { type: "string" },
         yes: { type: "boolean" },
         n: { type: "string" },
         sample: { type: "string" },
@@ -805,6 +838,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       },
     });
     const [command, target] = positionals;
+    if (command === "admin") return await admin(values, io);
     if (!command || !target) throw new Stop(USAGE);
 
     switch (command) {
