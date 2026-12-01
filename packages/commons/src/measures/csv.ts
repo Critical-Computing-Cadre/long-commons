@@ -5,7 +5,7 @@ export function csv<Row extends object>(
 ): string {
   const cell = (value: unknown) => {
     const text = value === null || value === undefined ? "" : String(value);
-    return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   };
   return [
     columns.join(","),

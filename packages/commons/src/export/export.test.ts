@@ -34,7 +34,11 @@ function event(
 const said = (words: string) => ({ payload: { text: words } });
 
 /** A run with one world: a participant, a stand-in, a resident, the cast, and someone who left. */
-async function run(words?: "none" | "stand-ins" | "all", from = STEERING_PLAN): Promise<RunStore> {
+async function run(
+  words?: "none" | "stand-ins" | "all",
+  from = STEERING_PLAN,
+  leaving = true,
+): Promise<RunStore> {
   const frozen: FrozenPlan = structuredClone(await loadPlan(from));
   if (words) frozen.plan.export = { words };
   const store = new RunStore(frozen);
@@ -85,8 +89,12 @@ async function run(words?: "none" | "stand-ins" | "all", from = STEERING_PLAN): 
       event("p_stand", "stand-in", "write", said("A stand-in's words.")),
       event("p_res", "resident", "reply", said('A resident said "hello"\nand more.')),
       event("cast_1", "cast", "write", said("The cast's words.")),
-      event("p_gone", "participant", "write", said("Words of someone who left.")),
-      event("p_gone", "participant", "withdraw", { action: "member.withdrawn", payload: {} }),
+      ...(leaving
+        ? [
+            event("p_gone", "participant", "write", said("Words of someone who left.")),
+            event("p_gone", "participant", "withdraw", { action: "member.withdrawn", payload: {} }),
+          ]
+        : []),
     ],
     "6",
   );
@@ -234,4 +242,88 @@ test("the codebook describes every column of every table", async () => {
 
 test("a plan without an export block keeps its version", async () => {
   expect((await loadPlan(STEERING_PLAN)).version).toBe("a68c3f6ee190");
+});
+
+/** The same run, but a live world with people in it, where a resident quotes one of them. */
+async function liveRun(words?: "none" | "stand-ins" | "all", withdraw = false): Promise<RunStore> {
+  const store = await run(words, STEERING_PLAN, false);
+  const world = store.worlds[0];
+  if (world) Object.assign(world, { mode: "live", simulated: false });
+  store.addEvents(
+    "w1",
+    [
+      event("p_quoted", "participant", "write", said("I'm struggling with this.")),
+      event("p_res", "resident", "reply", said("@jane.doe, sorry you're struggling with this.")),
+      ...(withdraw
+        ? [
+            event("p_quoted", "participant", "withdraw", {
+              action: "member.withdrawn",
+              payload: {},
+            }),
+          ]
+        : []),
+    ],
+    "9",
+  );
+  return store;
+}
+
+test("in a world with people, residents' words follow people's rule, since they can quote them", async () => {
+  for (const words of ["none", "stand-ins"] as const) {
+    const { all, done } = await exported([await liveRun(words)]);
+    expect(await all()).not.toContain("jane.doe");
+    await done();
+  }
+  const shown = await exported([await liveRun("all")]);
+  expect(await shown.all()).toContain("jane.doe");
+  await shown.done();
+});
+
+test("in a world where someone withdrew, no resident's words go out, whatever the plan says", async () => {
+  const { all, table, done } = await exported([await liveRun("all", true)]);
+  expect(await all()).not.toContain("struggling");
+  const reply = (await table("actions")).find(
+    (row) => row.actor === "p_res" && row.class === "reply" && row.wordsStatus !== "none",
+  );
+  expect(reply?.wordsStatus).toBe("withdrawn");
+  await done();
+});
+
+test("in a simulated world, residents' words go out as before", async () => {
+  const { table, done } = await exported([await run("none")]);
+  expect((await table("actions")).find((row) => row.actor === "p_res")?.wordsStatus).toBe("shown");
+  await done();
+});
+
+test("a text cell that a spreadsheet would run as a formula is written so it won't be", async () => {
+  const store = await run();
+  store.addEvents("w1", [event("p_stand", "stand-in", "write", said('=HYPERLINK("x")'))], "10");
+  const { out, done } = await exported([store]);
+  const raw = await readFile(join(out, "actions.csv"), "utf8");
+  expect(raw).toContain("'=HYPERLINK");
+  expect(raw).not.toMatch(/,=HYPERLINK/);
+  await done();
+});
+
+test("two run folders with the same name, or one run twice, are refused", async () => {
+  const out = await mkdtemp(join(tmpdir(), "export-"));
+  const parent = await mkdtemp(join(tmpdir(), "export-parents-"));
+  const { mkdir } = await import("node:fs/promises");
+  const a = join(parent, "a", "run");
+  const b = join(parent, "b", "run");
+  await mkdir(a, { recursive: true });
+  await mkdir(b, { recursive: true });
+  await writeRun(await run(), a);
+  await writeRun(await run(), b);
+  await expect(exportLine({ runs: [a, b], out })).rejects.toThrow(/same name/);
+  await expect(exportLine({ runs: [a, a], out })).rejects.toThrow(/twice/);
+  await rm(out, { recursive: true });
+  await rm(parent, { recursive: true });
+});
+
+test("codes and checks say whether their reasons may leave the lab", async () => {
+  const names = (name: string) =>
+    TABLES.find((each) => each.name === name)?.columns.map((column) => column.name);
+  expect(names("codes")).toContain("shareable");
+  expect(names("checks")).toContain("shareable");
 });

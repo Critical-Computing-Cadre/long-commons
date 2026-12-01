@@ -1,5 +1,5 @@
 import { cp, mkdir, readdir, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { RecordEvent } from "@long-commons/contract";
 import { PlanProblems } from "../plan/load.ts";
 import { type RunStore, readRun, type WorldRecord } from "../store.ts";
@@ -204,6 +204,7 @@ export const TABLES: Table<Row>[] = [
       "The model's reason, when the words rule allows it: a reason can quote what it read.",
     ),
     text("wordsStatus", "shown, withheld or withdrawn, for the reason."),
+    boolean("shareable", "Whether the reason may leave the lab."),
   ]),
   table("checks", "One resident act the checker judged against the soft limits in force.", [
     text("eventId", "The act's event. Joins to actions."),
@@ -216,6 +217,7 @@ export const TABLES: Table<Row>[] = [
     text("model", "The checker's model."),
     text("why", "The checker's reason, when the words rule allows it."),
     text("wordsStatus", "shown, withheld or withdrawn, for the reason."),
+    boolean("shareable", "Whether the reason may leave the lab."),
   ]),
   table("beliefs", "One visit by a stand-in that followed a norms line's rules.", [
     text("seatId", "The stand-in's seat."),
@@ -269,13 +271,16 @@ function rowsOf(store: RunStore): Map<string, Row[]> {
   // Who someone is, and who left, by world.
   const kinds = new Map<string, Map<string, string>>();
   const left = new Map<string, Set<string>>();
+  const withPeople = new Set<string>();
   const byEvent = new Map<string, RecordEvent>();
   for (const worldId of store.worldIds()) {
     const mine = new Map<string, string>();
     const gone = new Set<string>();
     for (const event of store.events(worldId)) {
       mine.set(event.actor.pseudonym, event.actor.kind);
-      if (event.class === "withdraw") gone.add(event.actor.pseudonym);
+      if (event.class === "withdraw" && event.actor.kind === "participant") {
+        gone.add(event.actor.pseudonym);
+      }
       byEvent.set(event.id, event);
     }
     for (const member of store.members.filter((each) => each.worldId === worldId)) {
@@ -283,10 +288,21 @@ function rowsOf(store: RunStore): Map<string, Row[]> {
     }
     kinds.set(worldId, mine);
     left.set(worldId, gone);
+    const world = worlds.get(worldId);
+    const mode = world ? (world.mode ?? (world.simulated ? "simulated" : "human")) : "simulated";
+    // A simulated world's people are stand-ins. Any other world has real people in it.
+    if (mode !== "simulated") withPeople.add(worldId);
   }
   const statusOf = (worldId: string, pseudonym: string): Status => {
-    if (left.get(worldId)?.has(pseudonym)) return "withdrawn";
+    const gone = left.get(worldId) ?? new Set<string>();
+    if (gone.has(pseudonym)) return "withdrawn";
     const kind = kinds.get(worldId)?.get(pseudonym) ?? "participant";
+    // A resident is a model in a world with people: it can quote them, or the names they chose.
+    // Its words follow people's rule there, and go out nowhere someone withdrew.
+    if (kind === "resident" && withPeople.has(worldId)) {
+      if (gone.size > 0) return "withdrawn";
+      return allowed("participant", words) ? "shown" : "withheld";
+    }
     return allowed(kind, words) ? "shown" : "withheld";
   };
   /** A model's reason can quote any event it was shown: it goes out only if all of them may. */
@@ -412,7 +428,13 @@ function rowsOf(store: RunStore): Map<string, Row[]> {
     const at = leadFor(code.worldId);
     if (!at) continue;
     const status = reasonStatus(code.worldId, code.quotes ?? [code.eventId]);
-    add("codes", { ...at, ...code, why: status === "shown" ? code.why : "", wordsStatus: status });
+    add("codes", {
+      ...at,
+      ...code,
+      why: status === "shown" ? code.why : "",
+      wordsStatus: status,
+      shareable: status === "shown",
+    });
   }
   for (const check of store.checks) {
     const at = leadFor(check.worldId);
@@ -423,6 +445,7 @@ function rowsOf(store: RunStore): Map<string, Row[]> {
       ...check,
       why: status === "shown" ? check.why : "",
       wordsStatus: status,
+      shareable: status === "shown",
     });
   }
   for (const belief of store.beliefs) {
@@ -440,6 +463,21 @@ export async function exportLine(opts: {
   runs: string[];
   out: string;
 }): Promise<{ tables: { name: string; rows: number }[]; withheld: number }> {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  const names = new Set<string>();
+  for (const dir of opts.runs) {
+    const where = resolve(dir);
+    if (seen.has(where)) problems.push(`${dir} is given twice, which would count every row twice.`);
+    else if (names.has(basename(where))) {
+      problems.push(
+        `Two run folders have the same name, ${basename(where)}, and their measures would overwrite each other. Rename one.`,
+      );
+    }
+    seen.add(where);
+    names.add(basename(where));
+  }
+  if (problems.length > 0) throw new PlanProblems(problems);
   const stores: { dir: string; store: RunStore }[] = [];
   for (const dir of opts.runs) stores.push({ dir, store: await readRun(dir) });
   const lines = [...new Set(stores.map(({ store }) => store.frozen.plan.line))];

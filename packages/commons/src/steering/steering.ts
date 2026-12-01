@@ -406,6 +406,7 @@ export function createSteering(opts: {
       proposer: event.actor.pseudonym,
       text,
       at: event.at,
+      eventId: event.id,
       status: "not taken",
       why: "",
       changes: {},

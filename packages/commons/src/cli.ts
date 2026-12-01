@@ -312,7 +312,7 @@ function connect(
   frozen: FrozenPlan,
   flags: { "platform-url"?: string },
   io: Io,
-  command: "simulate" | "live",
+  command: "simulate" | "live" | "sync",
 ): CommonsClient {
   const { community } = frozen.plan;
   if (community.platform === "fake") {
@@ -773,7 +773,7 @@ async function sync(dir: string, flags: { "platform-url"?: string }, io: Io): Pr
       "This run was on the in-memory fake platform, which is gone, so there's nothing to read again.",
     );
   }
-  const client = connect(store.frozen, flags, io, "simulate");
+  const client = connect(store.frozen, flags, io, "sync");
   const { worlds, withdrawn, wiped, samples } = await syncRun({ store, client, dir });
   io.out(
     `${dir}: read ${worlds} worlds again. ${withdrawn.length} withdrew since, and ${wiped} items were removed.`,
@@ -789,13 +789,20 @@ async function sync(dir: string, flags: { "platform-url"?: string }, io: Io): Pr
     );
   }
   io.out("Any copy made outside this folder, such as an earlier export, is the lab's to delete.");
-  await measure(store, dir, io);
+  io.out("The run's measures are kept as they were: counts already made stay.");
   return 0;
 }
 
 async function exportRuns(runs: string[], flags: { out?: string }, io: Io): Promise<number> {
   if (!flags.out) throw new Stop("export needs --out <dir>, a folder to write the tables to.");
-  for (const dir of runs) await runAt(dir);
+  for (const dir of runs) {
+    const store = await runAt(dir);
+    if (store.worlds.some((world) => (world.mode ?? "simulated") !== "simulated")) {
+      io.out(
+        `note: ${dir} had people in it. If anyone may have withdrawn since, sync it before exporting.`,
+      );
+    }
+  }
   const { tables, withheld } = await exportLine({ runs, out: flags.out });
   const width = Math.max(...tables.map((each) => each.name.length));
   for (const each of tables) io.out(`${each.name.padEnd(width)}  ${each.rows} rows`);

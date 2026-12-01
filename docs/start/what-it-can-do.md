@@ -87,8 +87,9 @@ See [Norms tipping](../guides/norms-tipping.md).
 - **`check`** has a model of another family judge each resident act against its soft limits. It
   writes a review queue for a person, and scores itself on the breaches the line placed on
   purpose.
-- **Costs are under your control:** each of these says how many calls it would make, and stops
-  unless given `--yes`. `--model script` is free, for trying the parts.
+- **Costs are under your control:** `code` and `check` say how many calls they would make, and
+  stop unless given `--yes`. `--model script` is free, for trying the parts. `sample` and
+  `agreement` call no model.
 
 See [Coding and checking](../guides/coding-and-checking.md).
 
@@ -96,7 +97,8 @@ See [Coding and checking](../guides/coding-and-checking.md).
 
 - **`export`** writes one set of tables for a whole line, from any number of its run folders,
   with a codebook that describes every column. People's words go out only as the plan says
-  consent allows. A withdrawn person's words never do.
+  consent allows. A withdrawn person's words never do. In a world with people, residents' words
+  follow people's rule, since a model can quote them.
 - **`sync`** reads a finished run's record again, so a person who withdrew later leaves every
   copy the run kept.
 

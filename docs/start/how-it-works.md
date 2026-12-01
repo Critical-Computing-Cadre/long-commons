@@ -123,8 +123,9 @@ votes and counts them. The Long Commons decides what passed.
 
 ## The judge
 
-The **judge** sends a model one item: someone's words, the words they answer, and a set of
-categories. It reads back one category and a short reason. It's shown no names. Four parts use
+The **judge** sends a model one item: someone's words, the words they answer if any, and a set of
+categories. It reads back one category and a short reason. It's shown no names. (The content
+check sends only the line itself, not what it answers.) Four parts use
 it:
 
 - **the coder** sorts people's words into a codebook's categories;

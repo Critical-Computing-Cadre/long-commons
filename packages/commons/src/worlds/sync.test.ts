@@ -119,3 +119,44 @@ test("nothing changed on the platform leaves the run as it was", async () => {
   expect(await readFile(join(dir, "codes.jsonl"), "utf8")).toBe(before);
   await rm(dir, { recursive: true });
 });
+
+test("a second sync still names a sample that holds a withdrawn person's words, and one whose context was theirs", async () => {
+  const { platform, client, world, dir, leaving, store } = await setUp();
+  const events = store.events(world.id);
+  const theirs = events.find(
+    (event) => event.actor.pseudonym === leaving && event.class === "write",
+  );
+  const answer = events.find((event) => event.class === "reply");
+  await writeFile(
+    join(dir, "sample.csv"),
+    `eventId,arm,text,answers,coderA,coderB\n${answer?.id},community,An answer to them.,Words of someone who will leave.,,\n`,
+  );
+  await writeFile(
+    join(dir, "own.csv"),
+    `eventId,arm,text,answers,coderA,coderB\n${theirs?.id},community,Words of someone who will leave.,,,\n`,
+  );
+  platform.withdraw(world.id, leaving);
+  await syncRun({ store: await readRun(dir), client, dir });
+  const again = await syncRun({ store: await readRun(dir), client, dir });
+  expect(again.samples.sort()).toEqual([join(dir, "own.csv"), join(dir, "sample.csv")].sort());
+  await rm(dir, { recursive: true });
+});
+
+test("sync leaves the run's measures as they were: counts already made are kept", async () => {
+  const { platform, client, world, dir, leaving } = await setUp();
+  const { mkdir } = await import("node:fs/promises");
+  await mkdir(join(dir, "measures"), { recursive: true });
+  await writeFile(join(dir, "measures", "norms.csv"), "coder\nmodel:norms@1\n");
+  platform.withdraw(world.id, leaving);
+  await syncRun({ store: await readRun(dir), client, dir });
+  expect(await readFile(join(dir, "measures", "norms.csv"), "utf8")).toBe("coder\nmodel:norms@1\n");
+  await rm(dir, { recursive: true });
+});
+
+test("the count of removed items is never negative, and counts only what was newly removed", async () => {
+  const { platform, client, world, dir, leaving } = await setUp();
+  platform.withdraw(world.id, leaving);
+  const synced = await syncRun({ store: await readRun(dir), client, dir });
+  expect(synced.wiped).toBe(0);
+  await rm(dir, { recursive: true });
+});

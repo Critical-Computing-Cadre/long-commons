@@ -42,8 +42,9 @@ arrive through. Ctrl-c stops the run, writes what it has, and leaves the worlds 
 | `--content-check <model>` | The content check's model. `script` is refused: live worlds face people. |
 | `--platform-url <url>`    | For a plan on a real platform.                                           |
 
-**`sweep <sweep> --out <dir>`** runs a norms line's plan at every point of a grid, with scripted
-minds, and writes `steady.csv` (where each world ended up), `norms.csv` and `points.jsonl`.
+**`sweep <sweep> --out <dir> [--platform-url <url>]`** runs a norms line's plan at every point of
+a grid, with scripted minds, and writes `steady.csv` (where each world ended up), `norms.csv` and
+`points.jsonl`.
 
 ## Measuring
 
@@ -61,10 +62,10 @@ by arm. With a codebook, the norm and response measures count by its codes inste
 
 ## Handing results on
 
-| Command                             | What it does                                                                                                                                                                           |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `export <dir>... --out <dir>`       | Writes one set of tables for a line from its run folders, with `codebook.md`. People's words go out only as the plan's `export.words` allows.                                          |
-| `sync <dir> [--platform-url <url>]` | Reads a finished run's record again, so a later withdrawal reaches every copy the run kept. Run it before an export of a run with people. A run on the in-memory fake can't be synced. |
+| Command                             | What it does                                                                                                                                                                                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `export <dir>... --out <dir>`       | Writes one set of tables for a line from its run folders, with `codebook.md`. People's words go out only as the plan's `export.words` allows.                                                                                                                                      |
+| `sync <dir> [--platform-url <url>]` | Reads a finished run's record again, so a later withdrawal, or something removed on the platform, reaches every copy the run kept. Measure files are counts, and are kept as they were. Run it before an export of a run with people. A run on the in-memory fake can't be synced. |
 
 ## Checks for contributors
 

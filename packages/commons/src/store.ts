@@ -94,6 +94,8 @@ export interface AmendmentRecord {
   acceptedBy: "auto" | null;
   /** With no vote, an owner's own amendment. */
   owner?: boolean;
+  /** The raised motion's event, which carried the words. */
+  eventId?: string;
   voteId?: string;
   /** The mandate version it made, if it passed. */
   version?: number;
@@ -279,7 +281,8 @@ export class RunStore {
     // A proposal keeps what came of it and loses its words, and the translator's reason for them.
     // In place: steering may still be deciding it, and writes what came of it to this record.
     for (const amendment of this.amendments) {
-      if (amendment.worldId !== worldId || !gone.has(amendment.proposer)) continue;
+      const removedNow = amendment.eventId !== undefined && wipedNow.has(amendment.eventId);
+      if (amendment.worldId !== worldId || !(gone.has(amendment.proposer) || removedNow)) continue;
       amendment.text = "";
       if (amendment.status === "rejected") amendment.why = "";
     }

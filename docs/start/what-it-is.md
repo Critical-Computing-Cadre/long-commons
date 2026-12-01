@@ -79,4 +79,5 @@ These hold everywhere, and the code is tested against them:
 - A mandate only changes by a new version, and every row at the gate names the version in force.
   A floor clause is never voted out.
 - What's for named members only is never shown to anyone else.
-- A withdrawal reaches every copy of the person's words.
+- A withdrawal reaches every copy of the person's words that a run keeps, once the run is synced
+  (`sync`). Copies made outside it, such as an earlier export, are the lab's to delete.
