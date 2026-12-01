@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
 import {
@@ -69,6 +70,8 @@ const USAGE = `Commands:
       --out <file> [--n 100]
   agreement <dir> --codebook <f>  Kappa between the two people and the model, from a filled
       --sample <file>             sample
+  export <dir>... --out <dir>     One set of tables for a line, from its run folders, with a
+                                  codebook. People's words go out only as the plan allows
   check <dir> --model <model>     Judge residents' acts against their soft limits, with a model
       [--yes] [--base-url <url>]  of another family. Writes checks.jsonl and review.csv
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
@@ -759,6 +762,19 @@ async function check(
   return 0;
 }
 
+async function exportRuns(runs: string[], flags: { out?: string }, io: Io): Promise<number> {
+  if (!flags.out) throw new Stop("export needs --out <dir>, a folder to write the tables to.");
+  for (const dir of runs) await runAt(dir);
+  const { tables, withheld } = await exportLine({ runs, out: flags.out });
+  const width = Math.max(...tables.map((each) => each.name.length));
+  for (const each of tables) io.out(`${each.name.padEnd(width)}  ${each.rows} rows`);
+  if (withheld > 0) {
+    io.out(`${withheld} rows' words were withheld, as the plan's export.words says.`);
+  }
+  io.out(`Wrote ${join(flags.out, "codebook.md")}, which says what every column means.`);
+  return 0;
+}
+
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
@@ -809,6 +825,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await agree(target, values, io);
       case "check":
         return await check(target, values, io);
+      case "export":
+        return await exportRuns(positionals.slice(1), values, io);
       case "measure": {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);
