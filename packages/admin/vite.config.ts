@@ -4,7 +4,16 @@ import { defineConfig } from "vite";
 
 // In development the app runs here, and asks `commons admin` for /api. Built, `commons admin`
 // serves it itself, so the two always share an address.
-const proxy = { "/api": process.env.ADMIN_API ?? "http://127.0.0.1:5190" };
+// The API answers only on its own address, and takes a decision only from its own origin, so the
+// proxy gives it both.
+const api = process.env.ADMIN_API ?? "http://127.0.0.1:5190";
+const proxy = {
+  "/api": {
+    target: api,
+    changeOrigin: true,
+    headers: { origin: new URL(api).origin },
+  },
+};
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

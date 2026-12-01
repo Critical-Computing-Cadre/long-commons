@@ -27,37 +27,45 @@ export function RunsTable({ runs }: { runs: RunSummary[] }) {
         </tr>
       </thead>
       <tbody>
-        {runs.map((run) => (
-          <tr key={run.name} className="border-b border-slate-200">
-            <td className="py-2">
-              <Link to="/runs/$run" params={{ run: run.name }} className="text-primary underline">
-                {run.name}
-              </Link>
-            </td>
-            <td>{run.line}</td>
-            <td className="font-mono text-xs">{run.planVersion}</td>
-            <td>{run.worlds}</td>
-            <td>{run.modes.join(", ")}</td>
-            <td>
-              {[run.coded ? "coded" : "", run.checked ? "checked" : ""]
-                .filter(Boolean)
-                .join(", ") || "no"}
-            </td>
-            <td>
-              {run.checked ? (
-                <Link
-                  to="/runs/$run/review"
-                  params={{ run: run.name }}
-                  className="text-primary underline"
-                >
-                  {run.pendingReview}
+        {runs.map((run) =>
+          run.unreadable ? (
+            <tr key={run.name} className="border-b border-slate-200">
+              <td colSpan={7} className="py-2 text-slate-600">
+                {run.name}: this run's folder couldn't be read. It may still be being written.
+              </td>
+            </tr>
+          ) : (
+            <tr key={run.name} className="border-b border-slate-200">
+              <td className="py-2">
+                <Link to="/runs/$run" params={{ run: run.name }} className="text-primary underline">
+                  {run.name}
                 </Link>
-              ) : (
-                "-"
-              )}
-            </td>
-          </tr>
-        ))}
+              </td>
+              <td>{run.line}</td>
+              <td className="font-mono text-xs">{run.planVersion}</td>
+              <td>{run.worlds}</td>
+              <td>{run.modes.join(", ")}</td>
+              <td>
+                {[run.coded ? "coded" : "", run.checked ? "checked" : ""]
+                  .filter(Boolean)
+                  .join(", ") || "no"}
+              </td>
+              <td>
+                {run.checked ? (
+                  <Link
+                    to="/runs/$run/review"
+                    params={{ run: run.name }}
+                    className="text-primary underline"
+                  >
+                    {run.pendingReview}
+                  </Link>
+                ) : (
+                  "-"
+                )}
+              </td>
+            </tr>
+          ),
+        )}
       </tbody>
     </table>
   );

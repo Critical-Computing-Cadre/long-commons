@@ -14,6 +14,8 @@ export interface RunSummary {
   coded: boolean;
   /** The checker's flags no person has decided yet. */
   pendingReview: number;
+  /** Set when the run's folder couldn't be read: the rest of the summary is missing. */
+  unreadable?: boolean;
 }
 
 /** One day of one world: who did anything, what was written, what was refused. */

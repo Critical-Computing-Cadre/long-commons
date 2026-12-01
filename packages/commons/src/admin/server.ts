@@ -1,5 +1,5 @@
-import { readdir, realpath, stat } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, sep } from "node:path";
 import { Hono } from "hono";
 import { z } from "zod";
 import { loadPlan, PlanProblems } from "../plan/load.ts";
@@ -7,6 +7,7 @@ import { table } from "../plan/table.ts";
 import { warnings } from "../plan/warnings.ts";
 import { readRun } from "../store.ts";
 import { decide, reviewQueue } from "./review.ts";
+import type { RunSummary } from "./types.ts";
 import { lineView, mandateHistory, runSummary } from "./views.ts";
 
 /** A path under the root, with links followed, or null if it leaves the root or isn't there. */
@@ -35,10 +36,37 @@ const Decision = z.strictObject({
  * The admin app's API, over the run folders and plans under one root. It reads, and writes only a
  * person's decisions on the review queue. Nothing outside the root is ever read.
  */
-export function createAdminApp(opts: { root: string; now?: () => Date }): Hono {
+export function createAdminApp(opts: {
+  root: string;
+  now?: () => Date;
+  /**
+   * The hosts this server answers to, such as 127.0.0.1:5190. Any other is refused, so a page
+   * elsewhere can't reach it by giving its own name this address (DNS rebinding).
+   */
+  hosts?: () => string[];
+}): Hono {
   const { root } = opts;
   const now = opts.now ?? (() => new Date());
   const app = new Hono();
+
+  app.use("*", async (c, next) => {
+    const host = c.req.header("host") ?? "";
+    if (opts.hosts && !opts.hosts().includes(host)) {
+      return c.text("This server only answers on its own address.", 403);
+    }
+    // A write only from this app: as JSON, which a page elsewhere can't send without asking
+    // first, and from no other site.
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+      if (!(c.req.header("content-type") ?? "").startsWith("application/json")) {
+        return c.json({ error: "Send a decision as JSON." }, 415);
+      }
+      const origin = c.req.header("origin");
+      if (origin !== undefined && origin !== `http://${host}`) {
+        return c.json({ error: "A decision can only come from this app." }, 403);
+      }
+    }
+    await next();
+  });
 
   /** A run folder by its name under the root, or null. */
   const runDir = async (name: string) => {
@@ -58,10 +86,15 @@ export function createAdminApp(opts: { root: string; now?: () => Date }): Hono {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
-    const runs = [];
+    const runs: (RunSummary | { name: string; unreadable: true })[] = [];
     for (const name of names) {
-      const found = await withRun(name);
-      if (found) runs.push(runSummary(name, found.store));
+      // One run that can't be read, such as one being written, doesn't hide the others.
+      try {
+        const found = await withRun(name);
+        if (found) runs.push(runSummary(name, found.store));
+      } catch {
+        runs.push({ name, unreadable: true });
+      }
     }
     return c.json(runs);
   });
@@ -99,11 +132,17 @@ export function createAdminApp(opts: { root: string; now?: () => Date }): Hono {
   app.get("/api/plans", async (c) => {
     const asked = c.req.query("path") ?? "";
     const base = await realpath(root);
-    // A plan that isn't there yet is still under the root, as long as its folder is.
-    const folder = await inside(root, join(asked, ".."));
-    if (!folder || asked.startsWith("/") || asked.split(/[\\/]/).includes(".."))
+    if (asked === "" || isAbsolute(asked) || asked.split(/[\\/]/).includes("..")) {
       return c.notFound();
-    const path = join(base, asked);
+    }
+    // The file itself, with links followed, has to be under the root. One that isn't there yet
+    // has to be in a folder that is.
+    const there = await lstat(join(base, asked)).catch(() => null);
+    const path = there
+      ? await inside(root, asked)
+      : (await inside(root, join(asked, ".."))) && join(base, asked);
+    if (!path) return c.notFound();
+    const shown = (problem: string) => problem.replaceAll(base + sep, "").replaceAll(base, ".");
     try {
       const frozen = await loadPlan(path);
       return c.json({
@@ -114,7 +153,12 @@ export function createAdminApp(opts: { root: string; now?: () => Date }): Hono {
       });
     } catch (error) {
       if (error instanceof PlanProblems) {
-        return c.json({ version: null, rows: [], problems: error.problems, warnings: [] });
+        return c.json({
+          version: null,
+          rows: [],
+          problems: error.problems.map(shown),
+          warnings: [],
+        });
       }
       throw error;
     }

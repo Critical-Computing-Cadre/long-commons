@@ -77,3 +77,27 @@ test("a decision reaches the real server, though its item's id has slashes in it
   await server.close();
   await rm(root, { recursive: true });
 }, 60_000);
+
+test("building the app while it's open takes effect on the next load", async () => {
+  const root = await mkdtemp(join(tmpdir(), "admin-serve-"));
+  const dist = join(root, "dist");
+  const server = await startAdmin({ root, port: 0, dist });
+  expect(await (await fetch(server.url)).text()).toContain("isn't built yet");
+  await mkdir(dist);
+  await writeFile(join(dist, "index.html"), "<!doctype html><title>Long Commons app</title>");
+  expect(await (await fetch(server.url)).text()).toContain("Long Commons app");
+  expect((await fetch(`${server.url}%`)).status).toBe(400);
+  await server.close();
+  await rm(root, { recursive: true });
+});
+
+test("a port already in use is a plain error, not a crash", async () => {
+  const root = await mkdtemp(join(tmpdir(), "admin-serve-"));
+  const first = await startAdmin({ root, port: 0, dist: join(root, "no-dist") });
+  const port = Number(new URL(first.url).port);
+  await expect(startAdmin({ root, port, dist: join(root, "no-dist") })).rejects.toThrow(
+    `Port ${port} is in use. Give --port another number.`,
+  );
+  await first.close();
+  await rm(root, { recursive: true });
+});

@@ -121,3 +121,55 @@ test("a path out of the root is refused, and nothing outside is read", async () 
     expect((await get(path)).status, path).toBe(404);
   }
 });
+
+test("a plan file linked to somewhere outside the root is refused, and its words aren't echoed", async () => {
+  const { symlink: link, writeFile: write } = await import("node:fs/promises");
+  await write(join(outside, "secret.yaml"), "API_KEY: sk-secret-123\n");
+  await link(join(outside, "secret.yaml"), join(root, "s.yaml"));
+  const { status } = await get(`/api/plans?path=${encodeURIComponent("s.yaml")}`);
+  expect(status).toBe(404);
+});
+
+test("a plan's problems name paths under the root, never the machine's own", async () => {
+  const { body } = await get(`/api/plans?path=${encodeURIComponent("who-1")}`);
+  expect(JSON.stringify(body?.problems ?? [])).not.toContain(root);
+});
+
+test("a request for another host, or a write from another site, is refused", async () => {
+  const app = createAdminApp({ root, hosts: () => ["127.0.0.1:5190", "localhost:5190"] });
+  const asked = (path: string, init: RequestInit = {}) =>
+    app.request(`http://127.0.0.1:5190${path}`, init);
+  expect((await asked("/api/runs", { headers: { host: "evil.example:5190" } })).status).toBe(403);
+  expect((await asked("/api/runs", { headers: { host: "127.0.0.1:5190" } })).status).toBe(200);
+  const queue = (await (
+    await asked("/api/runs/who-1/review", { headers: { host: "127.0.0.1:5190" } })
+  ).json()) as { items: { id: string }[] };
+  const item = queue.items[0]?.id ?? "";
+  const post = (headers: Record<string, string>) =>
+    asked("/api/runs/who-1/review", {
+      method: "POST",
+      headers: { host: "127.0.0.1:5190", ...headers },
+      body: JSON.stringify({ item, decision: "overturned", by: "attacker" }),
+    });
+  expect((await post({ "content-type": "text/plain" })).status).toBe(415);
+  expect(
+    (await post({ "content-type": "application/json", origin: "https://evil.example" })).status,
+  ).toBe(403);
+  expect(
+    (await post({ "content-type": "application/json", origin: "http://127.0.0.1:5190" })).status,
+  ).toBe(200);
+});
+
+test("one run folder that can't be read is listed as such, and the others still are", async () => {
+  const { mkdir: make, writeFile: write } = await import("node:fs/promises");
+  await make(join(root, "broken"));
+  await write(join(root, "broken", "plan.json"), "{ not json");
+  const { status, body } = await get("/api/runs");
+  expect(status).toBe(200);
+  expect(body.find((run: { name: string }) => run.name === "who-1")).toBeDefined();
+  expect(body.find((run: { name: string }) => run.name === "broken")).toMatchObject({
+    unreadable: true,
+  });
+  const { rm: remove } = await import("node:fs/promises");
+  await remove(join(root, "broken"), { recursive: true });
+});

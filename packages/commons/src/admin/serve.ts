@@ -31,16 +31,28 @@ export async function startAdmin(opts: {
   dist?: string;
 }): Promise<{ url: string; built: boolean; close: () => Promise<void> }> {
   const dist = opts.dist ?? ADMIN_DIST;
-  const built = await stat(join(dist, "index.html"))
-    .then((found) => found.isFile())
-    .catch(() => false);
+  // Checked on every page, so building the app while this runs takes effect on the next load.
+  const isBuilt = () =>
+    stat(join(dist, "index.html"))
+      .then((found) => found.isFile())
+      .catch(() => false);
+  let port = opts.port;
   const app = new Hono();
-  app.route("/", createAdminApp({ root: opts.root }));
+  app.route(
+    "/",
+    createAdminApp({ root: opts.root, hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`] }),
+  );
   app.get("*", async (c) => {
     if (c.req.path.startsWith("/api/")) return c.notFound();
-    if (!built) return c.html(NOT_BUILT);
+    let asked: string;
+    try {
+      asked = decodeURIComponent(c.req.path);
+    } catch {
+      return c.text("That isn't a path.", 400);
+    }
+    if (!(await isBuilt())) return c.html(NOT_BUILT);
     // A file of the app, and only under its folder.
-    const file = normalize(join(dist, decodeURIComponent(c.req.path)));
+    const file = normalize(join(dist, asked));
     if (file.startsWith(dist + sep) && extname(file) !== "") {
       const body = await readFile(file).catch(() => null);
       if (body) {
@@ -52,15 +64,24 @@ export async function startAdmin(opts: {
     }
     return c.html(await readFile(join(dist, "index.html"), "utf8"));
   });
-  const server = await new Promise<ReturnType<typeof serve>>((done) => {
+  const server = await new Promise<ReturnType<typeof serve>>((done, fail) => {
     const started = serve({ fetch: app.fetch, port: opts.port, hostname: "127.0.0.1" }, () =>
       done(started),
     );
+    started.once("error", (error: NodeJS.ErrnoException) =>
+      fail(
+        new Error(
+          error.code === "EADDRINUSE"
+            ? `Port ${opts.port} is in use. Give --port another number.`
+            : `The admin app couldn't start: ${error.message}`,
+        ),
+      ),
+    );
   });
-  const { port } = server.address() as AddressInfo;
+  port = (server.address() as AddressInfo).port;
   return {
     url: `http://127.0.0.1:${port}/`,
-    built,
+    built: await isBuilt(),
     close: () =>
       new Promise<void>((done, fail) => {
         server.close((error) => (error ? fail(error) : done()));

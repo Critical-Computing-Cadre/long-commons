@@ -99,6 +99,10 @@ test("the runs table lists each run, with what waits for review", async () => {
   expect(seen(html)).toContain("who-steers");
   expect(html).toContain("/runs/who-1/review");
   expect(seen(await render(<RunsTable runs={[]} />))).toContain("There are no runs here yet");
+  const broken = { name: "half-written", unreadable: true } as RunSummary;
+  expect(seen(await render(<RunsTable runs={[broken]} />))).toContain(
+    "half-written: this run's folder couldn't be read.",
+  );
 });
 
 test("the line view groups worlds by arm, with a square a day that says its numbers", async () => {
