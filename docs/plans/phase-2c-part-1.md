@@ -243,9 +243,7 @@ export interface CheckRecord {
   seeded: boolean;
 }
 // judge/check.ts
-export function actsToCheck(
-  store: RunStore,
-): {
+export function actsToCheck(store: RunStore): {
   item: Item;
   seatId: string;
   mandate: string;
