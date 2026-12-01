@@ -179,7 +179,7 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
     const rate = (value: number | null) => (value === null ? "-" : value.toFixed(2));
     io.out("");
     grid("Offenses and objections on the last day, by arm (people only, counted by known lines):", [
-      ["arm", "worlds", "day", "offenses per active person", "share of offenses objected to"],
+      ["arm", "worlds", "day", "offenses per person", "share of offenses objected to"],
       ...compareNorms(normRowsOf).map((arm) => [
         arm.arm,
         String(arm.worlds),

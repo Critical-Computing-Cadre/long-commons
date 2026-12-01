@@ -68,15 +68,17 @@ Beside the usual run files:
   resident's `pausedAt`.
 - `beliefs.jsonl`: one row a visit: the belief, the norm felt, and what the member did.
 - `measures/norms.csv`: one row a world-day, counted by the lines' words (`coder: known-lines`):
-  people active, their offenses, their written and one-click objections, residents' objections
-  apart, approvals and disapprovals of objections, and two rates, offenses and objections per
-  active person.
+  people seated and active, their offenses, their written and one-click objections, residents'
+  objections apart, approvals and disapprovals of objections, and how many of the day's offenses a
+  person objected to within a day. Two rates: offenses per person seated (not per person who
+  acted, since in a bad world the only people who act may be the offenders), and the share of
+  offenses that drew a person's objection.
 - `measures/persistence.csv`: for each world of `few` and `many`, the two rates before day 3 and
   from day 3. A world that kept its residents is split at the same day.
 
-In the example run, `many` turns the bad start good by day 3, and pausing its objectors then
-changes nothing: the paused worlds and the kept ones end at about the same offense rate. `few`
-stays bad. With placeholder rules this shows the parts work, not anything about people.
+In the example run, `many` turns the bad start good by day 3 (from about 0.8 offenses per person
+to about 0.1), and pausing its objectors then changes nothing: the paused worlds and the kept ones
+end at about the same rate. `few` stays bad, at about 0.75. With placeholder rules this shows the parts work, not anything about people.
 
 ## Sweeps
 
@@ -86,9 +88,8 @@ Every combination is a point, run with scripted minds on a fresh platform:
 ```yaml
 plan: plan.yaml
 grid:
-  "plan.copies.simulated": [2]
-  "plan.arms.few.residents": [0]
-  "plan.arms.many.residents": [0]
+  "plan.copies.simulated": [4]
+  "plan.arms": [{ none: { residents: 0 } }] # one arm: with no residents, the others repeat it
   "plan.removal": [null] # null leaves a key out
   "plan.measures": [[participation, norms]]
   "rules.mix.samaritan": [0, 0.07, 0.14, 0.2]
@@ -97,11 +98,12 @@ grid:
 
 It writes `points.jsonl`, `norms.csv` (every world-day) and `steady.csv` (one row a world: the
 last day's rates, and whether the last two days' offense rates are within 0.05). The point and
-its grid values are the first columns.
+its grid values are the first columns, a list or an object as JSON. A path can't name one of the
+plan's files (`plan.norms`, `plan.residents.from` and the like): change what's in them instead.
 
-With the example's placeholder rules, one Samaritan in fifteen leaves a bad start bad (0.91
-offenses per active person on day 5) and a good start good (0.17, the two trolls). Two or more turn
-a bad start good. That's hysteresis: getting in and getting out take different numbers.
+With the example's placeholder rules and no Samaritans, both starts end bad (0.78 offenses per
+person on day 5). One Samaritan in fifteen leaves a bad start bad (0.63) and a good start good
+(0.10, about the two trolls). Two or more turn a bad start good. That's hysteresis: getting in and getting out take different numbers.
 
 **How long it takes.** 204 five-day worlds of fifteen, on a laptop, took 4 seconds
 (2026-11-30). The example run with objectors, twelve worlds, takes about 3 seconds. Sweeps run

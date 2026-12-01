@@ -152,7 +152,14 @@ export async function runSweep(opts: {
       minds: scriptedMinds(point.frozen, store),
       store,
     });
-    const head = { point: point.index, ...point.changes };
+    // A grid value that is a list or an object goes in a cell as JSON.
+    const cells = Object.fromEntries(
+      Object.entries(point.changes).map(([path, value]) => [
+        path,
+        value !== null && typeof value === "object" ? JSON.stringify(value) : value,
+      ]),
+    );
+    const head = { point: point.index, ...cells };
     for (const world of store.worlds) {
       const rows = normRows(
         world,

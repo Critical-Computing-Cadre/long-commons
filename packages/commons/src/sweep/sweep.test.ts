@@ -162,6 +162,27 @@ test("the example sweep has eight points, every one valid", async () => {
   expect(made).toHaveLength(8);
   for (const point of made) {
     expect(point.frozen.plan.removal).toBeUndefined();
-    expect(Object.values(point.frozen.plan.arms).every((arm) => arm.residents === 0)).toBe(true);
+    // One arm: with no residents, every arm's worlds would be the same worlds again.
+    expect(Object.keys(point.frozen.plan.arms)).toEqual(["none"]);
   }
+});
+
+test("a grid value that is an object is written as JSON in the tables", async () => {
+  const { dir } = await smallSweep();
+  await writeFile(
+    join(dir, "one-arm.yaml"),
+    'plan: plan.yaml\ngrid:\n  "plan.arms": [{ none: { residents: 0 } }]\n  "plan.removal": [null]\n  "plan.measures": [[participation, norms]]\n',
+  );
+  const out = await mkdtemp(join(tmpdir(), "sweep-"));
+  await runSweep({
+    ...(await loadSweep(join(dir, "one-arm.yaml"))),
+    connect: () => fakeClient().client,
+    out,
+  });
+  const steady = (await readFile(join(out, "steady.csv"), "utf8")).trim().split("\n");
+  expect(steady).toHaveLength(2);
+  expect(steady[1]).toContain('"{""none"":{""residents"":0');
+  expect(steady[1]).not.toContain("[object Object]");
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
 });
