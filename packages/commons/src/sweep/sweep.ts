@@ -4,7 +4,7 @@ import type { CommonsClient } from "@long-commons/contract";
 import { parse } from "yaml";
 import { z } from "zod";
 import { csv } from "../measures/csv.ts";
-import { type NormRow, normRows } from "../measures/norms.ts";
+import { type NormRow, normRows, peopleIn } from "../measures/norms.ts";
 import { scriptedMinds } from "../minds/scripted.ts";
 import { type FrozenPlan, loadPlan, PlanProblems, withChanges } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
@@ -97,6 +97,7 @@ const NORM_COLUMNS = [
   "copy",
   "day",
   "coder",
+  "people",
   "active",
   "offenses",
   "objectionsWritten",
@@ -104,6 +105,7 @@ const NORM_COLUMNS = [
   "residentObjections",
   "approvals",
   "disapprovals",
+  "objected",
   "offenseRate",
   "objectionRate",
 ] as const;
@@ -152,7 +154,12 @@ export async function runSweep(opts: {
     });
     const head = { point: point.index, ...point.changes };
     for (const world of store.worlds) {
-      const rows = normRows(world, store.events(world.worldId), lines);
+      const rows = normRows(
+        world,
+        store.events(world.worldId),
+        lines,
+        peopleIn(store.members, world),
+      );
       for (const row of rows) norms.push({ ...head, ...row });
       const last = rows.at(-1);
       const row: SteadyRow = {

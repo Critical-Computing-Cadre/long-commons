@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
-import { compareNorms, normRows, normsCsv } from "./measures/norms.ts";
+import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { persistence, persistenceCsv } from "./measures/persistence.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
@@ -170,14 +170,16 @@ async function measure(store: RunStore, dir: string, io: Io): Promise<void> {
   }
   const { lines } = store.frozen;
   const normRowsOf = lines
-    ? store.worlds.flatMap((world) => normRows(world, store.events(world.worldId), lines))
+    ? store.worlds.flatMap((world) =>
+        normRows(world, store.events(world.worldId), lines, peopleIn(store.members, world)),
+      )
     : [];
   if (asked.includes("norms") && lines) {
     await writeFile(join(dir, "measures", "norms.csv"), normsCsv(normRowsOf));
     const rate = (value: number | null) => (value === null ? "-" : value.toFixed(2));
     io.out("");
     grid("Offenses and objections on the last day, by arm (people only, counted by known lines):", [
-      ["arm", "worlds", "day", "offenses per active person", "objections per active person"],
+      ["arm", "worlds", "day", "offenses per active person", "share of offenses objected to"],
       ...compareNorms(normRowsOf).map((arm) => [
         arm.arm,
         String(arm.worlds),

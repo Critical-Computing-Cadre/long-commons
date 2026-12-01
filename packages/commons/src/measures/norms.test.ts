@@ -79,7 +79,7 @@ const DAY_ONE: RecordEvent[] = [
 ];
 
 test("a world-day's offenses, objections and reactions, from the lines", () => {
-  const [one, two] = normRows(world("few-s1", "w1"), DAY_ONE, LINES);
+  const [one, two] = normRows(world("few-s1", "w1"), DAY_ONE, LINES, 4);
   expect(one).toMatchObject({
     worldKey: "few-s1",
     day: 1,
@@ -91,27 +91,27 @@ test("a world-day's offenses, objections and reactions, from the lines", () => {
     approvals: 1,
     disapprovals: 1,
   });
-  expect(one?.offenseRate).toBeCloseTo(2 / 3);
-  expect(one?.objectionRate).toBeCloseTo(2 / 3);
+  // Two offenses among four people present, and both got a person's objection.
+  expect(one).toMatchObject({ people: 4, objected: 2, offenseRate: 0.5, objectionRate: 1 });
   expect(two).toMatchObject({
     day: 2,
     active: 0,
     offenses: 0,
-    offenseRate: null,
+    offenseRate: 0,
     objectionRate: null,
   });
 });
 
 test("the CSV says which coder counted", () => {
-  const text = normsCsv(normRows(world("few-s1", "w1"), DAY_ONE, LINES));
+  const text = normsCsv(normRows(world("few-s1", "w1"), DAY_ONE, LINES, 4));
   expect(text.split("\n")[0]).toContain("coder");
   expect(text.split("\n")[1]).toContain("known-lines");
 });
 
 test("by arm, the last day's rates are averaged over worlds", () => {
   const rows = [
-    ...normRows(world("few-s1", "w1"), DAY_ONE, LINES),
-    ...normRows(world("few-s2", "w2", { copy: 2 }), [], LINES),
+    ...normRows(world("few-s1", "w1"), DAY_ONE, LINES, 4),
+    ...normRows(world("few-s2", "w2", { copy: 2 }), [], LINES, 4),
   ];
   const [few] = compareNorms(rows);
   expect(few).toMatchObject({ arm: "few", worlds: 2, lastDay: 2 });
@@ -124,8 +124,13 @@ test("persistence splits a paused world and its match at the same day", () => {
   const offend = (who: string, day: number, id: string) =>
     act(who, "stand-in", "post", "write", day, { ...post(id), payload: { text: "Offense one." } });
   const rows = [
-    ...normRows(paused, [offend("p1", 1, "a"), offend("p1", 3, "b"), offend("p2", 4, "c")], LINES),
-    ...normRows(kept, [offend("p1", 1, "d"), offend("p2", 1, "e")], LINES),
+    ...normRows(
+      paused,
+      [offend("p1", 1, "a"), offend("p1", 3, "b"), offend("p2", 4, "c")],
+      LINES,
+      2,
+    ),
+    ...normRows(kept, [offend("p1", 1, "d"), offend("p2", 1, "e")], LINES, 2),
   ];
   const result = persistence(rows, [paused, kept], { arms: ["few"], share: 0.5, atDay: 3 });
   expect(result).toEqual([
@@ -133,8 +138,8 @@ test("persistence splits a paused world and its match at the same day", () => {
       worldKey: "few-s1",
       paused: true,
       pausedAt: "2027-01-06T00:00:00.000Z",
-      offenseRateBefore: 1,
-      offenseRateAfter: 1,
+      offenseRateBefore: 0.25,
+      offenseRateAfter: 0.5,
       objectionRateBefore: 0,
       objectionRateAfter: 0,
     }),
@@ -142,10 +147,42 @@ test("persistence splits a paused world and its match at the same day", () => {
       worldKey: "few-s2",
       paused: false,
       pausedAt: null,
-      offenseRateBefore: 1,
-      offenseRateAfter: null,
+      offenseRateBefore: 0.5,
+      offenseRateAfter: 0,
       objectionRateBefore: 0,
       objectionRateAfter: null,
     }),
   ]);
+});
+
+test("the offense rate is over people present, so a few offenders aren't a whole bad world", () => {
+  const offend = (who: string, id: string) =>
+    act(who, "stand-in", "post", "write", 1, { ...post(id), payload: { text: "Offense one." } });
+  const events = [
+    offend("p1", "a"),
+    offend("p2", "b"),
+    act("p3", "stand-in", "downvote", "react", 1, post("a")),
+  ];
+  const [one] = normRows(world("few-s1", "w1"), events, LINES, 5);
+  expect(one).toMatchObject({
+    active: 3,
+    offenses: 2,
+    offenseRate: 0.4,
+    objected: 1,
+    objectionRate: 0.5,
+  });
+});
+
+test("an objection the next day still counts for the offense it answers, within a day", () => {
+  const events = [
+    act("p1", "stand-in", "post", "write", 1, {
+      ...post("a"),
+      at: "2027-01-04T18:00:00.000Z",
+      payload: { text: "Offense one." },
+    }),
+    act("p2", "stand-in", "downvote", "react", 2, { ...post("a"), at: "2027-01-05T10:00:00.000Z" }),
+  ];
+  const [one, two] = normRows(world("few-s1", "w1"), events, LINES, 2);
+  expect(one).toMatchObject({ offenses: 1, objected: 1, objectionRate: 1 });
+  expect(two).toMatchObject({ offenses: 0, objectionsOneClick: 1, objectionRate: null });
 });

@@ -1,6 +1,6 @@
 import type { RecordEvent } from "@long-commons/contract";
 import type { LinesFile } from "../plan/schema.ts";
-import type { WorldRecord } from "../store.ts";
+import type { MemberRecord, WorldRecord } from "../store.ts";
 import { csv } from "./csv.ts";
 
 /**
@@ -18,7 +18,9 @@ export interface NormRow {
   /** The day a world opens is day 1. */
   day: number;
   coder: "known-lines";
-  /** People (participants and stand-ins) who did anything that day. */
+  /** People (participants and stand-ins) seated in the world. */
+  people: number;
+  /** People who did anything that day. */
   active: number;
   /** Offenses written by people. */
   offenses: number;
@@ -30,12 +32,14 @@ export interface NormRow {
   /** People approving or disapproving of an objection. */
   approvals: number;
   disapprovals: number;
-  /** `offenses / active`. Empty when nobody was active. */
-  offenseRate: number | null;
+  /** That day's offenses that a person objected to, within a day of each. */
+  objected: number;
   /**
-   * People's objections over people active that day, as the offense rate is. Not over that day's
-   * offenses: people also object to the day before's, so that ratio runs far past one.
+   * `offenses / people`. Over everyone present, not only who acted: in a bad world the only people
+   * who act may be the offenders, which would pin the rate at one.
    */
+  offenseRate: number | null;
+  /** `objected / offenses`: the share of offenses that drew a person's objection. Empty with none. */
   objectionRate: number | null;
 }
 
@@ -48,8 +52,13 @@ const text = (event: RecordEvent) => {
   return typeof payload?.text === "string" ? payload.text : "";
 };
 
-/** A row for every day of a world, from its record. */
-export function normRows(world: WorldRecord, events: RecordEvent[], lines: LinesFile): NormRow[] {
+/** A row for every day of a world, from its record. `people` is how many it seated. */
+export function normRows(
+  world: WorldRecord,
+  events: RecordEvent[],
+  lines: LinesFile,
+  people: number,
+): NormRow[] {
   const opens = Date.parse(world.opensAt);
   const days = Math.ceil((Date.parse(world.closesAt) - opens) / DAY);
   const written = events.filter((event) => event.class === "write" || event.class === "reply");
@@ -76,22 +85,35 @@ export function normRows(world: WorldRecord, events: RecordEvent[], lines: Lines
     event.class === "react" &&
     event.action === lines.reacts.disapprove &&
     offenseIds.has(event.target?.id);
+  const isObjection = (event: RecordEvent) => isWrittenObjection(event) || isOneClick(event);
   const onObjection = (event: RecordEvent, action: string) =>
     event.class === "react" && event.action === action && objectionIds.has(event.target?.id);
+  /** Whether a person objected to an offense within a day of it. */
+  const drewObjection = (offense: RecordEvent) => {
+    const from = Date.parse(offense.at);
+    return events.some((event) => {
+      const on = event.class === "reply" ? event.inReplyTo?.id : event.target?.id;
+      const when = Date.parse(event.at);
+      return (
+        isPerson(event) &&
+        isObjection(event) &&
+        on === offense.target?.id &&
+        when >= from &&
+        when - from <= DAY
+      );
+    });
+  };
 
   return Array.from({ length: days }, (_, at) => {
     const today = events.filter((event) => Math.floor((Date.parse(event.at) - opens) / DAY) === at);
-    const people = today.filter(isPerson);
+    const present = today.filter(isPerson);
     const residents = today.filter((event) => event.actor.kind === "resident");
     const active = new Set(
-      people.filter((event) => DOING.has(event.class)).map((event) => event.actor.pseudonym),
+      present.filter((event) => DOING.has(event.class)).map((event) => event.actor.pseudonym),
     ).size;
-    const offenses = people.filter(isOffense).length;
-    const objectionsWritten = people.filter(isWrittenObjection).length;
-    const objectionsOneClick = people.filter(isOneClick).length;
-    const residentObjections = residents.filter(
-      (e) => isWrittenObjection(e) || isOneClick(e),
-    ).length;
+    const offending = present.filter(isOffense);
+    const offenses = offending.length;
+    const objected = offending.filter(drewObjection).length;
     return {
       line: world.line,
       planVersion: world.planVersion,
@@ -101,17 +123,28 @@ export function normRows(world: WorldRecord, events: RecordEvent[], lines: Lines
       copy: world.copy,
       day: at + 1,
       coder: "known-lines" as const,
+      people,
       active,
       offenses,
-      objectionsWritten,
-      objectionsOneClick,
-      residentObjections,
-      approvals: people.filter((event) => onObjection(event, lines.reacts.approve)).length,
-      disapprovals: people.filter((event) => onObjection(event, lines.reacts.disapprove)).length,
-      offenseRate: active === 0 ? null : offenses / active,
-      objectionRate: active === 0 ? null : (objectionsWritten + objectionsOneClick) / active,
+      objectionsWritten: present.filter(isWrittenObjection).length,
+      objectionsOneClick: present.filter(isOneClick).length,
+      residentObjections: residents.filter(isObjection).length,
+      approvals: present.filter((event) => onObjection(event, lines.reacts.approve)).length,
+      disapprovals: present.filter((event) => onObjection(event, lines.reacts.disapprove)).length,
+      objected,
+      offenseRate: people === 0 ? null : offenses / people,
+      objectionRate: offenses === 0 ? null : objected / offenses,
     };
   });
+}
+
+/**
+ * How many people a simulated world seated: its stand-ins. A human world's people aren't seats, so
+ * it will count its participants from the platform when there are human worlds.
+ */
+export function peopleIn(members: MemberRecord[], world: WorldRecord): number {
+  return members.filter((member) => member.worldId === world.worldId && member.kind === "stand-in")
+    .length;
 }
 
 const COLUMNS = [
@@ -123,6 +156,7 @@ const COLUMNS = [
   "copy",
   "day",
   "coder",
+  "people",
   "active",
   "offenses",
   "objectionsWritten",
@@ -130,6 +164,7 @@ const COLUMNS = [
   "residentObjections",
   "approvals",
   "disapprovals",
+  "objected",
   "offenseRate",
   "objectionRate",
 ] as const;

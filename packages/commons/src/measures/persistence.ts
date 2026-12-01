@@ -13,7 +13,7 @@ export interface PersistenceRow {
   copy: number;
   paused: boolean;
   pausedAt: string | null;
-  /** Offenses, and people's objections, over active person-days, on each side. */
+  /** Offenses over person-days present, and the share of offenses a person objected to. */
   offenseRateBefore: number | null;
   offenseRateAfter: number | null;
   objectionRateBefore: number | null;
@@ -24,13 +24,13 @@ type Removal = NonNullable<Plan["removal"]>;
 
 function rates(rows: NormRow[]): { offense: number | null; objection: number | null } {
   const sum = (pick: (row: NormRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
-  const active = sum((row) => row.active);
+  const present = sum((row) => row.people);
   const offenses = sum((row) => row.offenses);
   // Residents' objections are left out: the question is what people do.
-  const objections = sum((row) => row.objectionsWritten + row.objectionsOneClick);
+  const objected = sum((row) => row.objected);
   return {
-    offense: active === 0 ? null : offenses / active,
-    objection: active === 0 ? null : objections / active,
+    offense: present === 0 ? null : offenses / present,
+    objection: offenses === 0 ? null : objected / offenses,
   };
 }
 
