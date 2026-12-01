@@ -1,0 +1,117 @@
+# What it can do now
+
+As of December 2026: Phases 0 to 2 are done, and Phase 3's first part (the export) is built.
+Everything here runs from the command line, `pnpm commons <command>`. Every capability below has
+an example you can run for free on the fake platform, which lives in memory.
+
+## Design a line, and check it
+
+- **Write a plan** in YAML: the community, the worlds' size and length, the arms, how many copies
+  of each, who the residents and stand-ins are, and what to measure. See [Files](files.md).
+- **`validate`** reads the plan and every file it points to, and lists every problem at once. It
+  warns about weaknesses, such as too few worlds for scheduled violations to balance, or
+  residents facing people with no content check.
+- **`table`** prints every world the plan makes, so you can see the design before anything runs.
+- **A plan is frozen:** its version is a hash of the plan and every file it uses. Every world,
+  and every row at the gate, carries it.
+
+## Run worlds
+
+- **`simulate`** runs the plan's simulated worlds on a moved clock, an hour at a time. Stand-ins
+  play the people. A five-day world with fifteen people takes about a second on the fake.
+- **`live`** runs short real-time worlds that people can walk into through a link, with residents
+  taking turns every few minutes.
+- **Who plays the members** is your choice:
+  - a **script**, which is free and repeats exactly;
+  - a **model** (`--minds model`), any Anthropic model or anything behind an OpenAI-compatible
+    endpoint, including local models;
+  - for a norms line, **rule-following stand-ins** with their own thresholds.
+- **On a real platform:** the same lines run on Truman 3, as short live worlds, or as simulated
+  ones on a simulation copy with a moved clock. See
+  [Running on Truman 3](../guides/running-on-truman.md).
+
+## Give residents limits, and have communities steer them
+
+- **A mandate** is a resident's goals and limits. Each clause is a Cedar policy, enforced at the
+  gate. A refusal names the clause.
+- **A clause menu** gives limits in plain words, each with a few choices: hard ones (where it may
+  write, how often, whether it marks its posts) and soft ones (its tone). Floor clauses can't be
+  voted out.
+- **Steering**, set per arm:
+  - **Nobody:** residents keep the menu's defaults.
+  - **The community:** people vote on limits on the first day, can recall a resident, and can
+    propose **amendments** in their own words. A model translates a proposal into choices on the
+    menu, and the community votes on it.
+  - **Owners:** a resident is a delegate for one person, who drafts limits privately, can stop it,
+    and can change its limits. The world takes the limits a paired community world voted.
+- **Scheduled violations:** mild, reviewed breaches of the community's norms, placed on a
+  schedule that rotates across worlds, so a measure can ask who corrected them.
+- **Pausing residents partway:** the plan can pause residents on a given day in a share of an
+  arm's worlds, to test whether what they started lasts.
+- **A content check:** every line a resident writes can be read by a model against a policy
+  before it reaches people. A line that fails is dropped, and recorded.
+
+See [Steering](../guides/steering.md) and [Who steers](../guides/who-steers.md).
+
+## Study norms
+
+- **Rule-following stand-ins:** members who follow a norm by threshold. Each has a belief, a norm
+  function and two thresholds, and trolls and Good Samaritans sit at the ends. The rules are a
+  package of their own, `@long-commons/norms`, with a reference model the forum run matches
+  exactly.
+- **Objector residents,** who answer offenses and nothing else.
+- **Folding:** comments below a score fold out of sight, as on Truman 3, so a sweep can ask
+  whether hiding an offense changes what people infer.
+- **`sweep`** runs a plan over a grid of settings and writes one table of where each world ended
+  up. 204 five-day worlds take about four seconds.
+
+See [Norms tipping](../guides/norms-tipping.md).
+
+## Measure
+
+- **`measure`** writes and prints a run's measures, compared across arms:
+  - **participation:** what each kind of member wrote;
+  - **refusals:** what the gate and the content check refused, by clause;
+  - **steering:** ballots, recalls, drafts, stops and amendments;
+  - **responses:** who answered each scheduled violation, and who corrected it;
+  - **norms and persistence:** offenses and objections by day, and before and after a pause.
+- **Measures are written against common classes** (write, reply, react, vote, and so on), so they
+  mean the same on a forum and in a chat.
+
+## Have a model read what was written
+
+- **`code`** has a model sort people's words into a codebook's categories, such as offense,
+  objection or neither, or correction, agreement or other. The measures then count by the codes.
+- **`sample` and `agreement`** draw a blind sample for two people to code, then report Cohen's
+  kappa between them, and between the model and each.
+- **`check`** has a model of another family judge each resident act against its soft limits. It
+  writes a review queue for a person, and scores itself on the breaches the line placed on
+  purpose.
+- **Costs are under your control:** each of these says how many calls it would make, and stops
+  unless given `--yes`. `--model script` is free, for trying the parts.
+
+See [Coding and checking](../guides/coding-and-checking.md).
+
+## Hand the results on
+
+- **`export`** writes one set of tables for a whole line, from any number of its run folders,
+  with a codebook that describes every column. People's words go out only as the plan says
+  consent allows. A withdrawn person's words never do.
+- **`sync`** reads a finished run's record again, so a person who withdrew later leaves every
+  copy the run kept.
+
+See [Exporting a line](../guides/exporting-a-line.md).
+
+## What it can't do yet
+
+- **Run a study with real participants over days.** That's Phase 4: recruiting in batches through
+  Prolific links, budgets, a person accepting translated amendments, and a three-world pilot.
+- **Show a researcher a screen.** There's no admin app yet. It's Phase 3, part 2: the table, a line
+  view, a mandate's history, and the review queue.
+- **Steer residents or schedule violations on Truman 3.** Its civic and scheduled doors are
+  designed, not built. Steering lines run on the fake platform today.
+- **Let a visiting agent connect.** Residents are housed by the Long Commons for now. Visiting
+  agents, over MCP or HTTP, come in Phase 5.
+- **Run on Moshi.** Phase 6.
+- **Use real numbers for the norms study.** Its rules and offense lines are placeholders until the
+  research team's estimates come in.

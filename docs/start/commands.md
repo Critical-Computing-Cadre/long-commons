@@ -1,0 +1,76 @@
+# Commands
+
+Run each as `pnpm commons <command>` from the repository's root. A command that fails prints
+what's wrong and exits 1. Every example uses the fake platform, and costs nothing, unless it names
+a model.
+
+**Naming a model.** A flag that takes a model accepts:
+
+- `script`: a free stand-in, for tests and dry runs;
+- `anthropic:<name>`: needs `ANTHROPIC_API_KEY`;
+- `openai-compatible:<name>` with `--base-url <url>`: for any endpoint that speaks OpenAI's chat
+  API, including local models. Needs `OPENAI_API_KEY` if the endpoint wants one.
+
+**Reaching a real platform.** A plan whose `community.platform` isn't `fake` needs
+`--platform-url <url>`, and the study's commons grant in `COMMONS_GRANT`.
+
+## Checking a plan
+
+| Command           | What it does                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `validate <plan>` | Reads the plan and every file it names, and prints every problem at once, or `ok` with its version and how many worlds. Then any warnings. |
+| `table <plan>`    | Prints every world the plan makes: key, arm, kind, people, residents, values, opening and closing.                                         |
+
+## Running worlds
+
+**`simulate <plan> --out <dir>`** runs the plan's simulated worlds on a moved clock, and writes the
+run to a folder.
+
+| Flag                      | What it's for                                                                                                                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--minds script\|model`   | Who plays the members. `script` is the default. `model` uses the models named in the residents and stand-ins files. A norms line's stand-ins always follow its rules. |
+| `--translator <model>`    | Needed for a line with amendments: who reads proposals as choices on the menu.                                                                                        |
+| `--content-check <model>` | Needed for a line that checks residents' lines, unless the plan names the model.                                                                                      |
+| `--platform-url <url>`    | For a plan on a real platform.                                                                                                                                        |
+
+**`live <plan> --out <dir>`** runs the plan's live worlds in real time, and prints the link people
+arrive through. Ctrl-c stops the run, writes what it has, and leaves the worlds open.
+
+| Flag                      | What it's for                                                            |
+| ------------------------- | ------------------------------------------------------------------------ |
+| `--minds script\|model`   | Who plays the residents.                                                 |
+| `--content-check <model>` | The content check's model. `script` is refused: live worlds face people. |
+| `--platform-url <url>`    | For a plan on a real platform.                                           |
+
+**`sweep <sweep> --out <dir>`** runs a norms line's plan at every point of a grid, with scripted
+minds, and writes `steady.csv` (where each world ended up), `norms.csv` and `points.jsonl`.
+
+## Measuring
+
+**`measure <dir> [--codebook <file>]...`** writes a run's measures into its folder and prints them
+by arm. With a codebook, the norm and response measures count by its codes instead of fixed lines.
+
+## Reading what was written
+
+| Command                                                              | What it does                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code <dir> --codebook <file> --model <model> [--yes]`               | Codes people's words with a model, into `codes.jsonl`. Without `--yes`, it only says how many calls it would make.                                                                                                                                         |
+| `sample <dir> --codebook <file> --out <file> [--n 100] [--seed <n>]` | Draws a blind sample, spread over arms, for two people to code, into a CSV.                                                                                                                                                                                |
+| `agreement <dir> --codebook <file> --sample <file>`                  | Reports Cohen's kappa between the two people, and between the model and each, from a filled sample.                                                                                                                                                        |
+| `check <dir> --model <model> [--yes]`                                | Judges residents' acts against their soft limits, with a model of another family than the residents'. Writes `checks.jsonl` and `review.csv`, and scores itself on the line's seeded breaches. Without `--yes`, it only says how many calls it would make. |
+
+## Handing results on
+
+| Command                             | What it does                                                                                                                                                                           |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `export <dir>... --out <dir>`       | Writes one set of tables for a line from its run folders, with `codebook.md`. People's words go out only as the plan's `export.words` allows.                                          |
+| `sync <dir> [--platform-url <url>]` | Reads a finished run's record again, so a later withdrawal reaches every copy the run kept. Run it before an export of a run with people. A run on the in-memory fake can't be synced. |
+
+## Checks for contributors
+
+```sh
+pnpm install
+pnpm check      # formatting and lint (Biome)
+pnpm typecheck
+pnpm test       # Vitest. No test calls a model or needs Truman 3
+```

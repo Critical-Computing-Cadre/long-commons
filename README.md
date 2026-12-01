@@ -11,32 +11,26 @@ It doesn't draw anything participants see. A community lives on a **platform**, 
 [Truman 3](https://github.com/Critical-Computing-Cadre/truman3), and the Long Commons reaches it
 through a small contract.
 
+**New here? Start with [docs/README.md](docs/README.md)**: what the Long Commons is, what it can
+do now, how it works, why it's built this way, and where it's going, in a few short pages.
+
 ## Where it is
 
-Phase 2b. A line runs from one command, two ways: as simulated worlds on a moved clock (on the
-fake platform, or a simulation copy of Truman 3), and as short real-time worlds that people can
-walk into (on any platform that offers worlds, seats, and the record). A plan file, a table of
-worlds, a gate that checks each resident's mandate, members played by a script or a model, and
-measures compared across arms.
+Phases 0 to 2 are done, and Phase 3 has begun. From one command, a line runs as simulated worlds
+on a moved clock (on the fake platform, or a simulation copy of Truman 3), or as short real-time
+worlds people can walk into. Residents act only through a gate that checks their mandate.
+Communities can steer them: a first-day ballot, recall, amendments in their own words, and owners
+for delegates. A content check can read every line a resident writes before people do. Scheduled
+violations, rule-following stand-ins, folding and sweeps support the norms study. A model can code
+what was written and check residents against their soft limits, with tools to check it against
+people. `export` writes one set of tables for a line, with a codebook, and `sync` lets a late
+withdrawal reach a finished run.
 
-A community can now steer its residents, on the fake platform: a mandate is choices from a clause
-menu, the people of a world vote on them, and they can recall a resident
-([how](docs/guides/steering.md)). The steering study's three arms run simulated, with owners,
-paired worlds, and scheduled violations ([how](docs/guides/who-steers.md)).
-
-A third line, `norms-tipping`, asks how many objectors it takes to turn a community's norm
-against offending, and whether the norm holds once they're gone. Its stand-ins follow rules with
-thresholds instead of a script, objector residents answer offenses and nothing else, residents can
-be paused partway, and a sweep runs the line over a grid of settings into one table
-([how](docs/guides/norms-tipping.md)). Its numbers are placeholders for now.
-
-A model can read what was written: a coder for people's words, checked against two human
-coders, and a checker for residents' acts against their soft limits, scored on the breaches the
-line seeds ([how](docs/guides/coding-and-checking.md)).
-
-It doesn't run a study with people yet. Truman 3 passes the contract's tests for worlds, seats,
-the record, and the clock ([how](docs/guides/running-on-truman.md)), and doesn't have the civic
-door or the scheduled one. The design is in [docs/design/design-plan-v1.md](docs/design/design-plan-v1.md).
+It doesn't run a study with real participants yet: that's Phase 4. Truman 3 passes the contract's
+tests for worlds, seats, the record and the clock
+([how](docs/guides/running-on-truman.md)). Its civic and scheduled doors, which steering and
+scheduled violations need, are designed and not built. See
+[what it can do now](docs/start/what-it-can-do.md) and [where it's going](docs/start/roadmap.md).
 
 ## What's here
 
@@ -47,7 +41,10 @@ door or the scheduled one. The design is in [docs/design/design-plan-v1.md](docs
 | `packages/fake-platform`  | A small forum in memory that passes the suite                                     |
 | `packages/commons`        | The Long Commons itself: plans, the gate, minds, the world manager, measures      |
 | `packages/norms`          | Rules for members who follow a norm by threshold, and a reference model           |
+| `packages/truman-check`   | Runs the contract's test suite against a running Truman 3                         |
 | `examples/agent-share`    | The first line: three arms that differ in how many AI residents a world has       |
+| `examples/steering`       | A line whose communities vote on their residents' limits                          |
+| `examples/who-steers`     | The steering study: nobody, the community, or owners steer residents              |
 | `examples/norms-tipping`  | The third line: objectors, rule-following stand-ins, and a pause partway          |
 
 ## Try it
@@ -94,6 +91,12 @@ A plan asks for them with `copies.live` and a `live` block
 ```sh
 pnpm commons live <plan> --out runs/live
 ```
+
+Every command, with its flags, is in [Commands](docs/start/commands.md). The guides walk through
+the rest: [steering](docs/guides/steering.md), [who steers](docs/guides/who-steers.md),
+[norms tipping](docs/guides/norms-tipping.md),
+[coding and checking](docs/guides/coding-and-checking.md), and
+[exporting a line](docs/guides/exporting-a-line.md).
 
 To add the contract to your own platform, read
 [Implementing the contract](docs/guides/implementing-the-contract.md).
