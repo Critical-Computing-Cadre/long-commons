@@ -33,9 +33,9 @@ import { scriptedMinds } from "./minds/scripted.ts";
 import { thresholdMind } from "./minds/threshold.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import { formatTable, table } from "./plan/table.ts";
+import { warnings } from "./plan/warnings.ts";
 import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
 import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
-import { worldsToBalance } from "./violations/schedule.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 import { syncRun } from "./worlds/sync.ts";
@@ -85,36 +85,6 @@ const USAGE = `Commands:
 class Stop extends Error {}
 
 /** Things worth knowing about a plan that don't stop it running. */
-function warnings(frozen: FrozenPlan): string[] {
-  const found: string[] = [];
-  if (frozen.plan.copies.human > 0) {
-    found.push("human worlds aren't built yet, so simulate leaves them out.");
-  }
-  if (frozen.plan.copies.simulated === 0 && frozen.plan.copies.live === 0) {
-    found.push("there are no simulated or live worlds to run.");
-  }
-  const facesPeople = frozen.plan.copies.live > 0 || frozen.plan.copies.human > 0;
-  const hasResidents = Object.values(frozen.plan.arms).some((arm) => arm.residents > 0);
-  if (facesPeople && hasResidents && !frozen.plan.residents.contentCheck) {
-    found.push(
-      "residents write in live or human worlds with no content check: nothing would read their lines before people do.",
-    );
-  }
-  if (frozen.violations) {
-    const worlds = frozen.plan.copies.simulated + frozen.plan.copies.human;
-    const needed = Math.max(
-      ...Object.values(frozen.plan.arms).map((arm) =>
-        worldsToBalance(frozen.violations ?? { slots: [], scripts: [] }, arm.residents),
-      ),
-    );
-    if (worlds < needed) {
-      found.push(
-        `each arm has ${worlds} worlds, and its scheduled violations take ${needed} to come out even by script, slot, and whose name they're under. With fewer, those are partly tied together.`,
-      );
-    }
-  }
-  return found;
-}
 
 /** Computes a run's measures, writes them into its folder, and prints the comparison by arm. */
 async function measure(

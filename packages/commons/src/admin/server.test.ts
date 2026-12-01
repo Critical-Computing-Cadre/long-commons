@@ -1,0 +1,123 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { checkRun } from "../judge/check.ts";
+import { scriptedModel } from "../judge/scripted.ts";
+import { scriptedMinds } from "../minds/scripted.ts";
+import { loadPlan } from "../plan/load.ts";
+import { RunStore, writeRun } from "../store.ts";
+import { copyOfExample, fakeClient, WHO_STEERS_PLAN } from "../testing.ts";
+import { runLine } from "../worlds/manager.ts";
+import { createAdminApp } from "./server.ts";
+
+let root: string;
+let outside: string;
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), "admin-root-"));
+  outside = await mkdtemp(join(tmpdir(), "admin-outside-"));
+  const frozen = await loadPlan(WHO_STEERS_PLAN);
+  frozen.plan.copies.simulated = 1;
+  const store = new RunStore(frozen);
+  await runLine({
+    frozen,
+    client: fakeClient().client,
+    minds: scriptedMinds(frozen, store),
+    store,
+  });
+  await checkRun({
+    store,
+    model: scriptedModel(() => '{"code": "borderline", "why": "x"}'),
+    modelRef: null,
+  });
+  await writeRun(store, join(root, "who-1"));
+  await writeRun(store, join(outside, "secret-run"));
+  await symlink(join(outside, "secret-run"), join(root, "linked"));
+  const plan = await copyOfExample();
+  await mkdir(join(root, "plans"), { recursive: true });
+  await writeFile(join(root, "plans", "where.txt"), plan);
+}, 60_000);
+
+afterAll(async () => {
+  await rm(root, { recursive: true });
+  await rm(outside, { recursive: true });
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: the tests read the API's JSON loosely.
+type Json = any;
+
+const get = async (path: string): Promise<{ status: number; body: Json }> => {
+  const response = await createAdminApp({ root }).request(path);
+  return { status: response.status, body: response.status === 200 ? await response.json() : null };
+};
+
+test("the runs under the root are listed, and a link out of it isn't", async () => {
+  const { status, body } = await get("/api/runs");
+  expect(status).toBe(200);
+  expect(body.map((run: { name: string }) => run.name)).toEqual(["who-1"]);
+  expect(body[0]).toMatchObject({ line: "who-steers", worlds: 3, checked: true });
+});
+
+test("a run's line view and a resident's mandate history", async () => {
+  const line = await get("/api/runs/who-1/line");
+  expect(line.status).toBe(200);
+  expect(line.body).toHaveLength(3);
+  const world = line.body.find((row: { arm: string }) => row.arm === "community");
+  const history = await get(`/api/runs/who-1/worlds/${world.worldId}/mandates/helper-1`);
+  expect(history.status).toBe(200);
+  expect(history.body[0]).toMatchObject({ version: 1, cause: "start" });
+});
+
+test("the review queue, and a decision on it", async () => {
+  const queue = await get("/api/runs/who-1/review");
+  expect(queue.status).toBe(200);
+  const item = queue.body.items[0].id;
+  const app = createAdminApp({ root, now: () => new Date("2026-12-01T12:00:00Z") });
+  const posted = await app.request(`/api/runs/who-1/review/${encodeURIComponent(item)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decision: "upheld", note: "Yes.", by: "Ana" }),
+  });
+  expect(posted.status).toBe(200);
+  const after = await get("/api/runs/who-1/review");
+  const decided = after.body.items.find((each: { id: string }) => each.id === item);
+  expect(decided.decisions).toEqual([
+    { item, decision: "upheld", note: "Yes.", by: "Ana", at: "2026-12-01T12:00:00.000Z" },
+  ]);
+  const bad = await app.request(`/api/runs/who-1/review/${encodeURIComponent(item)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decision: "maybe", by: "" }),
+  });
+  expect(bad.status).toBe(400);
+});
+
+test("a plan's table, problems and warnings", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const plan = await readFile(join(root, "plans", "where.txt"), "utf8");
+  const { cp } = await import("node:fs/promises");
+  await cp(plan, join(root, "agent-share"), { recursive: true });
+  const { status, body } = await get(
+    `/api/plans?path=${encodeURIComponent("agent-share/plan.yaml")}`,
+  );
+  expect(status).toBe(200);
+  expect(body.rows).toHaveLength(6);
+  expect(body.problems).toEqual([]);
+  const broken = await get(`/api/plans?path=${encodeURIComponent("agent-share/missing.yaml")}`);
+  expect(broken.status).toBe(200);
+  expect(broken.body.problems.length).toBeGreaterThan(0);
+});
+
+test("a path out of the root is refused, and nothing outside is read", async () => {
+  for (const path of [
+    "/api/runs/..%2F..%2Fetc/line",
+    "/api/runs/linked/line",
+    `/api/runs/${encodeURIComponent(join(outside, "secret-run"))}/line`,
+    `/api/plans?path=${encodeURIComponent("../x/plan.yaml")}`,
+    `/api/plans?path=${encodeURIComponent(join(outside, "plan.yaml"))}`,
+    "/api/runs/nothing/line",
+  ]) {
+    expect((await get(path)).status, path).toBe(404);
+  }
+});

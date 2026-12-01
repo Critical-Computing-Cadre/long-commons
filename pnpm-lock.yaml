@@ -196,6 +196,9 @@ importers:
       '@long-commons/norms':
         specifier: workspace:*
         version: link:../norms
+      hono:
+        specifier: 4.13.18
+        version: 4.13.18
       yaml:
         specifier: 2.9.1
         version: 2.9.1
