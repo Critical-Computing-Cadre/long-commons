@@ -332,3 +332,16 @@ test("nobody but the owner sees or raises an owner's amendment, and operators' r
     expect((await motionsOf(owner)).some((id) => id.endsWith(each.record.username))).toBe(false);
   }
 });
+
+test("an amendment still open when its world closes fails, because the world closed first", async () => {
+  const { to, propose, people, store, steering, world } = await setUp();
+  await to(1);
+  await to(25);
+  await to(65);
+  await propose(person(people, 0), "helper-1", "It should be warmer.");
+  await to(66);
+  expect(store.amendments[0]?.status).toBe("voting");
+  await to(72);
+  await steering.finish(world.id, new Date("2027-01-07T00:00:00.000Z"));
+  expect(store.amendments[0]).toMatchObject({ status: "failed", why: "the world closed first" });
+});

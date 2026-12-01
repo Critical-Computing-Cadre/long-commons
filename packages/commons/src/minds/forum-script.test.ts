@@ -336,3 +336,24 @@ test("a stand-in now and then proposes a change in plain words, and raises a rec
     expect(REQUESTS).toContain(input.text);
   }
 });
+
+test("an owner's own proposal motion is a proposal, never a recall", async () => {
+  const { REQUESTS } = await import("../judge/translate.ts");
+  const raised: Record<string, unknown>[] = [];
+  for (let seed = 0; seed < 60; seed++) {
+    const { turn: made, acts } = turn({
+      seat: { id: `seat_${seed}`, username: "marta", kind: "stand-in" },
+      rng: rng(`owner-proposals/${seed}`),
+      catalog: [VOTES_LOOK],
+      civic: { votes: [], motions: [{ id: "owner-amend-helper-for-marta", about: "p_h4" }] },
+    });
+    await forumStandIn().takeTurn(made);
+    raised.push(
+      ...acts()
+        .filter((act) => act.action === "raise_motion")
+        .map((act) => act.input),
+    );
+  }
+  expect(raised.length).toBeGreaterThan(0);
+  for (const input of raised) expect(REQUESTS).toContain(input.text);
+});

@@ -834,3 +834,31 @@ test("validate warns when residents face live worlds with no content check", asy
   );
   await rm(plan, { recursive: true });
 });
+
+test(
+  "the who-steers line with amendments and a content check runs, and the steering table counts amendments",
+  async () => {
+    const plan = await copyOfExample(WHO_STEERS);
+    await edit(join(plan, "amendments.yaml"), (text) =>
+      text.replace("copies: { simulated: 2 }", "copies: { simulated: 1 }"),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "commons-amendments-"));
+    const { code, out, err } = await run([
+      "simulate",
+      join(plan, "amendments.yaml"),
+      "--out",
+      dir,
+      "--translator",
+      "script",
+      "--content-check",
+      "script",
+    ]);
+    expect(err).not.toContain("Error");
+    expect(code).toBe(0);
+    expect(out).toMatch(/proposed\s+voted\s+passed/);
+    expect(await readdir(dir)).toContain("amendments.jsonl");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);

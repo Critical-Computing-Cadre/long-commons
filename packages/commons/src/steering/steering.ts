@@ -248,6 +248,13 @@ export function createSteering(opts: {
     });
   }
 
+  /** An amendment whose vote the world's closing cut short fails, and says so. */
+  function closedFirst(tracked: Tracked): void {
+    if (tracked.amendment) {
+      Object.assign(tracked.amendment, { status: "failed", why: "the world closed first" });
+    }
+  }
+
   /** Acts on a vote that has closed. */
   async function decide(
     worldId: string,
@@ -263,6 +270,7 @@ export function createSteering(opts: {
     const about = resident.member.record.pseudonym;
     // Cut short by the world closing, it decides nothing: people weren't given the time promised.
     if (tracked.fullUntil.getTime() > state.closes) {
+      closedFirst(tracked);
       note(worldId, tracked, vote, about, now, "the world closed first");
       return;
     }
@@ -774,6 +782,7 @@ export function createSteering(opts: {
         const resident = state.residents.find(
           ({ member }) => member.record.username === tracked.resident,
         );
+        closedFirst(tracked);
         note(
           worldId,
           tracked,

@@ -188,6 +188,7 @@ async function measure(
   if (asked.includes("steering")) {
     const votes = store.worlds.flatMap((world) => steeringRows(world, store.votes));
     const owned = (store.frozen.plan.residents.delegates ?? 0) > 0;
+    const amended = store.frozen.plan.steering?.amendments !== undefined;
     await writeFile(join(dir, "measures", "steering.csv"), steeringCsv(votes));
     io.out("");
     grid("Steering, by arm:", [
@@ -201,8 +202,10 @@ async function measure(
         "recalled",
         // A line without owners says nothing of them.
         ...(owned ? ["drafts", "stopped by owner"] : []),
+        // Nor one without amendments of them.
+        ...(amended ? ["proposed", "voted", "passed"] : []),
       ],
-      ...compareSteering(store.worlds, store.votes, store.mandates).map((arm) => [
+      ...compareSteering(store.worlds, store.votes, store.mandates, store.amendments).map((arm) => [
         arm.arm,
         String(arm.worlds),
         String(arm.ballots),
@@ -211,6 +214,7 @@ async function measure(
         String(arm.recalls),
         String(arm.recalled),
         ...(owned ? [String(arm.drafts), String(arm.stopped)] : []),
+        ...(amended ? [String(arm.proposed), String(arm.voted), String(arm.passed)] : []),
       ]),
     ]);
   }
