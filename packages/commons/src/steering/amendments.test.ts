@@ -386,3 +386,16 @@ test("the vote spells out the change, and doesn't carry the proposer's words", a
   expect(text).not.toContain("It should only reply");
   expect(text).toContain("Where it may write");
 });
+
+test("a proposal whose raised motion was removed on the platform loses its words", async () => {
+  const { to, propose, people, store } = await setUp();
+  await to(1);
+  await to(25);
+  await propose(person(people, 0), "helper-1", "Make it purple.");
+  await to(26);
+  const worldId = store.worldIds()[0] ?? "";
+  const raised = store.events(worldId).find((event) => event.id === store.amendments[0]?.eventId);
+  if (!raised) throw new Error("The proposal names no event.");
+  store.addEvents(worldId, [{ ...raised, wiped: true, payload: {} }], store.cursor(worldId) ?? "");
+  expect(store.amendments[0]).toMatchObject({ text: "", why: "" });
+});

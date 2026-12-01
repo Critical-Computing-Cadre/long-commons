@@ -161,6 +161,11 @@ export const Plan = z
       .optional(),
     /** Rules its stand-ins follow, and the lines that tell an offense from an objection. */
     norms: z.strictObject({ rules: z.string().min(1), lines: z.string().min(1) }).optional(),
+    /**
+     * Whose words an export of this line may carry, as the study's consent allows. Stand-ins',
+     * residents' and the cast's are the line's own. People's go in only with `all`.
+     */
+    export: z.strictObject({ words: z.enum(["none", "stand-ins", "all"]) }).optional(),
     measures: z
       .array(z.enum(["participation", "steering", "refusals", "responses", "norms", "persistence"]))
       .min(1),

@@ -916,3 +916,42 @@ test(
   },
   LINE,
 );
+
+test(
+  "export writes a line's tables and codebook from its runs, and says what it wrote",
+  async () => {
+    const runs = [
+      await mkdtemp(join(tmpdir(), "commons-x-")),
+      await mkdtemp(join(tmpdir(), "commons-x-")),
+    ];
+    for (const dir of runs)
+      expect((await run(["simulate", EXAMPLE_PLAN, "--out", dir])).code).toBe(0);
+    const out = await mkdtemp(join(tmpdir(), "commons-export-"));
+    const { code, out: printed } = await run(["export", ...runs, "--out", out]);
+    expect(code).toBe(0);
+    expect(printed).toMatch(/actions\s+\d+ rows/);
+    const files = await readdir(out);
+    expect(files).toContain("codebook.md");
+    expect(files).toContain("actions.csv");
+    expect(await readdir(join(out, "measures"))).toHaveLength(2);
+    const none = await run(["export", "--out", out]);
+    expect(none.code).toBe(1);
+    for (const dir of [...runs, out]) await rm(dir, { recursive: true });
+  },
+  LINE,
+);
+
+test(
+  "sync on a run from the in-memory fake says it can't, and changes nothing",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "commons-sync-"));
+    expect((await run(["simulate", EXAMPLE_PLAN, "--out", dir])).code).toBe(0);
+    const before = await readFile(join(dir, "gate.jsonl"), "utf8");
+    const { code, err } = await run(["sync", dir]);
+    expect(code).toBe(1);
+    expect(err).toContain("in-memory fake platform, which is gone");
+    expect(await readFile(join(dir, "gate.jsonl"), "utf8")).toBe(before);
+    await rm(dir, { recursive: true });
+  },
+  LINE,
+);

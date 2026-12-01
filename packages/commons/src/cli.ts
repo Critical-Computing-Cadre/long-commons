@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
 import {
@@ -37,6 +38,7 @@ import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
 import { worldsToBalance } from "./violations/schedule.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
+import { syncRun } from "./worlds/sync.ts";
 
 interface Io {
   out: (line: string) => void;
@@ -69,6 +71,11 @@ const USAGE = `Commands:
       --out <file> [--n 100]
   agreement <dir> --codebook <f>  Kappa between the two people and the model, from a filled
       --sample <file>             sample
+  sync <dir> [--platform-url <url>]
+                                  Read a finished run's record again, so late withdrawals reach
+                                  every copy it kept. Do it before an export
+  export <dir>... --out <dir>     One set of tables for a line, from its run folders, with a
+                                  codebook. People's words go out only as the plan allows
   check <dir> --model <model>     Judge residents' acts against their soft limits, with a model
       [--yes] [--base-url <url>]  of another family. Writes checks.jsonl and review.csv
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
@@ -305,7 +312,7 @@ function connect(
   frozen: FrozenPlan,
   flags: { "platform-url"?: string },
   io: Io,
-  command: "simulate" | "live",
+  command: "simulate" | "live" | "sync",
 ): CommonsClient {
   const { community } = frozen.plan;
   if (community.platform === "fake") {
@@ -759,6 +766,53 @@ async function check(
   return 0;
 }
 
+async function sync(dir: string, flags: { "platform-url"?: string }, io: Io): Promise<number> {
+  const store = await runAt(dir);
+  if (store.frozen.plan.community.platform === "fake") {
+    throw new Stop(
+      "This run was on the in-memory fake platform, which is gone, so there's nothing to read again.",
+    );
+  }
+  const client = connect(store.frozen, flags, io, "sync");
+  const { worlds, withdrawn, wiped, samples } = await syncRun({ store, client, dir });
+  io.out(
+    `${dir}: read ${worlds} worlds again. ${withdrawn.length} withdrew since, and ${wiped} items were removed.`,
+  );
+  if (withdrawn.length > 0 || wiped > 0) {
+    io.out(
+      "Their words have left the record, codes, checks, model calls, proposals and review.csv.",
+    );
+  }
+  for (const sample of samples) {
+    io.out(
+      `A sample held words that are gone now: ${sample}. Draw it again, or delete those rows.`,
+    );
+  }
+  io.out("Any copy made outside this folder, such as an earlier export, is the lab's to delete.");
+  io.out("The run's measures are kept as they were: counts already made stay.");
+  return 0;
+}
+
+async function exportRuns(runs: string[], flags: { out?: string }, io: Io): Promise<number> {
+  if (!flags.out) throw new Stop("export needs --out <dir>, a folder to write the tables to.");
+  for (const dir of runs) {
+    const store = await runAt(dir);
+    if (store.worlds.some((world) => (world.mode ?? "simulated") !== "simulated")) {
+      io.out(
+        `note: ${dir} had people in it. If anyone may have withdrawn since, sync it before exporting.`,
+      );
+    }
+  }
+  const { tables, withheld } = await exportLine({ runs, out: flags.out });
+  const width = Math.max(...tables.map((each) => each.name.length));
+  for (const each of tables) io.out(`${each.name.padEnd(width)}  ${each.rows} rows`);
+  if (withheld > 0) {
+    io.out(`${withheld} rows' words were withheld, as the plan's export.words says.`);
+  }
+  io.out(`Wrote ${join(flags.out, "codebook.md")}, which says what every column means.`);
+  return 0;
+}
+
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
@@ -809,6 +863,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await agree(target, values, io);
       case "check":
         return await check(target, values, io);
+      case "sync":
+        return await sync(target, values, io);
+      case "export":
+        return await exportRuns(positionals.slice(1), values, io);
       case "measure": {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);

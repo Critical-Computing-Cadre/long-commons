@@ -264,3 +264,19 @@ test("a codes file that can't be read stops the read, and isn't taken for none",
   await expect(readRun(dir)).rejects.toThrow();
   await rm(dir, { recursive: true });
 });
+
+test("an event that comes back wiped empties the reasons and calls that quoted it, and keeps the code", async () => {
+  const store = run();
+  await codeRun({ store, codebook: CODEBOOK, model: scriptedModel() });
+  const original = store.events("w1").find((each) => each.id === "e-b");
+  if (!original) throw new Error("No reply.");
+  store.addEvents("w1", [{ ...original, wiped: true, payload: {} }], "8");
+  expect(store.codes.find((code) => code.eventId === "e-b")).toMatchObject({
+    code: "offense",
+    why: "",
+  });
+  expect(store.codes.find((code) => code.eventId === "e-a")?.why).not.toBe("");
+  expect(
+    store.calls.filter((call) => call.quotes?.includes("e-b")).every((call) => call.output === ""),
+  ).toBe(true);
+});
