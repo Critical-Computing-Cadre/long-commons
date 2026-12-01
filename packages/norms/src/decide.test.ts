@@ -120,3 +120,26 @@ describe("visit", () => {
     expect(visit(never, samaritan, 0, offense, rng("a")).object[0]?.written).toBe(false);
   });
 });
+
+describe("comment offenses", () => {
+  it("draws whether an offense is a comment, last, only when it offends", () => {
+    const always = RulesFile.parse({ ...RULES, asReply: 1 });
+    const never = RulesFile.parse({ ...RULES, asReply: 0 });
+    expect(visit(always, follower, 0.1, nothing, rng("a")).offendAsReply).toBe(true);
+    expect(visit(never, follower, 0.1, nothing, rng("a")).offendAsReply).toBe(false);
+  });
+
+  it("draws nothing more for a member that doesn't offend", () => {
+    const always = RulesFile.parse({ ...RULES, asReply: 1 });
+    const a = rng("b");
+    const b = rng("b");
+    visit(always, follower, 0.9, nothing, a);
+    visit(RULES, follower, 0.9, nothing, b);
+    expect(a()).toBe(b());
+    expect(visit(always, follower, 0.9, nothing, rng("b")).offendAsReply).toBe(false);
+  });
+
+  it("defaults to posts", () => {
+    expect(RULES.asReply).toBe(0);
+  });
+});
