@@ -1,8 +1,9 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
@@ -48,6 +49,10 @@ const USAGE = `Commands:
   code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
       --model <model> [--yes]     script, anthropic:<name>, or openai-compatible:<name> with
       [--base-url <url>]          --base-url. Without --yes it only says how many calls it'd make
+  sample <dir> --codebook <file>  Draw items for two people to code, into a CSV
+      --out <file> [--n 100]
+  agreement <dir> --codebook <f>  Kappa between the two people and the model, from a filled
+      --sample <file>             sample
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
       [--platform-url <url>]      minds, and write one table of where each world ended up`;
 
@@ -490,6 +495,65 @@ async function code(
   return 0;
 }
 
+async function drawSample(
+  dir: string,
+  flags: { codebook?: string; n?: string; out?: string; seed?: string },
+  io: Io,
+): Promise<number> {
+  if (!flags.codebook) throw new Stop("sample needs --codebook <file>.");
+  if (!flags.out) throw new Stop("sample needs --out <file>, the CSV to write.");
+  const n = Number(flags.n ?? "100");
+  if (!Number.isInteger(n) || n < 1) throw new Stop("--n is how many items, a whole number.");
+  const codebook = await readCodebook(flags.codebook);
+  const store = await runAt(dir);
+  const seed = flags.seed === undefined ? store.frozen.plan.seed : Number(flags.seed);
+  const { rows, note } = sample({ store, codebook, n, seed });
+  await writeFile(flags.out, sampleCsv(rows));
+  if (note) io.out(note);
+  io.out(`Wrote ${rows.length} items to ${flags.out}. Two people fill in coderA and coderB.`);
+  return 0;
+}
+
+async function agree(
+  dir: string,
+  flags: { codebook?: string; sample?: string },
+  io: Io,
+): Promise<number> {
+  if (!flags.codebook) throw new Stop("agreement needs --codebook <file>.");
+  if (!flags.sample) throw new Stop("agreement needs --sample <file>, the filled CSV.");
+  const codebook = await readCodebook(flags.codebook);
+  const store = await runAt(dir);
+  const text = await readFile(flags.sample, "utf8").catch(() => {
+    throw new Stop(`There's no sample at ${flags.sample}.`);
+  });
+  const made = agreement({ store, codebook, filled: parseSample(text) });
+  const { blank, unknown, notInRun } = made.left;
+  const show = (value: number | null) => (value === null ? "-" : value.toFixed(2));
+  io.out(
+    `${made.items} items coded by both people (left out: ${blank} blank, ${unknown} with a code the codebook doesn't have, ${notInRun} not in the run)`,
+  );
+  const cells = [
+    ["", "kappa", "agreed"],
+    ["A and B", show(made.aB), show(made.raw.aB)],
+    ["model and A", show(made.modelA), show(made.raw.modelA)],
+    ["model and B", show(made.modelB), show(made.raw.modelB)],
+    ["model, where A and B agree", show(made.modelConsensus), ""],
+  ];
+  const widths = [0, 1, 2].map((column) =>
+    Math.max(...cells.map((row) => (row[column] ?? "").length)),
+  );
+  for (const row of cells) {
+    io.out(
+      row
+        .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+        .join("  ")
+        .trimEnd(),
+    );
+  }
+  if (made.warning) io.out(`warning: ${made.warning}`);
+  return 0;
+}
+
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
@@ -504,6 +568,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
         model: { type: "string" },
         "base-url": { type: "string" },
         yes: { type: "boolean" },
+        n: { type: "string" },
+        sample: { type: "string" },
+        seed: { type: "string" },
       },
     });
     const [command, target] = positionals;
@@ -529,6 +596,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await sweep(target, values, io);
       case "code":
         return await code(target, values, io);
+      case "sample":
+        return await drawSample(target, values, io);
+      case "agreement":
+        return await agree(target, values, io);
       case "measure": {
         const store = await readRun(target).catch(() => {
           throw new Stop(`${target} isn't a run folder.`);

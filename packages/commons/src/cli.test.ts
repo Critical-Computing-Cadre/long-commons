@@ -634,3 +634,34 @@ test(
   },
   LINE,
 );
+
+test(
+  "sample writes items for two people to code, and agreement reads them back filled",
+  async () => {
+    const { plan, dir, codebook } = await codedRun();
+    await run(["code", dir, "--codebook", codebook, "--model", "script", "--yes"]);
+    const out = join(dir, "sample.csv");
+    const drawn = await run(["sample", dir, "--codebook", codebook, "--n", "40", "--out", out]);
+    expect(drawn.code).toBe(0);
+    expect(drawn.out).toContain("40 items");
+    const text = await readFile(out, "utf8");
+    expect(text.split("\n")[0]).toBe("eventId,arm,text,answers,coderA,coderB");
+    // Two people who agree with each other and with the script, which says offense every time.
+    await writeFile(out, text.replace(/,,\n/g, ",offense,offense\n"));
+    const { code, out: printed } = await run([
+      "agreement",
+      dir,
+      "--codebook",
+      codebook,
+      "--sample",
+      out,
+    ]);
+    expect(code).toBe(0);
+    expect(printed).toContain("40 items coded by both people");
+    expect(printed).toMatch(/A and B\s+-\s+1\.00/);
+    expect(printed).not.toContain("warning");
+    await rm(dir, { recursive: true });
+    await rm(plan, { recursive: true });
+  },
+  LINE,
+);
