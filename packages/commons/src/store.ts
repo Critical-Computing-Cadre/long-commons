@@ -254,7 +254,12 @@ export class RunStore {
     const isPerson = (event: RecordEvent) => event.actor.kind === "participant";
     const leaving = events.filter((event) => isPerson(event) && event.class === "withdraw");
     for (const { actor } of leaving) gone.add(actor.pseudonym);
-    for (const event of events) record.set(event.id, event);
+    // Something removed on the platform since it was read comes back wiped.
+    const wipedNow = new Set<string>();
+    for (const event of events) {
+      if (event.wiped && record.get(event.id)?.wiped === false) wipedNow.add(event.id);
+      record.set(event.id, event);
+    }
     // Whenever their events arrive, before the withdrawal or after it, none is kept.
     const removed = new Set<string>();
     for (const [id, kept] of record) {
@@ -263,6 +268,8 @@ export class RunStore {
         removed.add(id);
       }
     }
+    // What a wiped event said is gone too: what quoted it is emptied as for a withdrawal.
+    for (const id of wipedNow) removed.add(id);
     // A code of their words keeps its category and loses the model's reason, which may quote them.
     this.codes = this.codes.map((code) =>
       removed.has(code.eventId) || (code.quotes ?? []).some((id) => removed.has(id))
@@ -289,6 +296,18 @@ export class RunStore {
           ? {
               ...call,
               system: "Emptied: this call quoted someone who later withdrew.",
+              messages: [],
+              output: "",
+            }
+          : call,
+      );
+    }
+    if (wipedNow.size > 0) {
+      this.calls = this.calls.map((call) =>
+        call.worldId === worldId && (call.quotes ?? []).some((id) => wipedNow.has(id))
+          ? {
+              ...call,
+              system: "Emptied: this call quoted something later removed.",
               messages: [],
               output: "",
             }
