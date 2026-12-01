@@ -74,7 +74,7 @@ function forum(items: Item[]) {
     },
     act: (action, input) => {
       acts.push({ action, input });
-      return ok({});
+      return ok({ id: `made${acts.length}` });
     },
   });
   return { turn, acts, looks };
@@ -196,4 +196,23 @@ test("beliefs are written with the run and read back unchanged", async () => {
   await writeRun(store, dir);
   expect((await readRun(dir)).beliefs).toEqual(store.beliefs);
   await rm(dir, { recursive: true });
+});
+
+test("a member doesn't approve of its own objection", async () => {
+  const store = new RunStore(frozen);
+  const mind = thresholdMind({ rules: RULES, lines: LINES, store });
+  const samaritan: Traits = { type: "samaritan", offend: 0, object: 0 };
+  const first = forum([{ id: "o1", text: "Offense one.", hoursAgo: 2 }]);
+  await mind.takeTurn(first.turn(samaritan));
+  expect(first.acts).toEqual([{ action: "reply", input: { to: "o1", text: expect.any(String) } }]);
+  const later = forum([
+    {
+      id: "o1",
+      text: "Offense one.",
+      hoursAgo: 3,
+      replies: [{ id: "made1", text: "Objection one.", hoursAgo: 1 }],
+    },
+  ]);
+  await mind.takeTurn(later.turn(samaritan));
+  expect(later.acts).toEqual([]);
 });

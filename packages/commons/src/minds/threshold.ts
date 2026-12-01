@@ -90,7 +90,13 @@ export function thresholdMind(opts: { rules: RulesFile; lines: LinesFile; store:
       for (const objection of made.object) {
         mine.add(objection.id);
         if (objection.written) {
-          await turn.act("reply", { to: objection.id, text: pick(lines.objections, turn) });
+          const reply = await turn.act("reply", {
+            to: objection.id,
+            text: pick(lines.objections, turn),
+          });
+          // Nobody approves of their own objection.
+          const id = reply.ok ? (reply.result as { id?: unknown } | null)?.id : undefined;
+          if (typeof id === "string") mineReacted.add(id);
         } else {
           await turn.act(lines.reacts.disapprove, { on: objection.id });
         }

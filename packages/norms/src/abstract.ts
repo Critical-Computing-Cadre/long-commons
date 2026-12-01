@@ -100,7 +100,8 @@ export function runAbstract(opts: {
         if (!offense) continue;
         offense.objectors.add(index);
         if (objection.written) {
-          offense.replies.push({ id: `x${made++}`, reactors: new Set() });
+          // Its author doesn't react to it later: nobody approves of their own objection.
+          offense.replies.push({ id: `x${made++}`, reactors: new Set([index]) });
           row.objectionsWritten += 1;
         } else {
           row.objectionsOneClick += 1;

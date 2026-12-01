@@ -61,3 +61,19 @@ describe("runAbstract", () => {
     expect(run(tipping(2, 0.1))).toEqual(run(tipping(2, 0.1)));
   });
 });
+
+it("nobody approves of their own objection", () => {
+  // One troll offends each day, first. Fourteen followers always object in writing, and approve
+  // every objection they haven't reacted to. Day 1: follower i approves the i - 1 replies before
+  // its own, 0 + 1 + ... + 13 = 91. Day 2: it approves yesterday's replies written after its own
+  // (14 - i) and today's written before (i - 1), 13 each, 182. Its own would make 196.
+  const rules = RulesFile.parse({
+    ...tipping(0, 0.5),
+    mix: { troll: 1 / 15 },
+    written: 1,
+    followers: { offend: { dist: "fixed", value: 0 }, object: { dist: "fixed", value: 0 } },
+  });
+  const days = run(rules);
+  expect(days[0]?.approvals).toBe(91);
+  expect(days[1]?.approvals).toBe(182);
+});
