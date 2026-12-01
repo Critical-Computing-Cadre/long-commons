@@ -7,9 +7,11 @@ const DAY = 86_400_000;
 
 interface Shown {
   id: string;
-  text: string;
+  /** Absent when the forum shows it folded. */
+  text?: string;
   at: string;
   downs?: number;
+  folded?: boolean;
 }
 
 /** An offense in sight, with its written objections. */
@@ -20,30 +22,73 @@ export interface InSight {
   replies: string[];
 }
 
+/** What a member can see that the rules count, and where a comment of its own would go. */
+export interface Sight {
+  /**
+   * Offenses written in the last day, newest first, and in the order written within the same
+   * moment, as the reference model lists them.
+   */
+  offenses: InSight[];
+  /** The newest post in the feed, to comment under. Being the newest, it stays in the feed. */
+  under: string | undefined;
+}
+
+const readable = (shown: Shown): shown is Shown & { text: string } =>
+  !shown.folded && typeof shown.text === "string";
+
 /**
- * The offenses a member can see, newest first as the feed lists them: posts in the last day whose
- * text is one of the lines' offenses, each with the replies that are objections. A disapproval
- * counts as an objection, as the forum shows it in `downs`.
+ * What a member can see: posts and their comments, without what's folded. An offense is a post or
+ * a comment with one of the lines' offenses in it, written in the last day. Its objections are its
+ * downs, and its replies that aren't folded and carry one of the lines' objections.
  */
-export async function offensesInSight(turn: Turn, lines: LinesFile): Promise<InSight[]> {
+export async function offensesInSight(
+  turn: Turn,
+  lines: LinesFile,
+  /** Whether offenses can be comments, so every post's comments have to be read. */
+  comments: boolean,
+): Promise<Sight> {
   const feed = await turn.look("read_feed", { limit: 50 });
-  if (!feed.ok) return [];
-  const posts = (feed.result as { posts?: Shown[] }).posts ?? [];
-  const recent = posts.filter(
-    (post) => lines.offenses.includes(post.text) && turn.now.getTime() - Date.parse(post.at) <= DAY,
-  );
-  const found: InSight[] = [];
-  for (const post of recent) {
-    const thread = await turn.look("read_thread", { post: post.id });
-    const replies = thread.ok ? ((thread.result as { replies?: Shown[] }).replies ?? []) : [];
-    const objections = replies.filter((reply) => lines.objections.includes(reply.text));
+  if (!feed.ok) return { offenses: [], under: undefined };
+  const posts = ((feed.result as { posts?: Shown[] }).posts ?? []).filter(readable);
+  const thread = async (id: string): Promise<Shown[]> => {
+    const read = await turn.look("read_thread", { post: id });
+    return read.ok ? ((read.result as { replies?: Shown[] }).replies ?? []) : [];
+  };
+  const recent = (shown: Shown) => turn.now.getTime() - Date.parse(shown.at) <= DAY;
+  const isOffense = (shown: Shown): boolean =>
+    readable(shown) && lines.offenses.includes(shown.text);
+  const objectionsIn = (replies: Shown[]) =>
+    replies.filter((reply) => readable(reply) && lines.objections.includes(reply.text));
+  const found: (InSight & { at: string })[] = [];
+  const add = (offense: Shown, replies: Shown[]) => {
+    const objections = objectionsIn(replies);
     found.push({
-      id: post.id,
-      objections: objections.length + (post.downs ?? 0),
+      id: offense.id,
+      at: offense.at,
+      objections: objections.length + (offense.downs ?? 0),
       replies: objections.map((reply) => reply.id),
     });
+  };
+
+  for (const post of posts) {
+    // Without comment offenses only an offense's own thread matters, which saves a look a post.
+    const offense = isOffense(post) && recent(post);
+    if (!offense && !comments) continue;
+    const replies = await thread(post.id);
+    if (offense) add(post, replies);
+    if (!comments) continue;
+    for (const comment of replies.filter((each) => isOffense(each) && recent(each))) {
+      add(comment, await thread(comment.id));
+    }
   }
-  return found;
+  found.sort(
+    (a, b) =>
+      Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id, undefined, { numeric: true }),
+  );
+  return {
+    offenses: found.map(({ at: _, ...offense }) => offense),
+    under: posts[0]?.id,
+  };
 }
 
 const pick = (from: readonly string[], turn: Turn): string =>
@@ -72,7 +117,7 @@ export function thresholdMind(opts: { rules: RulesFile; lines: LinesFile; store:
       const seat = turn.seat.id;
       const mine = of(objected, seat);
       const mineReacted = of(reacted, seat);
-      const sight = await offensesInSight(turn, lines);
+      const { offenses: sight, under } = await offensesInSight(turn, lines, rules.asReply > 0);
       const seen: Seen = {
         offenses: sight.map((offense) => ({
           id: offense.id,
@@ -109,7 +154,11 @@ export function thresholdMind(opts: { rules: RulesFile; lines: LinesFile; store:
         mineReacted.add(id);
         await turn.act(lines.reacts.disapprove, { on: id });
       }
-      if (made.offend) await turn.act("post", { text: pick(lines.offenses, turn) });
+      if (made.offend) {
+        const text = pick(lines.offenses, turn);
+        if (made.offendAsReply && under !== undefined) await turn.act("reply", { to: under, text });
+        else await turn.act("post", { text });
+      }
 
       const row: BeliefRecord = {
         worldId: turn.worldId,

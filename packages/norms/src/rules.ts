@@ -41,6 +41,8 @@ export const RulesFile = z.strictObject({
   written: Share,
   /** The chance a member does anything on a visit. */
   active: Share.default(1),
+  /** The chance an offense is a comment on a recent post rather than a post of its own. */
+  asReply: Share.default(0),
 });
 export type RulesFile = z.infer<typeof RulesFile>;
 

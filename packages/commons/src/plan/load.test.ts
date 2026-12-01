@@ -479,3 +479,13 @@ test("persistence needs a removal", async () => {
   );
   await rm(dir, { recursive: true });
 });
+
+test("a norms plan without comment offenses keeps the version it had before them", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "rules.yaml"), (text) =>
+    text.replace(/# The chance an offense is a comment[^\n]*\nasReply: 0\.5\n/, ""),
+  );
+  // The example's version on main before folding, at 1f60683.
+  expect((await loadPlan(join(dir, "plan.yaml"))).version).toBe("091c49166824");
+  await rm(dir, { recursive: true });
+});

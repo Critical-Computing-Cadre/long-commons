@@ -6,6 +6,9 @@ import { type FrozenPlan, loadPlan, PlanProblems, withChanges } from "../plan/lo
 import { copyOfExample, edit, fakeClient, NORMS, NORMS_PLAN } from "../testing.ts";
 import { loadSweep, points, runSweep, SweepFile } from "./sweep.ts";
 
+/** For a test that runs worlds: seconds on a laptop, and more on a busy CI machine. */
+const LINE = 30_000;
+
 test("withChanges sets values at dotted paths, and versions the result", async () => {
   const frozen = await loadPlan(NORMS_PLAN);
   const changed = withChanges(frozen, { "rules.mix.samaritan": 0.2, "plan.arms.few.residents": 2 });
@@ -126,40 +129,49 @@ async function smallSweep(): Promise<{ dir: string; frozen: FrozenPlan }> {
   return { dir, frozen: await loadPlan(join(dir, "plan.yaml")) };
 }
 
-test("a sweep writes its points, every world-day, and one steady row a world", async () => {
-  const { dir } = await smallSweep();
-  const out = await mkdtemp(join(tmpdir(), "sweep-"));
-  const loaded = await loadSweep(join(dir, "small-sweep.yaml"));
-  await runSweep({ ...loaded, connect: () => fakeClient().client, out });
-  const read = async (file: string) => (await readFile(join(out, file), "utf8")).trim().split("\n");
-  expect(await read("points.jsonl")).toHaveLength(2);
-  const norms = await read("norms.csv");
-  expect(norms[0]?.startsWith("point,rules.mix.samaritan,")).toBe(true);
-  expect(norms).toHaveLength(1 + 2 * 3 * 2);
-  const steady = await read("steady.csv");
-  expect(steady[0]).toContain("settled");
-  expect(steady).toHaveLength(1 + 2 * 3);
-  await rm(out, { recursive: true });
-  await rm(dir, { recursive: true });
-});
+test(
+  "a sweep writes its points, every world-day, and one steady row a world",
+  async () => {
+    const { dir } = await smallSweep();
+    const out = await mkdtemp(join(tmpdir(), "sweep-"));
+    const loaded = await loadSweep(join(dir, "small-sweep.yaml"));
+    await runSweep({ ...loaded, connect: () => fakeClient().client, out });
+    const read = async (file: string) =>
+      (await readFile(join(out, file), "utf8")).trim().split("\n");
+    expect(await read("points.jsonl")).toHaveLength(2);
+    const norms = await read("norms.csv");
+    expect(norms[0]?.startsWith("point,rules.mix.samaritan,")).toBe(true);
+    expect(norms).toHaveLength(1 + 2 * 3 * 2);
+    const steady = await read("steady.csv");
+    expect(steady[0]).toContain("settled");
+    expect(steady).toHaveLength(1 + 2 * 3);
+    await rm(out, { recursive: true });
+    await rm(dir, { recursive: true });
+  },
+  LINE,
+);
 
-test("a sweep run twice gives the same tables, byte for byte", async () => {
-  const { dir } = await smallSweep();
-  const loaded = await loadSweep(join(dir, "small-sweep.yaml"));
-  const outs = [await mkdtemp(join(tmpdir(), "sweep-")), await mkdtemp(join(tmpdir(), "sweep-"))];
-  for (const out of outs) await runSweep({ ...loaded, connect: () => fakeClient().client, out });
-  for (const file of ["points.jsonl", "norms.csv", "steady.csv"]) {
-    const [a, b] = await Promise.all(outs.map((out) => readFile(join(out, file), "utf8")));
-    expect(a).toBe(b);
-  }
-  for (const out of outs) await rm(out, { recursive: true });
-  await rm(dir, { recursive: true });
-});
+test(
+  "a sweep run twice gives the same tables, byte for byte",
+  async () => {
+    const { dir } = await smallSweep();
+    const loaded = await loadSweep(join(dir, "small-sweep.yaml"));
+    const outs = [await mkdtemp(join(tmpdir(), "sweep-")), await mkdtemp(join(tmpdir(), "sweep-"))];
+    for (const out of outs) await runSweep({ ...loaded, connect: () => fakeClient().client, out });
+    for (const file of ["points.jsonl", "norms.csv", "steady.csv"]) {
+      const [a, b] = await Promise.all(outs.map((out) => readFile(join(out, file), "utf8")));
+      expect(a).toBe(b);
+    }
+    for (const out of outs) await rm(out, { recursive: true });
+    await rm(dir, { recursive: true });
+  },
+  LINE,
+);
 
-test("the example sweep has eight points, every one valid", async () => {
+test("the example sweep has sixteen points, every one valid", async () => {
   const { sweep, frozen } = await loadSweep(join(NORMS, "sweep.yaml"));
   const made = points(sweep, frozen);
-  expect(made).toHaveLength(8);
+  expect(made).toHaveLength(16);
   for (const point of made) {
     expect(point.frozen.plan.removal).toBeUndefined();
     // One arm: with no residents, every arm's worlds would be the same worlds again.
@@ -167,22 +179,26 @@ test("the example sweep has eight points, every one valid", async () => {
   }
 });
 
-test("a grid value that is an object is written as JSON in the tables", async () => {
-  const { dir } = await smallSweep();
-  await writeFile(
-    join(dir, "one-arm.yaml"),
-    'plan: plan.yaml\ngrid:\n  "plan.arms": [{ none: { residents: 0 } }]\n  "plan.removal": [null]\n  "plan.measures": [[participation, norms]]\n',
-  );
-  const out = await mkdtemp(join(tmpdir(), "sweep-"));
-  await runSweep({
-    ...(await loadSweep(join(dir, "one-arm.yaml"))),
-    connect: () => fakeClient().client,
-    out,
-  });
-  const steady = (await readFile(join(out, "steady.csv"), "utf8")).trim().split("\n");
-  expect(steady).toHaveLength(2);
-  expect(steady[1]).toContain('"{""none"":{""residents"":0');
-  expect(steady[1]).not.toContain("[object Object]");
-  await rm(out, { recursive: true });
-  await rm(dir, { recursive: true });
-});
+test(
+  "a grid value that is an object is written as JSON in the tables",
+  async () => {
+    const { dir } = await smallSweep();
+    await writeFile(
+      join(dir, "one-arm.yaml"),
+      'plan: plan.yaml\ngrid:\n  "plan.arms": [{ none: { residents: 0 } }]\n  "plan.removal": [null]\n  "plan.measures": [[participation, norms]]\n',
+    );
+    const out = await mkdtemp(join(tmpdir(), "sweep-"));
+    await runSweep({
+      ...(await loadSweep(join(dir, "one-arm.yaml"))),
+      connect: () => fakeClient().client,
+      out,
+    });
+    const steady = (await readFile(join(out, "steady.csv"), "utf8")).trim().split("\n");
+    expect(steady).toHaveLength(2);
+    expect(steady[1]).toContain('"{""none"":{""residents"":0');
+    expect(steady[1]).not.toContain("[object Object]");
+    await rm(out, { recursive: true });
+    await rm(dir, { recursive: true });
+  },
+  LINE,
+);

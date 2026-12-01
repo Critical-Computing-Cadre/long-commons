@@ -106,6 +106,8 @@ const NORM_COLUMNS = [
   "approvals",
   "disapprovals",
   "objected",
+  "offensesFolded",
+  "objectionsFolded",
   "offenseRate",
   "objectionRate",
 ] as const;

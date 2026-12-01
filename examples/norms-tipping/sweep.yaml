@@ -1,11 +1,13 @@
 # Where a bad start tips, and whether a good start holds: the share of Good Samaritans among the
-# people, from a bad start and from a good one. With 15 people, 0.07 is one Samaritan and 0.14 two.
+# people, from a bad start and from a good one, with folding off and on. With 15 people, 0.07 is one Samaritan and 0.14 two.
 # Objectors are left out, so only the stand-ins' own mix is swept. That leaves one arm: with no
 # residents, the other arms' worlds would be the same worlds again.
 plan: plan.yaml
 grid:
   "plan.copies.simulated": [4]
   "plan.arms": [{ none: { residents: 0 } }]
+  # Folding off, and on: a comment folds when its likes minus downs is below -1.
+  "plan.arms.none.values": [{}, { foldBelow: "-1" }]
   "plan.removal": [null]
   "plan.measures": [[participation, norms]]
   "rules.mix.samaritan": [0, 0.07, 0.14, 0.2]

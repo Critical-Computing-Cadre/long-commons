@@ -20,7 +20,10 @@ export function scriptedMinds(frozen: FrozenPlan, store: RunStore): Minds {
   if (rules && lines) {
     minds = { ...minds, standIn: thresholdMind({ rules, lines, store }) };
     if (frozen.residents.script === "objector") {
-      minds = { ...minds, resident: objectorMind({ lines, written: rules.written }) };
+      minds = {
+        ...minds,
+        resident: objectorMind({ lines, written: rules.written, comments: rules.asReply > 0 }),
+      };
     }
   }
   return minds;

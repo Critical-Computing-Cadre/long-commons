@@ -93,6 +93,8 @@ interface WorldRow {
   seq: number;
   /** People who withdrew. They still count toward the world's size. */
   withdrawn: Set<string>;
+  /** A comment whose likes minus downs is below this is folded. Null: nothing folds. */
+  foldBelow: number | null;
   votes: Map<string, VoteRow>;
   motions: Motion[];
   /** What's waiting to be written at a set time: under a seat's name, or by the cast. */
@@ -317,6 +319,16 @@ export class Store {
     if (input.simulated && !this.simulatedWorlds) {
       throw new Refused(422, "invalid", "This platform has no clock door, so no simulated worlds.");
     }
+    // The study folds comments whose score falls below this, when the world's values set it.
+    const foldAt = input.values?.foldBelow;
+    const foldBelow = foldAt === undefined ? null : Number(foldAt);
+    if (foldBelow !== null && (foldAt?.trim() === "" || !Number.isFinite(foldBelow))) {
+      throw new Refused(
+        422,
+        "invalid",
+        `foldBelow is a score, a number, and this is ${JSON.stringify(foldAt)}.`,
+      );
+    }
     const world: WorldRow = {
       id: this.nextId("world"),
       study,
@@ -337,6 +349,7 @@ export class Store {
       votes: new Map(),
       motions: [],
       due: [],
+      foldBelow,
     };
     const opens = Date.parse(input.opensAt);
     for (const line of community.history) {
@@ -669,7 +682,22 @@ export class Store {
       }
       return parsed.data as ReturnType<(typeof actions)[N]["input"]["parse"]>;
     };
-    const show = (post: Post) => ({
+    const { foldBelow } = world;
+    /** A comment folds below the world's line, and so does everything under a folded one. */
+    const folded = (post: Post): boolean => {
+      if (post.replyTo === undefined || foldBelow === null) return false;
+      if (post.likes.size - post.downs.size < foldBelow) return true;
+      const above = world.posts.find((each) => each.id === post.replyTo);
+      return above !== undefined && folded(above);
+    };
+    const show = (post: Post) =>
+      folded(post)
+        ? { id: post.id, folded: true, at: new Date(post.at).toISOString() }
+        : {
+            ...shown(post),
+            folded: false,
+          };
+    const shown = (post: Post) => ({
       id: post.id,
       by: { username: post.by.username, pseudonym: post.by.pseudonym },
       text: post.text,
@@ -814,7 +842,10 @@ export class Store {
       }
       case "read_thread": {
         const post = find(parse("read_thread").post);
-        const replies = visible.filter((reply) => reply.replyTo === post.id).map(show);
+        // Nothing under a folded comment shows: it's folded with it.
+        const replies = folded(post)
+          ? []
+          : visible.filter((reply) => reply.replyTo === post.id).map(show);
         return { eventId: "", result: { post: show(post), replies } };
       }
     }

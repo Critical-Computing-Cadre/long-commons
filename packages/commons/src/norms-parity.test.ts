@@ -27,12 +27,20 @@ function tipping(samaritans: number): RulesFile {
 }
 
 /** The reference model's counts, read off a simulated world's record. */
-async function onTheFake(rules: RulesFile): Promise<Omit<AbstractDay, "meanBelief">[]> {
+async function onTheFake(
+  rules: RulesFile,
+  foldBelow?: number,
+  days?: number,
+): Promise<Omit<AbstractDay, "meanBelief" | "folded">[]> {
   const frozen = await loadPlan(NORMS_PLAN);
   const none = frozen.plan.arms.none;
   if (!none) throw new Error("The example has no arm called none.");
-  frozen.plan.arms = { none };
+  frozen.plan.arms = {
+    none: { ...none, values: foldBelow === undefined ? {} : { foldBelow: String(foldBelow) } },
+  };
   frozen.plan.copies.simulated = 1;
+  if (days !== undefined) frozen.plan.worlds.days = days;
+  delete frozen.plan.removal;
   frozen.rules = rules;
   const lines = frozen.lines;
   if (!lines) throw new Error("The example has no lines.");
@@ -51,7 +59,9 @@ async function onTheFake(rules: RulesFile): Promise<Omit<AbstractDay, "meanBelie
   const text = (event: RecordEvent) => (event.payload as { text?: string }).text ?? "";
   const offenses = new Set(
     events
-      .filter((e) => e.action === "post" && lines.offenses.includes(text(e)))
+      .filter(
+        (e) => (e.action === "post" || e.action === "reply") && lines.offenses.includes(text(e)),
+      )
       .map((e) => e.target?.id),
   );
   const opens = Date.parse(world.opensAt);
@@ -60,7 +70,7 @@ async function onTheFake(rules: RulesFile): Promise<Omit<AbstractDay, "meanBelie
     const on = (event: RecordEvent) => offenses.has(event.target?.id);
     return {
       day: at + 1,
-      offenses: day.filter((e) => e.action === "post" && on(e)).length,
+      offenses: day.filter((e) => (e.action === "post" || e.action === "reply") && on(e)).length,
       objectionsWritten: day.filter(
         (e) => e.action === "reply" && lines.objections.includes(text(e)),
       ).length,
@@ -71,14 +81,19 @@ async function onTheFake(rules: RulesFile): Promise<Omit<AbstractDay, "meanBelie
   });
 }
 
-function reference(rules: RulesFile): Omit<AbstractDay, "meanBelief">[] {
+function reference(
+  rules: RulesFile,
+  foldBelow?: number,
+  days = 5,
+): Omit<AbstractDay, "meanBelief" | "folded">[] {
   return runAbstract({
+    ...(foldBelow !== undefined ? { foldBelow } : {}),
     rules,
     people: 15,
-    days: 5,
+    days,
     traitSeed: (index) => `1/1/traits/${index}`,
     visitSeed: (index, day) => `1/1/stand-in/${index}/${(day - 1) * 24 + VISIT_HOUR}`,
-  }).map(({ meanBelief: _, ...counts }) => counts);
+  }).map(({ meanBelief: _, folded: __, ...counts }) => counts);
 }
 
 for (const samaritans of [1, 2]) {
@@ -87,3 +102,19 @@ for (const samaritans of [1, 2]) {
     expect(await onTheFake(rules)).toEqual(reference(rules));
   });
 }
+
+for (const samaritans of [1, 2]) {
+  test(`with comment offenses and folding, they still agree, with ${samaritans} Samaritans`, async () => {
+    const rules = RulesFile.parse({ ...tipping(samaritans), asReply: 0.5 });
+    const fake = await onTheFake(rules, -1);
+    expect(fake).toEqual(reference(rules, -1));
+    // Folding changes something here, or the case proves nothing.
+    expect(fake).not.toEqual(reference(rules));
+  });
+}
+
+test("they agree over twenty days, past the point where a feed holds fifty posts", async () => {
+  const rules = RulesFile.parse({ ...tipping(1), asReply: 0.5 });
+  const days = 20;
+  expect(await onTheFake(rules, -1, days)).toEqual(reference(rules, -1, days));
+}, 120_000);

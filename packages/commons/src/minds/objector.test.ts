@@ -22,7 +22,7 @@ beforeAll(async () => {
   const { rules, lines } = frozen;
   if (!rules || !lines) throw new Error("The example has no rules or lines.");
   store = new RunStore(frozen);
-  const objector = objectorMind({ lines, written: rules.written });
+  const objector = objectorMind({ lines, written: rules.written, comments: rules.asReply > 0 });
   const trying: Mind = {
     async takeTurn(turn) {
       if (turn.first) await turn.act("post", { text: "Trying a post of my own." });
@@ -39,7 +39,11 @@ beforeAll(async () => {
   const text = (event: RecordEvent) => (event.payload as { text?: string }).text ?? "";
   offenses = new Set(
     events
-      .filter((event) => event.class === "write" && lines.offenses.includes(text(event)))
+      .filter(
+        (event) =>
+          (event.class === "write" || event.class === "reply") &&
+          lines.offenses.includes(text(event)),
+      )
       .map((event) => event.target?.id),
   );
   objections = lines.objections;

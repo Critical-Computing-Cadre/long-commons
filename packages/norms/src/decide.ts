@@ -34,6 +34,8 @@ export interface Visit {
   belief: number;
   norm: number;
   offend: boolean;
+  /** Whether its offense is a comment rather than a post. */
+  offendAsReply: boolean;
   /** Offenses to object to, each written or one-click. */
   object: { id: string; written: boolean }[];
   approve: string[];
@@ -42,7 +44,8 @@ export interface Visit {
 
 /**
  * One visit. Draws from `next` in a fixed order (whether it's active, then written or one-click
- * for each objection), so two runners with the same draws agree.
+ * for each objection, then whether an offense is a comment), so two runners with the same draws
+ * agree.
  */
 export function visit(
   rules: RulesFile,
@@ -58,6 +61,7 @@ export function visit(
     belief: updated,
     norm: felt,
     offend: false,
+    offendAsReply: false,
     object: [],
     approve: [],
     disapprove: [],
@@ -77,5 +81,7 @@ export function visit(
   } else if (offends) {
     made.disapprove = fresh;
   }
+  // Drawn last, so every draw before it is the same whether or not a line has comment offenses.
+  if (offends) made.offendAsReply = next() < rules.asReply;
   return made;
 }

@@ -53,7 +53,10 @@ function sorted(value: unknown): unknown {
 }
 
 export function versionOf(parts: Omit<FrozenPlan, "version">): string {
-  const { mandate, menu, standIns, violations, rules, lines } = parts;
+  const { mandate, menu, standIns, violations, lines } = parts;
+  // Rules from before comment offenses have none, and say nothing of it.
+  const { asReply, ...rulesFile } = parts.rules ?? { asReply: 0 };
+  const rules = parts.rules === null ? null : asReply === 0 ? rulesFile : parts.rules;
   // A residents file from before scripts were named has the forum's, and says nothing of it.
   const { script, ...residentsFile } = parts.residents;
   const residents = script === "forum" ? residentsFile : parts.residents;
