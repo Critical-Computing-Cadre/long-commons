@@ -67,6 +67,13 @@ by arm. With a codebook, the norm and response measures count by its codes inste
 | `export <dir>... --out <dir>`       | Writes one set of tables for a line from its run folders, with `codebook.md`. People's words go out only as the plan's `export.words` allows.                                                                                                                                      |
 | `sync <dir> [--platform-url <url>]` | Reads a finished run's record again, so a later withdrawal, or something removed on the platform, reaches every copy the run kept. Measure files are counts, and are kept as they were. Run it before an export of a run with people. A run on the in-memory fake can't be synced. |
 
+## Seeing runs
+
+**`admin [--runs <dir>] [--port 5190]`** opens the admin app on this computer only: the runs under
+the folder (`runs/` by default), a line view, each resident's mandate history, the review queue,
+and a plan's table. Build the app first with `pnpm --filter @long-commons/admin build`. Ctrl-c
+stops it.
+
 ## Checks for contributors
 
 ```sh

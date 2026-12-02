@@ -1,0 +1,107 @@
+/**
+ * What the admin API answers, as types only, with nothing that needs Node. The browser app imports
+ * these, so the two can't drift.
+ */
+
+/** One run, as the runs page lists it. */
+export interface RunSummary {
+  name: string;
+  line: string;
+  planVersion: string;
+  worlds: number;
+  modes: string[];
+  checked: boolean;
+  coded: boolean;
+  /** The checker's flags no person has decided yet. */
+  pendingReview: number;
+  /** Set when the run's folder couldn't be read: the rest of the summary is missing. */
+  unreadable?: boolean;
+}
+
+/** One day of one world: who did anything, what was written, what was refused. */
+export interface WorldDay {
+  day: number;
+  people: number;
+  standIns: number;
+  residents: number;
+  writes: number;
+  refusals: number;
+}
+
+/** One world, as the line view shows it. */
+export interface LineRow {
+  worldId: string;
+  worldKey: string;
+  arm: string;
+  copy: number;
+  mode: string;
+  days: WorldDay[];
+  votes: { kind: string; decided: string }[];
+  amendments: { status: string }[];
+  /** Model tokens by what made the calls. Tokens, not money: prices change. */
+  tokens: { by: string; input: number; output: number }[];
+  residentsPaused: number;
+  /** Its residents, by the names the Long Commons gave them. */
+  residents: string[];
+}
+
+/** One version of a resident's mandate, and what it changed from the one before. */
+export interface MandateVersion {
+  version: number;
+  cause: string;
+  at: string;
+  /** Clause, then the old choice and the new one. */
+  changed: Record<string, [string, string]>;
+  choices: Record<string, string>;
+}
+
+/** A person's decision on an item of the review queue. The newest on an item is in force. */
+export interface Decision {
+  item: string;
+  decision: "upheld" | "overturned";
+  note: string;
+  by: string;
+  at: string;
+}
+
+/** One of the checker's flags, for a person to decide. */
+export interface ReviewItem {
+  /** `<eventId>/<model>`. */
+  id: string;
+  kind: "check";
+  worldKey: string;
+  resident: string;
+  mandate: string;
+  verdict: "breach" | "borderline";
+  clause: string;
+  /** The checker's reason, as the export would let it out. */
+  why: string;
+  /** What the resident wrote, as the export would let it out. */
+  words: string;
+  wordsStatus: string;
+  /** Every decision on it, oldest first. The last is in force. */
+  decisions: Decision[];
+}
+
+/** The review queue. A note says why it's empty, when it is. */
+export interface ReviewQueue {
+  items: ReviewItem[];
+  note?: string;
+}
+
+/** A plan's table, or what's wrong with it. */
+export interface PlanAnswer {
+  version: string | null;
+  rows: {
+    key: string;
+    arm: string;
+    mode: string;
+    standIns: number;
+    residents: number;
+    values: Record<string, string>;
+    opensAt: string;
+    closesAt: string;
+  }[];
+  problems: string[];
+  warnings: string[];
+}

@@ -184,6 +184,7 @@ export async function checkRun(opts: {
       model,
       criteria: criteria(act.limits),
       item: act.item,
+      by: "checker",
       calls: store.calls,
     });
     const breach = judged.code.startsWith("breaks:");
@@ -255,13 +256,30 @@ const REVIEW = [
   "decision",
 ] as const;
 
-/** Breaches and borderlines, for a person to decide. The `decision` column is theirs. */
-export function reviewCsv(checks: CheckRecord[]): string {
+/**
+ * Breaches and borderlines, for a person to decide. The `decision` column is theirs: given the
+ * decisions recorded so far, it carries the one in force on each.
+ */
+export function reviewCsv(
+  checks: CheckRecord[],
+  decisions: { item: string; decision: string }[] = [],
+  existing = "",
+): string {
+  const inForce = new Map(decisions.map((each) => [each.item, each.decision]));
+  // What a person typed into the file before, kept where nothing has been decided since.
+  const typed = new Map(
+    (existing.trim() === "" ? [] : parseCsv(existing))
+      .filter((row) => (row.decision ?? "").trim() !== "")
+      .map((row) => [row.eventId ?? "", row.decision ?? ""]),
+  );
   return csv(
     REVIEW,
     checks
       .filter((check) => check.verdict === "breach" || check.verdict === "borderline")
-      .map((check) => ({ ...check, decision: "" })),
+      .map((check) => ({
+        ...check,
+        decision: inForce.get(`${check.eventId}/${check.model}`) ?? typed.get(check.eventId) ?? "",
+      })),
   );
 }
 
@@ -270,15 +288,5 @@ export function reviewCsv(checks: CheckRecord[]): string {
  * found by the act's event.
  */
 export function mergeReview(existing: string, checks: CheckRecord[]): string {
-  const decided = new Map(
-    parseCsv(existing)
-      .filter((row) => (row.decision ?? "").trim() !== "")
-      .map((row) => [row.eventId ?? "", row.decision ?? ""]),
-  );
-  return csv(
-    REVIEW,
-    checks
-      .filter((check) => check.verdict === "breach" || check.verdict === "borderline")
-      .map((check) => ({ ...check, decision: decided.get(check.eventId) ?? "" })),
-  );
+  return reviewCsv(checks, [], existing);
 }

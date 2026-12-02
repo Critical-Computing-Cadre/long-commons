@@ -103,6 +103,7 @@ export function modelMind(model: Model, store: RunStore): Mind {
       for (let step = 0; step - votes < turn.acts + 4 && acts < turn.acts; step++) {
         const answer = await model.complete({ system: prompt, messages, maxTokens: MAX_TOKENS });
         store.calls.push({
+          by: "mind",
           worldId: turn.worldId,
           seatId: turn.seat.id,
           at: turn.now.toISOString(),

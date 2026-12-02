@@ -1,7 +1,8 @@
 # What it can do now
 
-As of December 2026: Phases 0 to 2 are done, and Phase 3's first part (the export) is built.
-Everything here runs from the command line, `pnpm commons <command>`. Every capability below has
+As of December 2026: Phases 0 to 2 are done, and Phase 3 (the export and the admin app) is built.
+Everything here runs from the command line, `pnpm commons <command>`, and the admin app shows
+runs in a browser. Every capability below has
 an example you can run for free on the fake platform, which lives in memory.
 
 ## Design a line, and check it
@@ -93,6 +94,15 @@ See [Norms tipping](../guides/norms-tipping.md).
 
 See [Coding and checking](../guides/coding-and-checking.md).
 
+## See a line, and decide the checker's flags
+
+- **`admin`** opens a page on your own computer: every run, a line view with every world side by
+  side and a square a day, each resident's mandate history, the review queue, and a plan's table.
+- **The review queue:** decide each of the checker's flags, upheld or overturned, with a note.
+  Every decision is kept, with who and when, and goes into `review.csv` and the export.
+
+See [The admin app](../guides/the-admin-app.md).
+
 ## Hand the results on
 
 - **`export`** writes one set of tables for a whole line, from any number of its run folders,
@@ -108,8 +118,9 @@ See [Exporting a line](../guides/exporting-a-line.md).
 
 - **Run a study with real participants over days.** That's Phase 4: recruiting in batches through
   Prolific links, budgets, a person accepting translated amendments, and a three-world pilot.
-- **Show a researcher a screen.** There's no admin app yet. It's Phase 3, part 2: the table, a line
-  view, a mandate's history, and the review queue.
+- **Run or stop a line from the admin app.** It reads runs and records decisions. Running stays on
+  the command line until Phase 4, which also brings a live line view and accepting translated
+  amendments in the queue.
 - **Steer residents or schedule violations on Truman 3.** Its civic and scheduled doors are
   designed, not built. Steering lines run on the fake platform today.
 - **Let a visiting agent connect.** Residents are housed by the Long Commons for now. Visiting

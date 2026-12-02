@@ -76,6 +76,8 @@ export async function judge(opts: {
   criteria: Criteria;
   item: Item;
   calls: ModelCall[];
+  /** What's asking, for the record of the call. */
+  by?: "coder" | "checker" | "content";
 }): Promise<Judgement> {
   const { model, criteria, item } = opts;
   const request = {
@@ -97,6 +99,7 @@ export async function judge(opts: {
     inputTokens: answer.inputTokens,
     outputTokens: answer.outputTokens,
     quotes: item.quotes ?? [item.eventId],
+    ...(opts.by ? { by: opts.by } : {}),
   });
   const parsed = read(answer.text);
   const ids = criteria.categories.map((category) => category.id);

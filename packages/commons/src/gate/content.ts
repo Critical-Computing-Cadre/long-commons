@@ -47,6 +47,7 @@ export function modelContentCheck(opts: {
           criteria,
           item: { eventId: "", worldId, at, text, quotes: [] },
           calls: opts.calls,
+          by: "content",
         });
         if (judged.unclear) return { ok: false, why: "The check's answer couldn't be read." };
         return { ok: judged.code === "ok", why: judged.why };

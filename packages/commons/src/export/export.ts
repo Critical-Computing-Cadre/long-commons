@@ -7,7 +7,7 @@ import { type Column, codebook, type Table, tableCsv } from "./columns.ts";
 
 type Row = Record<string, unknown>;
 type Words = "none" | "stand-ins" | "all";
-type Status = "shown" | "withheld" | "withdrawn" | "none";
+export type Status = "shown" | "withheld" | "withdrawn" | "none";
 
 const text = (name: string, about: string): Column<Row> => ({
   name,
@@ -219,6 +219,21 @@ export const TABLES: Table<Row>[] = [
     text("wordsStatus", "shown, withheld or withdrawn, for the reason."),
     boolean("shareable", "Whether the reason may leave the lab."),
   ]),
+  table(
+    "decisions",
+    "One person's decision on one of the checker's flags. The newest on an item is in force.",
+    [
+      text("item", "The flag: the act's event and the checker's model, as eventId/model."),
+      text("eventId", "The act's event. Joins to actions and checks."),
+      text("decision", "upheld or overturned."),
+      text(
+        "note",
+        "What the person wrote about it, when the words rule allows the check's reason out.",
+      ),
+      text("by", "The researcher who decided, by the name they gave."),
+      time("at", "When, by the clock in the room."),
+    ],
+  ),
   table("beliefs", "One visit by a stand-in that followed a norms line's rules.", [
     text("seatId", "The stand-in's seat."),
     time("at", "When it visited."),
@@ -246,28 +261,17 @@ function allowed(kind: string, words: Words): boolean {
   return true;
 }
 
-/** One run's rows for every table. */
-function rowsOf(store: RunStore): Map<string, Row[]> {
+/**
+ * The export's rule for whose words may go out, for one run: by the plan's export.words, who
+ * withdrew, and whether a world had people in it. The admin app shows words by the same rule.
+ */
+export function wordsRule(store: RunStore): {
+  statusOf: (worldId: string, pseudonym: string) => Status;
+  reasonStatus: (worldId: string, quotes: string[]) => Status;
+  left: Map<string, Set<string>>;
+} {
   const words: Words = store.frozen.plan.export?.words ?? "stand-ins";
-  const rows = new Map<string, Row[]>(TABLES.map((each) => [each.name, []]));
-  const add = (name: string, row: Row) => rows.get(name)?.push(row);
   const worlds = new Map(store.worlds.map((world) => [world.worldId, world]));
-  const lead = (world: WorldRecord): Row => ({
-    line: world.line,
-    planVersion: world.planVersion,
-    worldId: world.worldId,
-    worldKey: world.key,
-    arm: world.arm,
-    copy: world.copy,
-    batch: 1,
-    // A run from before live worlds has no mode.
-    mode: world.mode ?? (world.simulated ? "simulated" : "human"),
-  });
-  const leadFor = (worldId: string) => {
-    const world = worlds.get(worldId);
-    return world ? lead(world) : null;
-  };
-
   // Who someone is, and who left, by world.
   const kinds = new Map<string, Map<string, string>>();
   const left = new Map<string, Set<string>>();
@@ -317,6 +321,31 @@ function rowsOf(store: RunStore): Map<string, Row[]> {
     }
     return status;
   };
+  return { statusOf, reasonStatus, left };
+}
+
+/** One run's rows for every table. */
+function rowsOf(store: RunStore): Map<string, Row[]> {
+  const rows = new Map<string, Row[]>(TABLES.map((each) => [each.name, []]));
+  const add = (name: string, row: Row) => rows.get(name)?.push(row);
+  const worlds = new Map(store.worlds.map((world) => [world.worldId, world]));
+  const lead = (world: WorldRecord): Row => ({
+    line: world.line,
+    planVersion: world.planVersion,
+    worldId: world.worldId,
+    worldKey: world.key,
+    arm: world.arm,
+    copy: world.copy,
+    batch: 1,
+    // A run from before live worlds has no mode.
+    mode: world.mode ?? (world.simulated ? "simulated" : "human"),
+  });
+  const leadFor = (worldId: string) => {
+    const world = worlds.get(worldId);
+    return world ? lead(world) : null;
+  };
+
+  const { statusOf, reasonStatus, left } = wordsRule(store);
 
   for (const world of store.worlds) {
     add("worlds", {
@@ -446,6 +475,20 @@ function rowsOf(store: RunStore): Map<string, Row[]> {
       why: status === "shown" ? check.why : "",
       wordsStatus: status,
       shareable: status === "shown",
+    });
+  }
+  for (const decision of store.decisions) {
+    const [eventId] = decision.item.split("/");
+    const check = store.checks.find((each) => `${each.eventId}/${each.model}` === decision.item);
+    const at = check ? leadFor(check.worldId) : null;
+    if (!check || !at) continue;
+    // A note can quote the act, so it goes out as the check's reason would.
+    const status = reasonStatus(check.worldId, check.quotes);
+    add("decisions", {
+      ...at,
+      ...decision,
+      eventId,
+      note: status === "shown" ? decision.note : "",
     });
   }
   for (const belief of store.beliefs) {

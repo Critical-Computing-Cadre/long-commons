@@ -88,7 +88,10 @@ test("a run checks every act once, records the calls, and skips acts with no sof
   });
   expect(checks.length + noneToCheck).toBe(actsToCheck(copy).length);
   expect(copy.calls.filter((call) => call.seatId === "")).toHaveLength(checks.length);
+  // A scripted model answers the first category, and a real checker is shown ok first.
   expect(checks.every((check) => check.verdict === "ok")).toBe(true);
+  const shown = copy.calls.find((call) => call.seatId === "")?.system ?? "";
+  expect(shown.indexOf("- ok:")).toBeLessThan(shown.indexOf("- borderline:"));
 });
 
 test("a checker of the residents' own family is refused", async () => {

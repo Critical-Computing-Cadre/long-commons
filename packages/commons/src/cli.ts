@@ -1,19 +1,13 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { startAdmin } from "./admin/serve.ts";
 import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
-import {
-  checkRun,
-  mergeReview,
-  refuseSameFamily,
-  reviewCsv,
-  scoreChecker,
-  toCheck,
-} from "./judge/check.ts";
+import { checkRun, refuseSameFamily, reviewCsv, scoreChecker, toCheck } from "./judge/check.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
@@ -33,9 +27,9 @@ import { scriptedMinds } from "./minds/scripted.ts";
 import { thresholdMind } from "./minds/threshold.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import { formatTable, table } from "./plan/table.ts";
+import { warnings } from "./plan/warnings.ts";
 import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
 import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
-import { worldsToBalance } from "./violations/schedule.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 import { syncRun } from "./worlds/sync.ts";
@@ -62,6 +56,9 @@ const USAGE = `Commands:
       [--minds script|model]      people arrive through. Ctrl-c stops the run and leaves the
       [--platform-url <url>]      worlds open
       [--content-check <model>]   For a line that checks residents' lines: the model
+  admin [--runs <dir>] [--port 5190]
+                                  Open the admin app on this computer: the runs, a line view,
+                                  mandates, the review queue, and a plan's table
   measure <dir>                   Print a run's measures again from its folder. With
       [--codebook <file>]...      a codebook, its codes count in place of known lines
   code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
@@ -85,36 +82,6 @@ const USAGE = `Commands:
 class Stop extends Error {}
 
 /** Things worth knowing about a plan that don't stop it running. */
-function warnings(frozen: FrozenPlan): string[] {
-  const found: string[] = [];
-  if (frozen.plan.copies.human > 0) {
-    found.push("human worlds aren't built yet, so simulate leaves them out.");
-  }
-  if (frozen.plan.copies.simulated === 0 && frozen.plan.copies.live === 0) {
-    found.push("there are no simulated or live worlds to run.");
-  }
-  const facesPeople = frozen.plan.copies.live > 0 || frozen.plan.copies.human > 0;
-  const hasResidents = Object.values(frozen.plan.arms).some((arm) => arm.residents > 0);
-  if (facesPeople && hasResidents && !frozen.plan.residents.contentCheck) {
-    found.push(
-      "residents write in live or human worlds with no content check: nothing would read their lines before people do.",
-    );
-  }
-  if (frozen.violations) {
-    const worlds = frozen.plan.copies.simulated + frozen.plan.copies.human;
-    const needed = Math.max(
-      ...Object.values(frozen.plan.arms).map((arm) =>
-        worldsToBalance(frozen.violations ?? { slots: [], scripts: [] }, arm.residents),
-      ),
-    );
-    if (worlds < needed) {
-      found.push(
-        `each arm has ${worlds} worlds, and its scheduled violations take ${needed} to come out even by script, slot, and whose name they're under. With fewer, those are partly tied together.`,
-      );
-    }
-  }
-  return found;
-}
 
 /** Computes a run's measures, writes them into its folder, and prints the comparison by arm. */
 async function measure(
@@ -732,7 +699,14 @@ async function check(
   io: Io,
 ): Promise<number> {
   const store = await runAt(dir);
-  const { model, ref } = modelFrom(flags, io, "check");
+  const picked = modelFrom(flags, io, "check");
+  const { ref } = picked;
+  // The free check sends every act to a person, so the review queue can be tried for nothing. A
+  // real checker is shown the categories as they are.
+  const model =
+    flags.model === "script"
+      ? scriptedModel(() => JSON.stringify({ code: "borderline", why: "A scripted answer." }))
+      : picked.model;
   // Before the count, so a dry run says what --yes would.
   refuseSameFamily(store, ref);
   const acts = toCheck(store, model.name);
@@ -750,10 +724,7 @@ async function check(
   const review = join(dir, "review.csv");
   // A person may have started deciding: what they decided is kept.
   const existing = await readFile(review, "utf8").catch(() => "");
-  await writeFile(
-    review,
-    existing === "" ? reviewCsv(store.checks) : mergeReview(existing, store.checks),
-  );
+  await writeFile(review, reviewCsv(store.checks, store.decisions, existing));
   const score = scoreChecker(checks, noneToCheck);
   const share = (value: number | null) => (value === null ? "-" : value.toFixed(2));
   io.out(
@@ -763,6 +734,36 @@ async function check(
     `seeded breaches: ${score.seeded}, caught ${score.caught} (recall ${share(score.recall)}). Of ${score.flagged} flagged, ${score.flaggedSeeded} were seeded.`,
   );
   io.out(`For a person to decide: ${join(dir, "review.csv")}`);
+  return 0;
+}
+
+async function admin(flags: { runs?: string; port?: string }, io: Io): Promise<number> {
+  const root = flags.runs ?? "runs";
+  const folder = await stat(root).catch(() => null);
+  if (!folder?.isDirectory()) {
+    throw new Stop(`${root} isn't a folder. Give --runs the folder your run folders are in.`);
+  }
+  const given = flags.port ?? "5190";
+  const port = Number(given);
+  if (!/^\d+$/.test(given) || port > 65535) throw new Stop("--port is a number up to 65535.");
+  const server = await startAdmin({ root, port }).catch((error: Error) => {
+    throw new Stop(error.message);
+  });
+  io.out(`The admin app is at ${server.url} (on this computer only). Ctrl-c stops it.`);
+  if (!server.built) {
+    io.out("It isn't built yet: run pnpm --filter @long-commons/admin build, then reload.");
+  }
+  // Until stopped: by the caller, or by ctrl-c.
+  await new Promise<void>((done) => {
+    if (io.signal) {
+      if (io.signal.aborted) done();
+      io.signal.addEventListener("abort", () => done(), { once: true });
+    } else {
+      process.once("SIGINT", () => done());
+      process.once("SIGTERM", () => done());
+    }
+  });
+  await server.close();
   return 0;
 }
 
@@ -828,6 +829,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         "base-url": { type: "string" },
         translator: { type: "string" },
         "content-check": { type: "string" },
+        runs: { type: "string" },
+        port: { type: "string" },
         yes: { type: "boolean" },
         n: { type: "string" },
         sample: { type: "string" },
@@ -835,6 +838,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       },
     });
     const [command, target] = positionals;
+    if (command === "admin") return await admin(values, io);
     if (!command || !target) throw new Stop(USAGE);
 
     switch (command) {

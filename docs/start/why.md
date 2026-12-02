@@ -72,6 +72,12 @@ keeps its own clear model.
   from the same columns,** so the two can't drift. People's words go out only as consent allows.
   **`sync`** lets a late withdrawal reach a finished run.
 
+## Seeing runs
+
+- [ADR 23](../adr/0023-the-admin-app.md): **an admin app on Truman 3's stack,** talking to a small
+  API that reads runs and writes only decisions, on the researcher's own computer, so a second
+  person can see a line and decide the checker's flags without reading JSON.
+
 ## The norms study
 
 - [ADR 15](../adr/0015-rule-following-stand-ins.md): **rule-following stand-ins** in a package of

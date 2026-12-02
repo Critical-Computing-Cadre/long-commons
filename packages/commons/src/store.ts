@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { CommonClass, RecordEvent, RefusalCode, SeatKind } from "@long-commons/contract";
 import type { Traits } from "@long-commons/norms";
 import type { Mandate } from "./mandates/mandate.ts";
+import { parseCsv } from "./measures/csv.ts";
 import type { FrozenPlan } from "./plan/load.ts";
 import type { WorldRow } from "./plan/table.ts";
 
@@ -70,6 +71,8 @@ export interface ModelCall {
   outputTokens: number;
   /** For a judge's call: the events whose words it quoted. A mind's call names people instead. */
   quotes?: string[];
+  /** What made the call. A call from before this was recorded says so only in its prompt. */
+  by?: "mind" | "coder" | "checker" | "translator" | "content";
 }
 
 /** A proposal to change a resident's limits, in someone's words, and what came of it. */
@@ -120,6 +123,18 @@ export interface CheckRecord {
   breaks?: string;
   /** The events whose words the checker was shown. */
   quotes: string[];
+}
+
+/** A person's decision on an item of the review queue. The newest on an item is in force. */
+export interface DecisionRecord {
+  /** The item: for a check, its event and the checker's model, as `<eventId>/<model>`. */
+  item: string;
+  decision: "upheld" | "overturned";
+  note: string;
+  /** The researcher who decided, by the name they gave. */
+  by: string;
+  /** When, by the clock in the room: a person's act, not part of a world's time. */
+  at: string;
 }
 
 /** One item a coder coded: which category a model said it falls in. */
@@ -217,6 +232,7 @@ export class RunStore {
   codes: CodeRecord[] = [];
   checks: CheckRecord[] = [];
   amendments: AmendmentRecord[] = [];
+  decisions: DecisionRecord[] = [];
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -289,6 +305,15 @@ export class RunStore {
     this.checks = this.checks.map((check) =>
       check.quotes.some((id) => removed.has(id)) ? { ...check, why: "" } : check,
     );
+    // A person's note on a flag may quote what the checker was shown, so it goes the same way.
+    const quoting = new Set(
+      this.checks
+        .filter((check) => removed.has(check.eventId) || check.quotes.some((id) => removed.has(id)))
+        .map((check) => `${check.eventId}/${check.model}`),
+    );
+    this.decisions = this.decisions.map((decision) =>
+      quoting.has(decision.item) && decision.note !== "" ? { ...decision, note: "" } : decision,
+    );
     // A model that was shown what they wrote has it in its prompt, so those calls are emptied.
     // Looks name a person by pseudonym beside their username (ADR 3), which is how they're found.
     for (const { actor } of leaving) {
@@ -348,6 +373,30 @@ async function optional<T>(path: string): Promise<T[]> {
   }
 }
 
+/**
+ * Decisions a person typed into review.csv's `decision` column, as `upheld` or `overturned`, on
+ * flags with no decision made in the admin app. They count as decisions by "review.csv". Any other
+ * word stays in the file, as the person's own, and isn't counted.
+ */
+export function handDecisions(csvText: string, store: RunStore): DecisionRecord[] {
+  if (csvText.trim() === "") return [];
+  const decided = new Set(store.decisions.map((each) => each.item));
+  const found: DecisionRecord[] = [];
+  for (const row of parseCsv(csvText)) {
+    const decision = (row.decision ?? "").trim().toLowerCase();
+    if (decision !== "upheld" && decision !== "overturned") continue;
+    for (const check of store.checks) {
+      if (check.eventId !== row.eventId) continue;
+      if (check.verdict !== "breach" && check.verdict !== "borderline") continue;
+      const item = `${check.eventId}/${check.model}`;
+      if (decided.has(item)) continue;
+      decided.add(item);
+      found.push({ item, decision, note: "", by: "review.csv", at: "" });
+    }
+  }
+  return found;
+}
+
 /** Writes a run to a folder, replacing whatever run was there. */
 export async function writeRun(store: RunStore, dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
@@ -366,6 +415,17 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
     await writeFile(join(dir, "amendments.jsonl"), lines(store.amendments));
   } else {
     await rm(join(dir, "amendments.jsonl"), { force: true });
+  }
+  // Decisions are made in the admin app while a long job (a check, a code, a sync) runs on the
+  // same folder, so any on disk that this store doesn't have are kept. This store's own win, so a
+  // note a withdrawal emptied stays empty.
+  const key = (each: DecisionRecord) =>
+    JSON.stringify([each.item, each.by, each.at, each.decision]);
+  const ours = new Set(store.decisions.map(key));
+  const onDisk = await optional<DecisionRecord>(join(dir, "decisions.jsonl")).catch(() => []);
+  const decisions = [...store.decisions, ...onDisk.filter((each) => !ours.has(key(each)))];
+  if (decisions.length > 0) {
+    await writeFile(join(dir, "decisions.jsonl"), lines(decisions));
   }
   // Only a run that was checked has checks, and a run before it is left as it was.
   if (store.checks.length > 0) {
@@ -415,6 +475,11 @@ export async function readRun(dir: string): Promise<RunStore> {
   store.codes = await optional<CodeRecord>(join(dir, "codes.jsonl"));
   store.checks = await optional<CheckRecord>(join(dir, "checks.jsonl"));
   store.amendments = await optional<AmendmentRecord>(join(dir, "amendments.jsonl"));
+  store.decisions = await optional<DecisionRecord>(join(dir, "decisions.jsonl"));
+  store.decisions = [
+    ...handDecisions(await readFile(join(dir, "review.csv"), "utf8").catch(() => ""), store),
+    ...store.decisions,
+  ];
   const cursors = JSON.parse(await readFile(join(dir, "cursors.json"), "utf8")) as Record<
     string,
     string

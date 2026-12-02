@@ -6,7 +6,8 @@ acts against their soft limits. All of it runs over a finished run's folder. See
 
 Every command that calls a model says how many calls it would make, and stops unless given
 `--yes`. `--model script` is a free stand-in that always answers the first category: use it to
-try the parts, never to measure anything.
+try the parts, never to measure anything. For `check`, it answers `borderline` instead, so a
+scripted check sends every act to the review queue, where you can try deciding them.
 
 A model is named `anthropic:<name>`, or `openai-compatible:<name>` with `--base-url <url>`. Keys
 come from `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.

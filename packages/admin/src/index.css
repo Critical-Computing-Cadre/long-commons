@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+/* One blue for the thing to do next and for where you are, as in Truman 3's admin. */
+@theme {
+  --color-primary: #0b63c5;
+  --color-primary-strong: #084c99;
+  --color-primary-soft: #e7f0fb;
+}
+
+:root {
+  color-scheme: light;
+}

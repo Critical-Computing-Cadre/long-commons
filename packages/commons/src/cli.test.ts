@@ -689,6 +689,9 @@ test(
     const { code, out } = await run(["check", dir, "--model", "script", "--yes"]);
     expect(code).toBe(0);
     expect(out).toMatch(/seeded breaches: \d+, caught 0/);
+    // The free check sends every act to a person, so the review queue can be tried.
+    expect(out).toMatch(/0 breaches, \d+ borderline/);
+    expect(out).not.toMatch(/, 0 borderline/);
     const files = await readdir(dir);
     expect(files).toContain("checks.jsonl");
     expect(files).toContain("review.csv");
@@ -955,3 +958,33 @@ test(
   },
   LINE,
 );
+
+test("admin serves the runs under a folder on this computer, until it's stopped", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "commons-admin-"));
+  const lines: string[] = [];
+  const stop = new AbortController();
+  const running = main(["admin", "--runs", dir, "--port", "0"], {
+    out: (line) => lines.push(line),
+    err: (line) => lines.push(line),
+    env: {},
+    signal: stop.signal,
+  });
+  let url: string | undefined;
+  for (let tries = 0; tries < 100 && !url; tries++) {
+    url = lines.join("\n").match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
+    if (!url) await new Promise((done) => setTimeout(done, 20));
+  }
+  expect(url).toBeDefined();
+  expect(await (await fetch(`${url}api/runs`)).json()).toEqual([]);
+
+  const taken = await run(["admin", "--runs", dir, "--port", new URL(url ?? "").port]);
+  expect(taken.code).toBe(1);
+  expect(taken.err).toContain("is in use");
+  expect((await run(["admin", "--runs", dir, "--port", ""])).err).toContain("--port is a number");
+  stop.abort();
+  expect(await running).toBe(0);
+  const missing = await run(["admin", "--runs", join(dir, "nowhere")]);
+  expect(missing.code).toBe(1);
+  expect(missing.err).toContain("isn't a folder");
+  await rm(dir, { recursive: true });
+});
