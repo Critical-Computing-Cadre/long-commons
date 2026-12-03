@@ -556,14 +556,11 @@ export async function resumeRun(
     const store = await readRun(dir);
     const state = await readState(dir);
     const open = state.making;
-    if (open && !making) {
+    // A link that may have been made is made again: a spare one that nobody is given does no harm.
+    if (open && !making && open.what !== "link") {
       const what = `${open.what} ${open.key}${open.index !== undefined ? ` resident ${open.index + 1}` : ""}`;
-      const look =
-        open.what === "link"
-          ? "A spare link nobody is given does no harm, so: "
-          : "Look in the platform's admin. If it isn't there: ";
       throw new Unsure(
-        `The run stopped while making ${what}, before the platform's answer was saved. ${look}commons resume ${dir} --made-nothing. If it is: commons resume ${dir} --made <id>, and the run removes it and makes it again.`,
+        `The run stopped while making ${what}, before the platform's answer was saved. Look in the platform's admin. If it isn't there: commons resume ${dir} --made-nothing. If it is: commons resume ${dir} --made <id>, and the run removes it and makes it again.`,
       );
     }
     if (open && making && "made" in making) {

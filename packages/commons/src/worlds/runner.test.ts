@@ -378,3 +378,28 @@ test("a missed turn slot is skipped, not made up", async () => {
   const counts = [...turns.values()];
   expect(Math.max(...counts)).toBeLessThanOrEqual(2);
 });
+
+test("a link that may have been made is simply made again", async () => {
+  let links = 0;
+  const {
+    launch,
+    options,
+    dir,
+    links: printed,
+  } = await setUp((send) => async (request) => {
+    if (request.method === "POST" && new URL(request.url).pathname.endsWith("/join-links")) {
+      links += 1;
+      if (links === 1) {
+        await send(request);
+        throw new TypeError("fetch failed");
+      }
+    }
+    return send(request);
+  });
+  await expect(launch()).rejects.toThrow();
+  expect((await readState(dir)).making).toMatchObject({ what: "link" });
+  await again(options());
+  const state = await readState(dir);
+  expect(state.batches.every((batch) => batch.joinLink !== null)).toBe(true);
+  expect(printed.map((link) => link.batch)).toEqual([1, 2]);
+});
