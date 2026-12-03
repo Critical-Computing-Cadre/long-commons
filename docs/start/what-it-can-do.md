@@ -129,7 +129,8 @@ See [Human worlds](../guides/human-worlds.md).
 
 - **Stop or budget residents while a human world runs.** Budgets and pause switches for a
   resident, a world and the line, `validate`'s safety warnings, and the checker running during a
-  world are Phase 4's part 2. A person accepting translated amendments, and the pilot, are part 3.
+  world are Phase 4's part 2. A person accepting translated amendments, and the pilot, three human worlds of the norms
+  tipping line, are part 3.
 - **Run or stop a line from the admin app.** It reads runs and records decisions. Running stays on
   the command line until Phase 4, which also brings a live line view and accepting translated
   amendments in the queue.

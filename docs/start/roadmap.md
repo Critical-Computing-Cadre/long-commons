@@ -43,7 +43,16 @@ See [Human worlds](../guides/human-worlds.md) and ADR 24.
 - **A person accepts each translated amendment** during a live or human world, as a new kind of
   item in the review queue. Until then, `validate` refuses amendments in a plan with live or human
   copies.
-- **A three-world, three-day pilot.** It doubles as the norms study's pilot.
+- **The pilot is the norms study:** three human worlds of the norms tipping line, for three days.
+  That's Phase 4's "done when". To get there:
+  - a norms plan may have human copies. Its rule-following stand-ins stay in its simulated copies,
+    and in a human world the people are real, with the objector residents beside them;
+  - the norms and responses measures count people's offenses and objections by a codebook, coded
+    and checked against two people, since real people don't write the known lines;
+  - the pilot's plan, its consent and its content policy are the research team's.
+
+  It waits on Truman 3's shared reactions and folding, and on seats reading a post's comments (see
+  below).
 
 **Later, with hosting (Phase 5):** a database in place of run folders.
 
