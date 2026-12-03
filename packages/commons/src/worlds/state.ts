@@ -32,6 +32,11 @@ export interface RunState {
   taken: Record<string, number[]>;
   /** What was being made when the run last stopped, if its answer wasn't saved. */
   making: { what: "world" | "seat" | "link"; key: string; index?: number } | null;
+  /**
+   * By `<world key>/<index>`, how many times a resident's seat was made again after one that may
+   * have been made was removed. A removed seat keeps its username, so the new one has another.
+   */
+  remade?: Record<string, number>;
   /** The machine's time at the end of the last pass. Only `status` reads it. */
   alive: string | null;
   /** Set when every world has closed or been skipped: the run is over. */

@@ -6,7 +6,7 @@ import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { type Mind, rng } from "../minds/mind.ts";
 import type { FrozenPlan } from "../plan/load.ts";
 import { table, type WorldRow } from "../plan/table.ts";
-import { type RunStore, type WorldRecord, writeRun } from "../store.ts";
+import { type RunStore, readRun, type WorldRecord, writeRun } from "../store.ts";
 import {
   checkPlatform,
   type Member,
@@ -14,7 +14,14 @@ import {
   readRecord,
   residentMember,
 } from "./manager.ts";
-import { type BatchState, hasState, type RunState, saveState, takeLock } from "./state.ts";
+import {
+  type BatchState,
+  hasState,
+  type RunState,
+  readState,
+  saveState,
+  takeLock,
+} from "./state.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -299,7 +306,8 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
         if (signal?.aborted) return;
         state.making = { what: "seat", key: row.key, index };
         await saveState(dir, state);
-        seats[index] = await makeResidentSeat(patient, worldId, frozen, index);
+        const again = state.remade?.[`${row.key}/${index}`] ?? 0;
+        seats[index] = await makeResidentSeat(patient, worldId, frozen, index, undefined, again);
         state.making = null;
         await saveState(dir, state);
       }
@@ -521,4 +529,57 @@ export async function launchHuman(
     );
   }
   return startRun({ ...opts, mode: "human" });
+}
+
+/**
+ * A run stopped while the platform was making something, before its answer was saved. Whether it
+ * was made can't be known from here: a person looks, and says.
+ */
+export class Unsure extends Error {}
+
+/**
+ * Picks up a run that stopped: the same worlds, the same seats, and what's still to make. It never
+ * guesses about something that was being made when the run stopped: it asks, unless told.
+ */
+export async function resumeRun(
+  opts: Omit<RunnerOptions, "store" | "state" | "frozen"> & {
+    /** What the operator found for an unanswered make: nothing made, or the id it got. */
+    making?: { madeNothing: true } | { made: string };
+  },
+): Promise<RunnerResult & { state: RunState }> {
+  const { dir, making, ...rest } = opts;
+  if (!(await hasState(dir))) {
+    throw new Error(`${dir} has no state.json, so it isn't a run made by launch or live.`);
+  }
+  const release = await takeLock(dir);
+  try {
+    const store = await readRun(dir);
+    const state = await readState(dir);
+    const open = state.making;
+    if (open && !making) {
+      const what = `${open.what} ${open.key}${open.index !== undefined ? ` resident ${open.index + 1}` : ""}`;
+      const look =
+        open.what === "link"
+          ? "A spare link nobody is given does no harm, so: "
+          : "Look in the platform's admin. If it isn't there: ";
+      throw new Unsure(
+        `The run stopped while making ${what}, before the platform's answer was saved. ${look}commons resume ${dir} --made-nothing. If it is: commons resume ${dir} --made <id>, and the run removes it and makes it again.`,
+      );
+    }
+    if (open && making && "made" in making) {
+      if (open.what === "seat") {
+        await opts.client.removeSeat(making.made);
+        const at = `${open.key}/${open.index ?? 0}`;
+        state.remade = { ...state.remade, [at]: (state.remade?.[at] ?? 0) + 1 };
+      } else if (open.what === "world") {
+        await opts.client.closeWorld(making.made);
+      }
+    }
+    state.making = null;
+    state.life += 1;
+    await saveState(dir, state);
+    return { ...(await runWorlds({ ...rest, dir, store, frozen: store.frozen, state })), state };
+  } finally {
+    await release();
+  }
 }

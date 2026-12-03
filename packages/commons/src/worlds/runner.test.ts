@@ -9,7 +9,7 @@ import { plainScript } from "../minds/plain-script.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore, readRun } from "../store.ts";
 import { copyOfExample, edit } from "../testing.ts";
-import { launchHuman } from "./runner.ts";
+import { launchHuman, resumeRun, Unsure } from "./runner.ts";
 import { readState } from "./state.ts";
 
 const MINUTE = 60_000;
@@ -225,4 +225,156 @@ test("a folder that holds a run can't be launched into again", async () => {
   const { launch } = await setUp();
   await launch();
   await expect(launch()).rejects.toThrow(/already holds a run/);
+});
+
+/** Options for resuming the same run: the same platform and folder, and a signal of its own. */
+function again(
+  options: ReturnType<Awaited<ReturnType<typeof setUp>>["options"]>,
+  more: { making?: { madeNothing: true } | { made: string } } = {},
+) {
+  const { frozen: _frozen, signal: _signal, ...rest } = options;
+  return resumeRun({ ...rest, ...more });
+}
+
+test("a resumed run makes nothing again and carries on", async () => {
+  const { launch, hooks, dir, stop, options, client } = await setUp();
+  hooks.push(async () => {
+    const state = await readState(dir).catch(() => null);
+    if (state?.batches[0]?.status === "made") stop.abort();
+  });
+  const stopped = await launch();
+  expect(stopped.stillOpen.length).toBeGreaterThan(0);
+  const before = await readState(dir);
+  expect(before.batches.map((batch) => batch.status)).toEqual(["made", "waiting"]);
+  hooks.length = 0;
+  await again(options());
+  const after = await readState(dir);
+  expect(after.life).toBe(2);
+  expect(after.finished).toBe(true);
+  expect(after.batches.map((batch) => batch.status)).toEqual(["made", "made"]);
+  for (const key of ["none-h1", "few-h1", "many-h1"]) {
+    expect(after.worlds[key]).toEqual(before.worlds[key]);
+    expect(after.seats[key]).toEqual(before.seats[key]);
+    const { worldId } = after.worlds[key] ?? { worldId: "" };
+    const residents = { "none-h1": 0, "few-h1": 2, "many-h1": 6 }[key];
+    expect((await client.readWorld(worldId)).seats).toBe(residents);
+  }
+  const run = await readRun(dir);
+  expect(run.worlds).toHaveLength(6);
+  expect(run.members).toHaveLength(2 * (2 + 6));
+});
+
+test("a resumed run's acts happen", async () => {
+  const { launch, hooks, dir, stop, options, now } = await setUp();
+  hooks.push(() => {
+    if (now() >= T0 + 6 * HOUR) stop.abort();
+  });
+  const poster: Mind = {
+    takeTurn: async ({ act }) => {
+      await act("post", { text: "A turn." });
+    },
+  };
+  await launch(poster);
+  const before = (await readRun(dir)).gate.filter((row) => row.allowed && row.kind === "act");
+  expect(before.length).toBeGreaterThan(0);
+  hooks.length = 0;
+  await again({ ...options(poster) });
+  const run = await readRun(dir);
+  const acts = run.gate.filter((row) => row.allowed && row.kind === "act");
+  expect(acts.length).toBeGreaterThan(before.length);
+  // Every act is its own event on the platform: none was taken for one from before the restart.
+  const events = acts.map((row) => row.eventId);
+  expect(new Set(events).size).toBe(events.length);
+  const writes = run.worlds.flatMap((world) =>
+    run.events(world.worldId).filter((e) => e.actor.kind === "resident" && e.class === "write"),
+  );
+  expect(writes).toHaveLength(acts.length);
+});
+
+/** A platform that makes the second seat of few-h1, then loses its answer, or never gets it. */
+async function seatLost(when: "after" | "before") {
+  let seats = 0;
+  let orphan = "";
+  const set = await setUp((send) => async (request) => {
+    const url = new URL(request.url);
+    if (request.method === "POST" && /\/seats$/.test(url.pathname)) {
+      seats += 1;
+      if (seats === 2) {
+        if (when === "before") throw new TypeError("fetch failed");
+        const answer = await send(request);
+        orphan = ((await answer.clone().json()) as { id: string }).id;
+        throw new TypeError("fetch failed");
+      }
+    }
+    return send(request);
+  });
+  await expect(set.launch()).rejects.toThrow();
+  return { ...set, orphan: () => orphan };
+}
+
+test("a world half seated is finished, not seated again", async () => {
+  const { options, dir, client, orphan } = await seatLost("after");
+  const unsure = await again(options()).catch((error: unknown) => error);
+  expect(unsure).toBeInstanceOf(Unsure);
+  expect((unsure as Error).message).toMatch(/few-h1 resident 2/);
+  expect((unsure as Error).message).toMatch(/--made-nothing/);
+  await again(options(), { making: { made: orphan() } });
+  const state = await readState(dir);
+  const { worldId } = state.worlds["few-h1"] ?? { worldId: "" };
+  expect((await client.readWorld(worldId)).seats).toBe(2);
+  expect(state.seats["few-h1"]?.[1]?.id).not.toBe(orphan());
+  expect(state.finished).toBe(true);
+});
+
+test("--made-nothing seats the missing resident", async () => {
+  const { options, dir, client } = await seatLost("before");
+  await expect(again(options())).rejects.toBeInstanceOf(Unsure);
+  await again(options(), { making: { madeNothing: true } });
+  const state = await readState(dir);
+  const { worldId } = state.worlds["few-h1"] ?? { worldId: "" };
+  expect((await client.readWorld(worldId)).seats).toBe(2);
+});
+
+test("a batch missed while down is skipped", async () => {
+  const { launch, hooks, dir, stop, options, advance, now, logged, client } = await setUp();
+  hooks.push(() => {
+    if (now() >= T0 + 2 * HOUR) stop.abort();
+  });
+  await launch();
+  hooks.length = 0;
+  // Down until after batch 2 was due to open, at 16:00.
+  advance(T0 + 5 * HOUR - now());
+  const done = await again(options());
+  expect(done.skipped).toEqual([2]);
+  const state = await readState(dir);
+  expect(state.batches.map((batch) => batch.status)).toEqual(["made", "skipped"]);
+  expect(state.worlds["few-h2"]).toBeUndefined();
+  expect(state.finished).toBe(true);
+  expect(logged.join("\n")).toMatch(/Batch 2 was due to open at 2027-03-01T16:00:00.000Z/);
+  for (const { worldId } of Object.values(state.worlds)) {
+    expect((await client.readWorld(worldId)).state).toBe("closed");
+  }
+});
+
+test("a missed turn slot is skipped, not made up", async () => {
+  const { launch, hooks, stop, options, advance, now } = await setUp();
+  hooks.push(() => {
+    if (now() >= T0 + 2.5 * HOUR) stop.abort();
+  });
+  await launch();
+  hooks.length = 0;
+  // Down for eight hours: two slots of every resident go by.
+  advance(8 * HOUR);
+  const turns = new Map<string, number>();
+  await again(
+    options({
+      takeTurn: async ({ seat }) => {
+        turns.set(seat.id, (turns.get(seat.id) ?? 0) + 1);
+      },
+    }),
+  );
+  // Three and a half hours of batch 1 are left: the turn due now, and at most one more. Not the
+  // two slots that went by as well.
+  const counts = [...turns.values()];
+  expect(Math.max(...counts)).toBeLessThanOrEqual(2);
 });

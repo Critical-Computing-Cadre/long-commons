@@ -305,10 +305,13 @@ export function makeResidentSeat(
   frozen: FrozenPlan,
   index: number,
   owner?: MemberRecord,
+  /** For a seat made again: how many times before, so its username isn't the removed one's. */
+  again = 0,
 ): Promise<Seat> {
   const { residents } = frozen;
+  const base = owner ? `${residents.name}-for-${owner.username}` : `${residents.name}-${index + 1}`;
   return client.makeSeat(worldId, {
-    username: owner ? `${residents.name}-for-${owner.username}` : `${residents.name}-${index + 1}`,
+    username: again > 0 ? `${base}-${again + 1}` : base,
     kind: "resident",
     // Only what any member's profile has. The persona and goals are the resident's instructions.
     profile: residents.bio ? { bio: residents.bio } : {},
