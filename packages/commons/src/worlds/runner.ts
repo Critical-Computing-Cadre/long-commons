@@ -488,22 +488,45 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
 }
 
 /**
- * Starts a run in a folder that holds none: takes its lock, saves its first state, and runs it.
- * The lock is let go when the run ends or fails.
+ * Readies a run in a folder that holds none: its plan and its first state, with nothing made. A
+ * human run whose first batch was due to open already is refused.
  */
-export async function startRun(
-  opts: Omit<RunnerOptions, "state"> & { mode: RunState["mode"] },
-): Promise<RunnerResult & { state: RunState }> {
+export async function prepareRun(opts: {
+  frozen: FrozenPlan;
+  store: RunStore;
+  dir: string;
+  mode: RunState["mode"];
+  now?: () => Date;
+}): Promise<RunState> {
   const { dir, mode } = opts;
+  const now = (opts.now ?? (() => new Date()))();
   await mkdir(dir, { recursive: true });
   if (await hasState(dir)) {
     throw new Error(`${dir} already holds a run. Resume it, or give another folder.`);
   }
-  const state = newState(opts.frozen, mode, (opts.now ?? (() => new Date()))());
-  const release = await takeLock(dir);
+  if (rowsFor(opts.frozen, mode).length === 0) {
+    throw new Error(`This plan has no ${mode} worlds to run.`);
+  }
+  const state = newState(opts.frozen, mode, now);
+  const first = state.batches[0];
+  if (mode === "human" && first && Date.parse(first.opensAt) <= now.getTime()) {
+    throw new Error(
+      `The first batch was due to open at ${first.opensAt}, which has passed. Give the plan a later start.`,
+    );
+  }
+  await saveState(dir, state);
+  await writeRun(opts.store, dir);
+  return state;
+}
+
+/** Readies a run, and runs it. Its lock is let go when the run ends or fails. */
+export async function startRun(
+  opts: Omit<RunnerOptions, "state"> & { mode: RunState["mode"] },
+): Promise<RunnerResult & { state: RunState }> {
+  await mkdir(opts.dir, { recursive: true });
+  const release = await takeLock(opts.dir);
   try {
-    await saveState(dir, state);
-    await writeRun(opts.store, dir);
+    const state = await prepareRun(opts);
     return { ...(await runWorlds({ ...opts, state })), state };
   } finally {
     await release();
@@ -514,20 +537,9 @@ export async function startRun(
  * Launches a plan's human worlds: refuses a plan whose first batch was due to open already, then
  * runs every batch to its close.
  */
-export async function launchHuman(
+export function launchHuman(
   opts: Omit<RunnerOptions, "state">,
 ): Promise<RunnerResult & { state: RunState }> {
-  const now = (opts.now ?? (() => new Date()))();
-  if (await hasState(opts.dir)) {
-    throw new Error(`${opts.dir} already holds a run. Resume it, or give another folder.`);
-  }
-  const first = newState(opts.frozen, "human", now).batches[0];
-  if (!first) throw new Error("This plan has no human worlds to run.");
-  if (Date.parse(first.opensAt) <= now.getTime()) {
-    throw new Error(
-      `The first batch was due to open at ${first.opensAt}, which has passed. Give the plan a later start.`,
-    );
-  }
   return startRun({ ...opts, mode: "human" });
 }
 
