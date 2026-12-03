@@ -33,7 +33,7 @@ import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 import { prepareRun, resumeRun, startRun, Unsure } from "./worlds/runner.ts";
-import { hasState } from "./worlds/state.ts";
+import { hasState, lockHolder, readState } from "./worlds/state.ts";
 import { alert, describe, health, NEEDS_A_PERSON, systemdUnit } from "./worlds/status.ts";
 import { syncRun } from "./worlds/sync.ts";
 
@@ -482,6 +482,7 @@ async function live(
       client,
       store,
       dir: out,
+      flags: carried(flags),
       minds: { resident },
       log: io.err,
       ...(content ? { content } : {}),
@@ -516,7 +517,7 @@ async function live(
     io.out(
       `Stopped early. These worlds are still open on the platform, and nothing is giving their residents turns: ${result.stillOpen.join(", ")}`,
     );
-    io.out(`To carry on: commons resume ${out}`);
+    io.out(carryOn(frozen, out));
   }
   await measure(store, out, io);
   return result.stillOpen.length > 0 || result.lost.length > 0 ? 1 : 0;
@@ -538,12 +539,26 @@ function residentMind(
   return modelMind(modelFor(frozen.residents.model, io.env), store);
 }
 
-/** The flags a real-time run's commands share, to carry from launch into the service's resume. */
-function carried(flags: Record<string, string | boolean | undefined>): string {
-  return ["minds", "platform-url", "content-check", "base-url"]
-    .filter((name) => typeof flags[name] === "string")
-    .map((name) => `--${name} ${flags[name]}`)
-    .join(" ");
+const CARRIED = ["minds", "platform-url", "content-check", "base-url"] as const;
+
+/** The flags a real-time run's commands share, kept in its state for `resume`. */
+function carried(flags: Record<string, string | boolean | undefined>): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const name of CARRIED) {
+    const value = flags[name];
+    if (typeof value === "string") kept[name] = value;
+  }
+  return kept;
+}
+
+/** Refuses to write into a run that a process is still running. */
+async function notRunning(dir: string, command: string): Promise<void> {
+  const pid = await lockHolder(dir);
+  if (pid !== null) {
+    throw new Stop(
+      `${dir} is still running (process ${pid}). Wait for it to finish, or stop it, before ${command}.`,
+    );
+  }
 }
 
 /** What a real-time run says as it goes, and when it ends. */
@@ -572,6 +587,7 @@ async function ended(
   done: { stillOpen: string[]; lost: string[]; skipped: number[] },
   dir: string,
   io: Io,
+  frozen: FrozenPlan,
 ): Promise<number> {
   if (done.skipped.length > 0) {
     io.out(
@@ -587,12 +603,19 @@ async function ended(
     io.out(
       `Stopped early. These worlds are still open on the platform, and nothing is giving their residents turns: ${done.stillOpen.join(", ")}`,
     );
-    io.out(`To carry on: commons resume ${dir}`);
+    io.out(carryOn(frozen, dir));
     return 1;
   }
   io.out(`Run written to ${dir}`);
   await measure(await readRun(dir), dir, io);
   return done.lost.length > 0 ? 1 : 0;
+}
+
+/** How to carry a stopped run on: `resume`, except on the fake platform, whose worlds are gone. */
+function carryOn(frozen: FrozenPlan, dir: string): string {
+  return frozen.plan.community.platform === "fake"
+    ? "The fake platform's worlds ended with this process, so this run can't be carried on."
+    : `To carry on: commons resume ${dir}`;
 }
 
 async function launch(
@@ -627,9 +650,11 @@ async function launch(
   const resident = residentMind(frozen, flags, io, store);
   const out = resolve(flags.out);
   if (flags.service) {
-    await prepareRun({ frozen, store, dir: out, mode: "human" }).catch((error: Error) => {
-      throw new Stop(error.message);
-    });
+    await prepareRun({ frozen, store, dir: out, mode: "human", flags: carried(flags) }).catch(
+      (error: Error) => {
+        throw new Stop(error.message);
+      },
+    );
     const name = `long-commons-${basename(out)}`;
     io.out("");
     io.out(`Readied ${out}. Nothing is made until the service starts. Save this as`);
@@ -639,9 +664,10 @@ async function launch(
       systemdUnit({
         dir: out,
         repo: process.cwd(),
-        command: "/usr/bin/env pnpm commons",
-        user: io.env.USER ?? "commons",
-        flags: carried(flags),
+        // Node itself, by its full path, so the service needs nothing on its PATH, and the run
+        // alone gets the signal to stop.
+        command: `${process.execPath} ${resolve(import.meta.dirname, "cli.ts")}`,
+        user: io.env.SUDO_USER ?? io.env.USER ?? "commons",
       }),
     );
     io.out("Put COMMONS_GRANT and the model keys in /etc/long-commons/commons.env, then:");
@@ -659,15 +685,16 @@ async function launch(
       store,
       dir: out,
       mode: "human",
+      flags: carried(flags),
       minds: { resident },
       ...(content ? { content } : {}),
       ...reporting(io),
     });
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
-    throw new Stop(`${why}\nWhat was made is in ${out}. To carry on: commons resume ${out}`);
+    throw new Stop(`${why}\nWhat was made is in ${out}. ${carryOn(frozen, out)}`);
   }
-  return ended(done, out, io);
+  return ended(done, out, io, frozen);
 }
 
 async function resume(
@@ -675,6 +702,7 @@ async function resume(
   flags: {
     made?: string;
     "made-nothing"?: boolean;
+    "answer-only"?: boolean;
     minds?: string;
     "platform-url"?: string;
     "content-check"?: string;
@@ -689,27 +717,62 @@ async function resume(
     throw new Stop(`${dir} has no state.json, so it isn't a run made by launch or live.`);
   }
   const { frozen } = await runAt(dir);
-  // A store only for what the content check and minds record. The run's own is read from the folder.
+  // The run carries on as it was started: a flag left out is the one it was given then.
+  const saved = (await readState(dir)).flags ?? {};
+  const given = carried(flags);
+  for (const name of CARRIED) {
+    const was = saved[name];
+    const now = given[name];
+    if (was !== undefined && now !== undefined && was !== now) {
+      throw new Stop(
+        `This run was launched with --${name} ${was}. resume carries on with the same: leave --${name} out.`,
+      );
+    }
+  }
+  const same = { ...saved, ...given };
+  const answer = {
+    ...(flags.made !== undefined ? { making: { made: flags.made } } : {}),
+    ...(flags["made-nothing"] ? { making: { madeNothing: true as const } } : {}),
+  };
+  if (frozen.plan.community.platform === "fake" && !flags["answer-only"]) {
+    throw new Stop(
+      "A run on the fake platform can't be resumed: the fake keeps its worlds in memory, and they ended with the process that ran them.",
+    );
+  }
+  // Checked before anything runs. The minds and content check the run uses are built over its
+  // own store, once it's read, so every model call they make is saved with the run.
   const scratch = new Store(frozen);
-  const content = contentFrom(frozen, flags, io, scratch, "resume");
-  const resident = residentMind(frozen, flags, io, scratch);
-  const client = connect(frozen, flags, io, "resume");
+  contentFrom(frozen, same, io, scratch, "resume");
+  residentMind(frozen, same, io, scratch);
+  const client = connect(frozen, same, io, "resume");
   try {
     const done = await resumeRun({
       client,
       dir,
-      minds: { resident },
-      ...(content ? { content } : {}),
-      ...(flags.made !== undefined ? { making: { made: flags.made } } : {}),
-      ...(flags["made-nothing"] ? { making: { madeNothing: true as const } } : {}),
+      withStore: (store) => {
+        const content = contentFrom(frozen, same, io, store, "resume");
+        return {
+          minds: { resident: residentMind(frozen, same, io, store) },
+          ...(content ? { content } : {}),
+        };
+      },
+      ...answer,
+      ...(flags["answer-only"] ? { answerOnly: true } : {}),
       ...reporting(io),
     });
-    return await ended(done, dir, io);
+    if (flags["answer-only"]) {
+      io.out("Recorded. Nothing ran. Start the run again with one of:");
+      io.out(`  sudo systemctl restart long-commons-${basename(resolve(dir))}`);
+      io.out(`  commons resume ${dir}`);
+      return 0;
+    }
+    return await ended(done, dir, io, frozen);
   } catch (error) {
     if (error instanceof Unsure) {
       io.err(error.message);
       return NEEDS_A_PERSON;
     }
+    if (error instanceof Stop) throw error;
     const why = error instanceof Error ? error.message : String(error);
     throw new Stop(why);
   }
@@ -842,6 +905,7 @@ async function code(
   flags: { codebook?: string[]; model?: string; "base-url"?: string; yes?: boolean },
   io: Io,
 ): Promise<number> {
+  await notRunning(dir, "coding it");
   const codebook = await oneCodebook(flags.codebook, "code");
   const store = await runAt(dir);
   const { model } = modelFrom(flags, io, "code");
@@ -929,6 +993,7 @@ async function check(
   flags: { model?: string; "base-url"?: string; yes?: boolean },
   io: Io,
 ): Promise<number> {
+  await notRunning(dir, "checking it");
   const store = await runAt(dir);
   const picked = modelFrom(flags, io, "check");
   const { ref } = picked;
@@ -999,6 +1064,7 @@ async function admin(flags: { runs?: string; port?: string }, io: Io): Promise<n
 }
 
 async function sync(dir: string, flags: { "platform-url"?: string }, io: Io): Promise<number> {
+  await notRunning(dir, "syncing it");
   const store = await runAt(dir);
   if (store.frozen.plan.community.platform === "fake") {
     throw new Stop(
@@ -1066,6 +1132,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         service: { type: "boolean" },
         made: { type: "string" },
         "made-nothing": { type: "boolean" },
+        "answer-only": { type: "boolean" },
         alert: { type: "string" },
         "quiet-minutes": { type: "string" },
         n: { type: "string" },

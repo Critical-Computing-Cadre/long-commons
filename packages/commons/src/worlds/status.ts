@@ -122,7 +122,9 @@ export function systemdUnit(opts: {
     "Restart=on-failure",
     "RestartSec=30",
     `RestartPreventExitStatus=${NEEDS_A_PERSON}`,
+    // Only the run itself is told to stop, once, so it finishes the turn in hand.
     "KillSignal=SIGINT",
+    "KillMode=mixed",
     "TimeoutStopSec=300",
     "",
     "[Install]",

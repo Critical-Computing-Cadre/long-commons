@@ -358,8 +358,6 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
     if (state.worlds[row.key] && batchState(row).status === "made") await start(row);
   }
 
-  const someMade = (batch: BatchState) =>
-    rows.some((row) => batchOf(row) === batch.batch && state.worlds[row.key]);
   const skipped: number[] = [];
 
   while (!signal?.aborted) {
@@ -370,11 +368,19 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
       // A human batch none of whose worlds were made by its opening is left out. One partly made
       // already has worlds on the platform, so it's finished. A live run's one batch is made at
       // once, so it's never late.
-      if (state.mode === "human" && at >= opens && !someMade(batch)) {
+      if (state.mode === "human" && at >= opens && batch.joinLink === null) {
+        // With no link, nobody can be in its worlds. Any made so far are closed.
+        const made = rows.filter((row) => batchOf(row) === batch.batch && state.worlds[row.key]);
+        for (const row of made) {
+          await patient.closeWorld(state.worlds[row.key]?.worldId ?? "");
+          running.delete(row.key);
+        }
         batch.status = "skipped";
         skipped.push(batch.batch);
         log(
-          `Batch ${batch.batch} was due to open at ${batch.opensAt} and wasn't made, so it's skipped.`,
+          made.length === 0
+            ? `Batch ${batch.batch} was due to open at ${batch.opensAt} and wasn't made, so it's skipped.`
+            : `Batch ${batch.batch} was due to open at ${batch.opensAt} and wasn't finished, so it's skipped. Its worlds made so far are closed: ${made.map((row) => row.key).join(", ")}.`,
         );
         await saveState(dir, state);
       } else if (state.mode === "live" || at >= opens - MADE_AHEAD_MS) {
@@ -406,6 +412,8 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
             if (slot < 0 || slot <= before) continue;
             // A slot missed because an earlier turn ran long, or the run was down, is skipped.
             taken[index] = slot;
+            // Saved before the turn: a crash during it loses the turn rather than repeat it.
+            await saveState(dir, state);
             const { record } = member;
             try {
               await minds.resident.takeTurn({
@@ -497,6 +505,8 @@ export async function prepareRun(opts: {
   dir: string;
   mode: RunState["mode"];
   now?: () => Date;
+  /** The command-line flags it was started with, kept for `resume`. */
+  flags?: Record<string, string>;
 }): Promise<RunState> {
   const { dir, mode } = opts;
   const now = (opts.now ?? (() => new Date()))();
@@ -508,6 +518,7 @@ export async function prepareRun(opts: {
     throw new Error(`This plan has no ${mode} worlds to run.`);
   }
   const state = newState(opts.frozen, mode, now);
+  if (opts.flags) state.flags = opts.flags;
   const first = state.batches[0];
   if (mode === "human" && first && Date.parse(first.opensAt) <= now.getTime()) {
     throw new Error(
@@ -521,7 +532,7 @@ export async function prepareRun(opts: {
 
 /** Readies a run, and runs it. Its lock is let go when the run ends or fails. */
 export async function startRun(
-  opts: Omit<RunnerOptions, "state"> & { mode: RunState["mode"] },
+  opts: Omit<RunnerOptions, "state"> & { mode: RunState["mode"]; flags?: Record<string, string> },
 ): Promise<RunnerResult & { state: RunState }> {
   await mkdir(opts.dir, { recursive: true });
   const release = await takeLock(opts.dir);
@@ -554,12 +565,20 @@ export class Unsure extends Error {}
  * guesses about something that was being made when the run stopped: it asks, unless told.
  */
 export async function resumeRun(
-  opts: Omit<RunnerOptions, "store" | "state" | "frozen"> & {
+  opts: Omit<RunnerOptions, "store" | "state" | "frozen" | "minds"> & {
+    minds?: RunnerOptions["minds"];
+    /**
+     * Minds and a content check built over the run's own store, once it's read, so what they
+     * record (every model call) is saved with the run.
+     */
+    withStore?: (store: RunStore) => { minds?: RunnerOptions["minds"]; content?: ContentCheck };
     /** What the operator found for an unanswered make: nothing made, or the id it got. */
     making?: { madeNothing: true } | { made: string };
+    /** Record the answer and stop, for a service to carry the run on. */
+    answerOnly?: boolean;
   },
 ): Promise<RunnerResult & { state: RunState }> {
-  const { dir, making, ...rest } = opts;
+  const { dir, making, withStore, answerOnly, ...rest } = opts;
   if (!(await hasState(dir))) {
     throw new Error(`${dir} has no state.json, so it isn't a run made by launch or live.`);
   }
@@ -567,15 +586,31 @@ export async function resumeRun(
   try {
     const store = await readRun(dir);
     const state = await readState(dir);
-    // A finished run has nothing left to do, and the platform isn't asked anything.
-    if (state.finished) return { stillOpen: [], lost: [], skipped: [], state };
     const open = state.making;
     // A link that may have been made is made again: a spare one that nobody is given does no harm.
     if (open && !making && open.what !== "link") {
       const what = `${open.what} ${open.key}${open.index !== undefined ? ` resident ${open.index + 1}` : ""}`;
       throw new Unsure(
-        `The run stopped while making ${what}, before the platform's answer was saved. Look in the platform's admin. If it isn't there: commons resume ${dir} --made-nothing. If it is: commons resume ${dir} --made <id>, and the run removes it and makes it again.`,
+        `The run stopped while making ${what}, before the platform's answer was saved. Look in the platform's admin. If it isn't there: commons resume ${dir} --made-nothing. If it is: commons resume ${dir} --made <id>, and the run removes it and makes it again. Under a service, add --answer-only, then restart the service.`,
       );
+    }
+    if (making && !open) {
+      throw new Error(
+        "The run wasn't stopped while making anything: nothing was being made. Leave out --made and --made-nothing.",
+      );
+    }
+    // A finished run has nothing left to do, and the platform isn't asked anything.
+    if (state.finished) return { stillOpen: [], lost: [], skipped: [], state };
+    if (open && making && "made" in making) {
+      const ours = Object.values(state.seats).flatMap((seats) => Object.values(seats));
+      if (
+        ours.some((seat) => seat.id === making.made) ||
+        Object.values(state.worlds).some((world) => world.worldId === making.made)
+      ) {
+        throw new Error(
+          `${making.made} is one of this run's own seats or worlds, not the one that was being made. Check the id.`,
+        );
+      }
     }
     if (open && making && "made" in making) {
       if (open.what === "seat") {
@@ -587,9 +622,28 @@ export async function resumeRun(
       }
     }
     state.making = null;
+    if (answerOnly) {
+      await saveState(dir, state);
+      return { stillOpen: [], lost: [], skipped: [], state };
+    }
     state.life += 1;
     await saveState(dir, state);
-    return { ...(await runWorlds({ ...rest, dir, store, frozen: store.frozen, state })), state };
+    const built = withStore?.(store) ?? {};
+    const minds = built.minds ?? rest.minds;
+    if (!minds) throw new Error("resume needs the residents' minds.");
+    const content = built.content ?? rest.content;
+    return {
+      ...(await runWorlds({
+        ...rest,
+        minds,
+        ...(content ? { content } : {}),
+        dir,
+        store,
+        frozen: store.frozen,
+        state,
+      })),
+      state,
+    };
   } finally {
     await release();
   }

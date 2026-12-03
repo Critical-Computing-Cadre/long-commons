@@ -1,4 +1,5 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { uptime } from "node:os";
 import { join } from "node:path";
 import type { Seat } from "@long-commons/contract";
 import { writeSafely } from "../store.ts";
@@ -37,6 +38,11 @@ export interface RunState {
    * have been made was removed. A removed seat keeps its username, so the new one has another.
    */
   remade?: Record<string, number>;
+  /**
+   * The command-line flags the run was started with (minds, platform, content check), so `resume`
+   * carries on with the same ones.
+   */
+  flags?: Record<string, string>;
   /** The machine's time at the end of the last pass. Only `status` reads it. */
   alive: string | null;
   /** Set when every world has closed or been skipped: the run is over. */
@@ -72,30 +78,67 @@ export function alive(pid: number): boolean {
   }
 }
 
-/** The id of the process holding a run's lock, or null if nobody does. */
+/** When this machine last started, from how long it has been up. */
+function bootedAt(): number {
+  return Date.now() - uptime() * 1000;
+}
+
+/** A lock written before this machine last started was left by a process that can't be running. */
+const BOOT_SLACK_MS = 120_000;
+
+/**
+ * The id of the process holding a run's lock, or null if nobody does. After a restart of the
+ * machine, process ids are handed out again, so a lock from an earlier start is stale whatever its
+ * id now names.
+ */
 export async function lockHolder(dir: string): Promise<number | null> {
   const text = await readFile(join(dir, LOCK), "utf8").catch(() => null);
-  const pid = text === null ? Number.NaN : Number.parseInt(text, 10);
-  return Number.isInteger(pid) && alive(pid) ? pid : null;
+  if (text === null) return null;
+  let pid = Number.NaN;
+  let booted: number | null = null;
+  try {
+    const parsed = JSON.parse(text) as { pid?: number; bootedAt?: string } | number;
+    if (typeof parsed === "number") pid = parsed;
+    else {
+      pid = Number(parsed.pid);
+      booted = parsed.bootedAt ? Date.parse(parsed.bootedAt) : null;
+    }
+  } catch {
+    pid = Number.parseInt(text, 10);
+  }
+  if (!Number.isInteger(pid) || !alive(pid)) return null;
+  if (booted !== null && Math.abs(booted - bootedAt()) > BOOT_SLACK_MS) return null;
+  return pid;
 }
 
 /**
  * Takes a run's lock, so two processes never give the same residents turns. A lock left by a
- * process that has ended is taken over. Returns the function that lets it go.
+ * process that has ended, or by an earlier start of the machine, is set aside and taken over.
+ * Returns the function that lets it go.
  */
 export async function takeLock(dir: string, pid = process.pid): Promise<() => Promise<void>> {
-  const holder = await lockHolder(dir);
-  if (holder !== null && holder !== pid) {
-    throw new Error(`Another process (${holder}) is running this run. Stop it first.`);
-  }
-  await rm(join(dir, LOCK), { force: true });
-  try {
-    await writeFile(join(dir, LOCK), `${pid}\n`, { flag: "wx" });
-  } catch {
-    throw new Error("Another process took this run's lock at the same moment. Stop it first.");
+  const path = join(dir, LOCK);
+  const record = `${JSON.stringify({ pid, bootedAt: new Date(bootedAt()).toISOString() })}\n`;
+  // Created only if no lock is there, so of two processes starting at once only one gets it.
+  const create = () =>
+    writeFile(path, record, { flag: "wx" }).then(
+      () => true,
+      () => false,
+    );
+  if (!(await create())) {
+    const holder = await lockHolder(dir);
+    if (holder !== null && holder !== pid) {
+      throw new Error(`Another process (${holder}) is running this run. Stop it first.`);
+    }
+    // A stale lock is set aside, and the lock made again.
+    await rename(path, `${path}.${pid}.stale`).catch(() => {});
+    await rm(`${path}.${pid}.stale`, { force: true });
+    if (!(await create())) {
+      throw new Error("Another process took this run's lock at the same moment. Stop it first.");
+    }
   }
   return async () => {
-    const text = await readFile(join(dir, LOCK), "utf8").catch(() => "");
-    if (Number.parseInt(text, 10) === pid) await rm(join(dir, LOCK), { force: true });
+    const mine = await readFile(path, "utf8").catch(() => "");
+    if (mine === record) await rm(path, { force: true });
   };
 }

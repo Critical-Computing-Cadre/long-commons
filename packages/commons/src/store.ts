@@ -444,7 +444,12 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   const ours = new Set(store.decisions.map(key));
   const onDisk = await optional<DecisionRecord>(join(dir, "decisions.jsonl")).catch(() => []);
   const decisions = [...store.decisions, ...onDisk.filter((each) => !ours.has(key(each)))];
-  if (decisions.length > 0) {
+  // Written only when this store holds something the file doesn't, such as a note a withdrawal
+  // emptied. A run saves after every turn, and the admin app adds a decision as a line: a file
+  // rewritten every time could drop a line added between reading it and replacing it.
+  const there = new Set(onDisk.map((each) => JSON.stringify(each)));
+  const behind = store.decisions.some((each) => !there.has(JSON.stringify(each)));
+  if (decisions.length > 0 && behind) {
     await writeSafely(join(dir, "decisions.jsonl"), lines(decisions));
   }
   // Only a run that was checked has checks, and a run before it is left as it was.

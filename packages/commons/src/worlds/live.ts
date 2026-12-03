@@ -23,6 +23,8 @@ export async function runLive(opts: {
   store: RunStore;
   /** The run's folder, saved as the run goes. */
   dir: string;
+  /** The command-line flags it was started with, kept for `resume`. */
+  flags?: Record<string, string>;
   policy?: PolicyEngine;
   /** The present, for choosing when the worlds open. The machine's clock unless a test says. */
   now?: () => Date;

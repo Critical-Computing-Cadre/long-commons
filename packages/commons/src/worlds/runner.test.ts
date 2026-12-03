@@ -233,10 +233,19 @@ test("a folder that holds a run can't be launched into again", async () => {
 /** Options for resuming the same run: the same platform and folder, and a signal of its own. */
 function again(
   options: ReturnType<Awaited<ReturnType<typeof setUp>>["options"]>,
-  more: { making?: { madeNothing: true } | { made: string } } = {},
+  more: {
+    making?: { madeNothing: true } | { made: string };
+    withStore?: Parameters<typeof resumeRun>[0]["withStore"];
+    answerOnly?: boolean;
+  } = {},
 ) {
   const { frozen: _frozen, signal: _signal, ...rest } = options;
-  return resumeRun({ ...rest, ...more });
+  return resumeRun({
+    ...rest,
+    ...(more.making ? { making: more.making } : {}),
+    ...(more.withStore ? { withStore: more.withStore } : {}),
+    ...(more.answerOnly ? { answerOnly: true } : {}),
+  });
 }
 
 test("a resumed run makes nothing again and carries on", async () => {
@@ -420,4 +429,105 @@ test("resuming a finished run does nothing, and asks the platform nothing", asyn
   expect(asked).toBe(0);
   expect(done.stillOpen).toEqual([]);
   expect((await readState(dir)).life).toBe(1);
+});
+
+test("a resumed run's model calls are recorded in the run's own folder", async () => {
+  const { launch, hooks, dir, stop, options, now } = await setUp();
+  hooks.push(() => {
+    if (now() >= T0 + 2.5 * HOUR) stop.abort();
+  });
+  await launch();
+  hooks.length = 0;
+  await again(options(), {
+    withStore: (store) => ({
+      minds: {
+        resident: {
+          takeTurn: async ({ seat, worldId, now: at }) => {
+            store.calls.push({
+              worldId,
+              seatId: seat.id,
+              at: at.toISOString(),
+              model: "stub",
+              answeredBy: "stub",
+              stopReason: "end_turn",
+              system: "",
+              messages: [],
+              output: "",
+              inputTokens: 1,
+              outputTokens: 1,
+            });
+          },
+        },
+      },
+    }),
+  });
+  expect((await readRun(dir)).calls.length).toBeGreaterThan(0);
+});
+
+test("a turn's slot is saved before the turn, so a crash in it isn't repeated", async () => {
+  const { launch, dir } = await setUp();
+  const found: [number, number][] = [];
+  await launch({
+    takeTurn: async ({ seat }) => {
+      const state = await readState(dir);
+      const key = Object.entries(state.seats).find(([, seats]) =>
+        Object.values(seats).some((each) => each.id === seat.id),
+      )?.[0];
+      const index = Number(
+        Object.entries(state.seats[key ?? ""] ?? {}).find(([, each]) => each.id === seat.id)?.[0],
+      );
+      found.push([state.taken[key ?? ""]?.[index] ?? -1, -1]);
+    },
+  });
+  expect(found.length).toBeGreaterThan(0);
+  expect(found.filter(([slot]) => slot < 0)).toEqual([]);
+});
+
+test("a batch partly made and past its opening with no link is closed and skipped", async () => {
+  let seats = 0;
+  const { launch, options, dir, client, advance, now, logged } = await setUp(
+    (send) => async (request) => {
+      if (request.method === "POST" && /\/seats$/.test(new URL(request.url).pathname)) {
+        seats += 1;
+        // The first seat of batch 2: batch 1 has 8.
+        if (seats === 9) throw new TypeError("fetch failed");
+      }
+      return send(request);
+    },
+  );
+  await expect(launch()).rejects.toThrow();
+  const stopped = await readState(dir);
+  expect(stopped.batches[1]?.joinLink).toBeNull();
+  const made = Object.entries(stopped.worlds).filter(([key]) => key.endsWith("h2"));
+  expect(made.length).toBeGreaterThan(0);
+  advance(T0 + 5 * HOUR - now());
+  const done = await again(options(), { making: { madeNothing: true } });
+  expect(done.skipped).toEqual([2]);
+  const state = await readState(dir);
+  expect(state.batches[1]?.status).toBe("skipped");
+  for (const [, { worldId }] of made) {
+    expect((await client.readWorld(worldId)).state).toBe("closed");
+  }
+  expect(logged.join("\n")).toMatch(/Batch 2 .* closed/);
+});
+
+test("--made with an id this run holds is refused, and an answer with nothing noted is too", async () => {
+  const { options, dir } = await seatLost("before");
+  const ours = (await readState(dir)).seats["few-h1"]?.[0]?.id ?? "";
+  await expect(again(options(), { making: { made: ours } })).rejects.toThrow(
+    /one of this run's own seats/,
+  );
+  await again(options(), { making: { madeNothing: true } });
+  await expect(again(options(), { making: { madeNothing: true } })).rejects.toThrow(
+    /nothing was being made/,
+  );
+});
+
+test("an answer can be recorded without running, for a service to carry on", async () => {
+  const { options, dir } = await seatLost("before");
+  const done = await again(options(), { making: { madeNothing: true }, answerOnly: true });
+  expect(done.stillOpen).toEqual([]);
+  const state = await readState(dir);
+  expect(state.making).toBeNull();
+  expect(state.finished).toBe(false);
 });

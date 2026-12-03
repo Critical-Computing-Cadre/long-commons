@@ -44,10 +44,19 @@ data. Phase 5 brings hosting, where a database belongs.
   - **Act ids:** each act's id carries the run's `life`, the number of times it has been started.
     Without it, a resumed run's acts would reuse old ids, and the platform would take them for acts
     it already did. A seat let in again counts the acts it made before toward its rate.
-- **One process a run.** `run.lock` holds the process's id. Another process is refused while that
-  one is alive, and a lock left by a dead one is taken over.
+- **One process a run.** `run.lock` holds the process's id and when the machine started. Another
+  process is refused while that one is alive. A lock left by a dead process, or by one from before
+  the machine restarted, is taken over. `check`, `code` and `sync` refuse a run that's still going.
+- **A turn's slot is saved before the turn,** so a crash during it loses the turn rather than
+  repeat it.
+- **A batch with no link by its opening is skipped,** and any of its worlds made so far are closed:
+  nobody can be in them.
+- **`resume` carries on as the run was started:** the flags given to `launch` or `live` are kept in
+  `state.json`, and different ones are refused. Its minds and content check record into the run's
+  own store, so every model call is saved. `--made` refuses an id the run already holds.
 - **A run restarts by itself and says when it's stuck.** `launch --service` readies the run and
-  prints a systemd unit that runs `resume`. The unit restarts it after a crash or a reboot. It
+  prints a systemd unit that runs `resume` with Node by its full path, and stops only Node, once,
+  so it finishes the turn in hand. The unit restarts it after a crash or a reboot. It
   doesn't restart a finished run, and doesn't restart one that exits 3, the code for "a person has
   to look first". The run records the machine's time after every pass, its only use of the
   machine's clock beyond waiting and batches. `commons status` reads that and the lock, and says
@@ -62,6 +71,8 @@ data. Phase 5 brings hosting, where a database belongs.
 - A run with people runs on a server, such as an EC2 instance, with the folder on a disk that
   survives a reboot.
 - `live` saves as it goes and can be resumed too.
+- The admin app's decisions are kept: a save rewrites `decisions.jsonl` only when the run holds
+  something the file doesn't.
 - Saving the whole run after every turn costs time that grows with the run. A three-world pilot is
   small. A line of many human worlds may want the database first.
 - The admin app reads a run while it's being written, and always reads it whole. Seeing it update

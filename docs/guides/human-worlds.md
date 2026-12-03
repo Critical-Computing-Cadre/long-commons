@@ -68,7 +68,8 @@ instance:
     --minds model --platform-url https://truman.example --content-check anthropic:<name>
   ```
 
-  Save the unit where it says. Put `COMMONS_GRANT` and the model keys in
+  The unit runs Node by its full path, so the service needs nothing on its `PATH`. Save the unit
+  where it says. Put `COMMONS_GRANT` and the model keys in
   `/etc/long-commons/commons.env`, readable only by the user it runs as. Then:
 
   ```sh
@@ -78,13 +79,15 @@ instance:
 
   The unit runs `commons resume`. It starts it again after a crash, and when the machine starts. It
   leaves it down once the run has finished, or when the run needs you (exit code 3).
+  `sudo systemctl stop` stops it after the turn in hand.
 - **Have it tell you when it's stuck.** From cron, every five minutes:
 
   ```
-  */5 * * * * cd /srv/long-commons && pnpm commons status /srv/runs/pilot-1 --alert https://hooks.slack.com/services/...
+  */5 * * * * /usr/bin/node /srv/long-commons/packages/commons/src/cli.ts status /srv/runs/pilot-1 --alert https://hooks.slack.com/services/...
   ```
 
-  `status` says whether the run is running, finished, waiting for you, or quiet. Quiet means its
+  Use the Node path the unit's `ExecStart` shows. `status` says whether the run is running,
+  finished, waiting for you, or quiet. Quiet means its
   process is gone, or it has shown no sign of life for 30 minutes (`--quiet-minutes`). When the run
   isn't healthy, `status` posts one line to the webhook, with the folder's name and what's wrong. It
   never posts anything from a world. Keep the webhook URL out of the repository.
@@ -95,10 +98,11 @@ instance:
 ## When it stops
 
 ```sh
-pnpm commons resume runs/pilot-1 --minds model --platform-url ... --content-check ...
+pnpm commons resume runs/pilot-1
 ```
 
-`resume` makes nothing that was made, and carries on. A turn missed while the run was down is
+`resume` carries on with the flags the run was launched with (`--minds`, `--platform-url`,
+`--content-check`), and refuses different ones. It makes nothing that was made, and carries on. A turn missed while the run was down is
 skipped, not made up. A batch whose opening passed before any of its worlds were made is skipped,
 and said so.
 
@@ -112,10 +116,23 @@ commons resume runs/pilot-1 --made <id>, and the run removes it and makes it aga
 ```
 
 Look for that world, or that resident (`helper-2` in the world for `few-h1`), in the platform's
-admin, and say what you found. A resident made again is called `helper-2-2`, since the platform
-keeps a removed seat's name.
+admin, and say what you found. `--made` refuses an id of a seat or world the run already holds,
+so a slip can't remove the wrong one. A resident made again is called `helper-2-2`, since the
+platform keeps a removed seat's name.
 
-Only one process runs a run at a time. A second is refused while the first is alive.
+Under the service, the run waits for you with the service stopped. Record your answer, then start
+the service again:
+
+```sh
+pnpm commons resume runs/pilot-1 --made-nothing --answer-only
+sudo systemctl restart long-commons-pilot-1
+```
+
+Only one process runs a run at a time. A second is refused while the first is alive. A lock left
+by a process from before the machine restarted is taken over. `check`, `code` and `sync` refuse a
+run that's still going, so they can't write over it.
+
+A run on the fake platform can't be resumed: the fake's worlds live in the process that ran them.
 
 ## After
 

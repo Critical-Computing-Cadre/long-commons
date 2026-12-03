@@ -260,3 +260,30 @@ test("a failed write leaves the old file whole", async () => {
   expect(await readFile(path, "utf8")).toBe("old\n");
   await rm(dir, { recursive: true });
 });
+
+test("a save leaves decisions.jsonl alone when it has every decision the store holds", async () => {
+  const { stat, appendFile } = await import("node:fs/promises");
+  const store = await filled();
+  const dir = await mkdtemp(join(tmpdir(), "store-decisions-"));
+  const one = {
+    item: "e1/m",
+    decision: "upheld" as const,
+    note: "",
+    by: "Ana",
+    at: "2027-01-01T00:00:00.000Z",
+  };
+  store.decisions.push(one);
+  await writeRun(store, dir);
+  // The admin app adds one, as a line.
+  await appendFile(
+    join(dir, "decisions.jsonl"),
+    `${JSON.stringify({ ...one, by: "Bo", at: "2027-01-02T00:00:00.000Z" })}\n`,
+  );
+  const before = await stat(join(dir, "decisions.jsonl"));
+  await writeRun(store, dir);
+  const after = await stat(join(dir, "decisions.jsonl"));
+  // Not written again, so a line the app adds while a run saves can't be lost.
+  expect(after.ino).toBe(before.ino);
+  expect((await readFile(join(dir, "decisions.jsonl"), "utf8")).trim().split("\n")).toHaveLength(2);
+  await rm(dir, { recursive: true });
+});

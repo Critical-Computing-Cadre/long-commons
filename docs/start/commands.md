@@ -56,8 +56,9 @@ residents turns until every world has closed. Ctrl-c stops it after the turn in 
 | `--service`                                                  | With `--yes`: ready the run, make nothing, and print a systemd unit that runs and restarts it. |
 | `--minds`, `--content-check`, `--platform-url`, `--base-url` | As for `live`. `script` is refused for the content check.                                      |
 
-**`resume <dir> [--made-nothing | --made <id>]`** picks up a live or launched run that stopped,
-with the same flags as `launch`. It makes nothing twice. If the run stopped while the platform was
+**`resume <dir> [--made-nothing | --made <id>] [--answer-only]`** picks up a live or launched run
+that stopped. It carries on with the flags the run was started with, and refuses different ones.
+It makes nothing twice. `--answer-only` records the answer and stops, for a service to carry on. If the run stopped while the platform was
 making a world or a resident, it stops and asks (exit code 3): say `--made-nothing` if it isn't on
 the platform, or `--made <id>` if it is, and the run removes it and makes it again.
 
