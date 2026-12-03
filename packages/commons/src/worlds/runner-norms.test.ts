@@ -9,7 +9,7 @@ import { scriptedModel } from "../judge/scripted.ts";
 import { normRows, peopleOn } from "../measures/norms.ts";
 import { persistence } from "../measures/persistence.ts";
 import { objectorMind } from "../minds/objector.ts";
-import { offenseTest } from "../minds/threshold.ts";
+import { answeredBy, offenseTest } from "../minds/threshold.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore, readRun } from "../store.ts";
 import { copyOfExample, edit, NORMS } from "../testing.ts";
@@ -71,12 +71,16 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send, removal = fa
   const store = new RunStore(frozen);
   const { lines, rules, codebook } = frozen;
   if (!lines || !rules || !codebook) throw new Error("not a norms plan");
-  const mind = objectorMind({
-    lines,
-    written: rules.written,
-    comments: rules.asReply > 0,
-    isOffense: offenseTest(store, lines, codebookId(codebook)),
-  });
+  /** The objector as launch and resume build it: over the run's own store. */
+  const objectorOver = (over: RunStore) =>
+    objectorMind({
+      lines,
+      written: rules.written,
+      comments: rules.asReply > 0,
+      isOffense: offenseTest(over, lines, codebookId(codebook)),
+      answeredBefore: answeredBy(over),
+    });
+  const mind = objectorOver(store);
   const run = (model = coder(), signal?: AbortSignal) =>
     launchHuman({
       ...(signal ? { signal } : {}),
@@ -122,6 +126,7 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send, removal = fa
     lines,
     client,
     mind,
+    objectorOver,
   };
 }
 
@@ -176,18 +181,25 @@ test("the codes the objectors acted on are the codes measure counts", async () =
 });
 
 test("a coder that fails makes objectors wait, and the world goes on", async () => {
-  let failing = true;
-  const { run, store, dir, hooks } = await setUp();
-  hooks.push((at) => {
-    if (at >= T0 + 8 * HOUR) failing = false;
-  });
-  const done = await run(coder(() => failing));
+  // Down for its first two calls, then back.
+  let calls = 0;
+  let backAt = 0;
+  const { run, store, dir, now } = await setUp();
+  const done = await run(
+    coder(() => {
+      calls += 1;
+      if (calls <= 2) return true;
+      if (backAt === 0) backAt = now();
+      return false;
+    }),
+  );
   expect(done.lost).toEqual([]);
   const state = await readState(dir);
   const worldId = state.worlds["few-h1"]?.worldId ?? "";
   const first = store.events(worldId).find((event) => event.actor.kind === "resident");
   // Nothing was answered while the coder was down, and the offense was answered once it was back.
-  expect(Date.parse(first?.at ?? "")).toBeGreaterThanOrEqual(T0 + 8 * HOUR);
+  expect(backAt).toBeGreaterThan(0);
+  expect(Date.parse(first?.at ?? "")).toBeGreaterThanOrEqual(backAt);
 });
 
 test("a withdrawn person's post is never answered once they've withdrawn", async () => {
@@ -280,4 +292,79 @@ test("the persistence measure works on a human world with removal", async () => 
   const few = found.find((row) => row.worldKey === "few-h1");
   expect(few).toMatchObject({ paused: true, pausedAt: new Date(REMOVED).toISOString() });
   expect(rows.find((row) => row.worldKey === "few-h1" && row.day === 1)?.people).toBe(3);
+});
+
+test("after a restart an objector doesn't answer an offense it already answered", async () => {
+  const set = await setUp();
+  const { hooks, dir, store, client, now, advance, objectorOver } = set;
+  const stop = new AbortController();
+  hooks.push(() => {
+    const worldId = store.worlds.find((world) => world.key === "few-h1")?.worldId ?? "";
+    if (answers(store, worldId).length > 0) stop.abort();
+  });
+  await set.run(coder(), stop.signal);
+  hooks.length = 0;
+  await resumeRun({
+    client,
+    dir,
+    withStore: (own) => ({ minds: { resident: objectorOver(own) } }),
+    now: () => new Date(now()),
+    longestWaitMs: 20 * MINUTE,
+    wait: async (ms: number) => advance(ms),
+  });
+  const run = await readRun(dir);
+  const worldId = run.worlds.find((world) => world.key === "few-h1")?.worldId ?? "";
+  expect(answers(run, worldId)).toHaveLength(1);
+});
+
+test("a post the coder fails on three times is recorded unclear, and the objectors go on", async () => {
+  const { run, dir } = await setUp();
+  const model = scriptedModel((_system, user) => {
+    if (user.includes(AWFUL)) throw new Error("400: the content filter refused");
+    return JSON.stringify({ code: "neither", why: "Scripted." });
+  });
+  const done = await run(model);
+  expect(done.lost).toEqual([]);
+  const stored = await readRun(dir);
+  const codes = stored.codes;
+  expect(codes).toHaveLength(3);
+  const unclear = codes.filter((code) => code.unclear);
+  expect(unclear).toHaveLength(1);
+  expect(unclear[0]?.code).not.toBe("offense");
+});
+
+test("a withdrawal since the last reading is applied before people's words are coded or answered", async () => {
+  const { run, store, dir, hooks, platform } = await setUp();
+  // A late offender posts between the objector's turns, which come on the hour.
+  let late: { pseudonym: string; worldId: string } | undefined;
+  let withdrawnAt = 0;
+  hooks.push(async (at) => {
+    const worldId = (await readState(dir)).worlds["few-h1"]?.worldId;
+    if (!worldId) return;
+    if (!late && at >= T0 + 4.5 * HOUR) {
+      late = { ...platform.addParticipant(worldId), worldId };
+      platform.participantActs(worldId, late.pseudonym, "post", { text: `${AWFUL} Again.` });
+      return;
+    }
+    if (!late || withdrawnAt > 0) return;
+    // Once their post has been read into the run, before anyone has answered it, they withdraw.
+    const events = store.events(worldId);
+    const post = events.find(
+      (event) => event.actor.pseudonym === late?.pseudonym && event.class === "write",
+    );
+    const answered = events.some(
+      (event) => event.actor.kind === "resident" && event.inReplyTo?.id === post?.target?.id,
+    );
+    if (post && !answered) {
+      platform.withdraw(worldId, late.pseudonym);
+      withdrawnAt = at;
+    }
+  });
+  await run();
+  expect(withdrawnAt).toBeGreaterThan(0);
+  const worldId = late?.worldId ?? "";
+  const after = store
+    .events(worldId)
+    .filter((event) => event.actor.kind === "resident" && Date.parse(event.at) >= withdrawnAt);
+  expect(after).toEqual([]);
 });

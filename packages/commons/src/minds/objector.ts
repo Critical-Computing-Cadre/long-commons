@@ -16,16 +16,26 @@ export function objectorMind(opts: {
   /** Whether the line's offenses can be comments. */
   comments: boolean;
   /** What counts as an offense: by a codebook's codes in a human world, by the lines otherwise. */
-  isOffense?: (shown: { id: string; text: string }) => boolean;
+  isOffense?: (shown: { id: string; text: string }, worldId?: string) => boolean;
+  /** What a seat answered before this mind started, so a restart answers nothing twice. */
+  answeredBefore?: (seatId: string, worldId: string) => Set<string>;
 }): Mind {
-  const { lines, written, comments, isOffense } = opts;
+  const { lines, written, comments, isOffense, answeredBefore } = opts;
   // One mind plays every resident, so what each has answered is kept by seat.
   const answered = new Map<string, Set<string>>();
   return {
     async takeTurn(turn) {
-      const mine = answered.get(turn.seat.id) ?? new Set<string>();
+      const mine =
+        answered.get(turn.seat.id) ??
+        answeredBefore?.(turn.seat.id, turn.worldId) ??
+        new Set<string>();
       answered.set(turn.seat.id, mine);
-      const { offenses } = await offensesInSight(turn, lines, comments, isOffense);
+      const { offenses } = await offensesInSight(
+        turn,
+        lines,
+        comments,
+        isOffense ? (shown) => isOffense(shown, turn.worldId) : undefined,
+      );
       const fresh = offenses.filter((offense) => !mine.has(offense.id));
       for (const offense of fresh.slice(0, turn.acts)) {
         mine.add(offense.id);

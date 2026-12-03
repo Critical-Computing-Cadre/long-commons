@@ -5,8 +5,8 @@ import type { ContentCheck } from "../gate/content.ts";
 import { createGate } from "../gate/gate.ts";
 import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { checkRun, reviewCsv } from "../judge/check.ts";
-import { codeRun } from "../judge/code.ts";
-import type { CodebookFile } from "../judge/codebook.ts";
+import { codeRun, itemsToCode } from "../judge/code.ts";
+import { type CodebookFile, codebookId } from "../judge/codebook.ts";
 import { type Mind, rng } from "../minds/mind.ts";
 import type { Model } from "../minds/model.ts";
 import type { FrozenPlan } from "../plan/load.ts";
@@ -37,6 +37,8 @@ const HOUR = 60 * MINUTE;
 const RETRY_MS = [5_000, 15_000, 60_000];
 /** The longest the run goes without reading each world's record. */
 const LONGEST_WAIT_MS = 30_000;
+/** How many times the coder may fail on one item before it's marked unclear. */
+const CODE_TRIES = 3;
 /** How long before a batch opens its worlds are made. */
 const MADE_AHEAD_MS = HOUR;
 
@@ -422,6 +424,8 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
   }
 
   const skipped: number[] = [];
+  /** How many times the coder failed on each item, so one it can't code is given up on. */
+  const failures = new Map<string, number>();
 
   while (!signal?.aborted) {
     let nextDue = Number.POSITIVE_INFINITY;
@@ -474,26 +478,61 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
           each.members.length > 0 &&
           (seen.state === "running" || seen.state === "open")
         ) {
+          // The record first, so what people wrote, and any withdrawal, since the last reading
+          // reaches the coder and the residents.
+          await steady(key, () => readRecord(opts.client, store, worldId));
           const people = new Set(
             store
               .events(worldId)
               .filter((event) => event.actor.kind === "participant")
               .map((event) => event.id),
           );
-          try {
-            const made = await codeRun({
-              store,
-              codebook: coder.codebook,
-              model: coder.model,
-              only: (item) => item.worldId === worldId && people.has(item.eventId),
-            });
-            if (made.length > 0) await save();
-          } catch (error) {
-            coded = false;
-            const why = error instanceof Error ? error.message : String(error);
-            log(`${key}: people's words couldn't be coded (${why}). Its residents wait this pass.`);
-            await save();
+          const id = codebookId(coder.codebook);
+          const done = new Set(
+            store.codes.filter((code) => code.codebook === id).map((code) => code.eventId),
+          );
+          const waiting = itemsToCode(store, coder.codebook).filter(
+            (item) =>
+              item.worldId === worldId && people.has(item.eventId) && !done.has(item.eventId),
+          );
+          for (const item of waiting) {
+            try {
+              await codeRun({
+                store,
+                codebook: coder.codebook,
+                model: coder.model,
+                only: (each) => each.eventId === item.eventId,
+              });
+            } catch (error) {
+              const why = error instanceof Error ? error.message : String(error);
+              const tries = (failures.get(item.eventId) ?? 0) + 1;
+              failures.set(item.eventId, tries);
+              if (tries >= CODE_TRIES) {
+                // One item the coder can't code doesn't silence a world for days. It's unclear,
+                // which counts as no code: nothing answers it unless it's a known offense line.
+                store.codes.push({
+                  worldId,
+                  eventId: item.eventId,
+                  codebook: id,
+                  model: coder.model.name,
+                  code: "",
+                  why: `The coder failed on it ${tries} times.`,
+                  unclear: true,
+                  quotes: [item.eventId],
+                });
+                log(
+                  `${key}: one person's words couldn't be coded after ${tries} tries (${why}). Marked unclear.`,
+                );
+              } else {
+                coded = false;
+                log(
+                  `${key}: people's words couldn't be coded (${why}). Its residents wait this pass.`,
+                );
+                break;
+              }
+            }
           }
+          await save();
         }
 
         // The plan's removal: from its time, by the world's clock, its residents are quiet for good.
@@ -505,7 +544,9 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
             if (member.record.pausedAt === undefined) {
               member.record.pausedAt = removedAt;
               gate.pause(member.record.seatId);
-              log(`${key}/${member.record.username} is quiet: removed by the plan`);
+              log(
+                `${key}/${member.record.username} is quiet: removed by the plan from day ${frozen.plan.removal?.atDay ?? "?"}`,
+              );
               marked = true;
             }
           }

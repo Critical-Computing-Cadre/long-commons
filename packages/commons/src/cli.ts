@@ -25,7 +25,7 @@ import { objectorMind } from "./minds/objector.ts";
 import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
-import { offenseTest, thresholdMind } from "./minds/threshold.ts";
+import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import type { ModelRef } from "./plan/schema.ts";
 import { formatTable, table } from "./plan/table.ts";
@@ -125,6 +125,22 @@ async function measure(
   io: Io,
   codebooks: CodebookFile[] = [],
 ): Promise<void> {
+  // A norms line with human worlds is measured by the codebook its objectors acted on.
+  const planned = store.frozen.codebook;
+  if (planned && store.frozen.plan.copies.human > 0) {
+    const ours = codebookId(planned);
+    const other = codebooks.find(
+      (each) => each.unit === "people-writing" && codebookId(each) !== ours,
+    );
+    if (other) {
+      throw new Stop(
+        `The objectors acted on ${ours}, so this run is measured by it. ${codebookId(other)} is another codebook: leave out --codebook, or give that one.`,
+      );
+    }
+    if (!codebooks.some((each) => each.unit === "people-writing")) {
+      codebooks = [...codebooks, planned];
+    }
+  }
   /** A coder's codes for the codebook of this unit, if one was given and the run has its codes. */
   const codesFor = (unit: CodebookFile["unit"]) => {
     const codebook = codebooks.find((each) => each.unit === unit);
@@ -571,7 +587,10 @@ function residentMind(
       written: rules.written,
       comments: rules.asReply > 0,
       ...(codebook && frozen.plan.copies.human > 0
-        ? { isOffense: offenseTest(store, lines, codebookId(codebook)) }
+        ? {
+            isOffense: offenseTest(store, lines, codebookId(codebook)),
+            answeredBefore: answeredBy(store),
+          }
         : {}),
     });
   }

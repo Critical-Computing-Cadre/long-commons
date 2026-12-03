@@ -170,8 +170,12 @@ After the run, code the worlds with no objectors, then measure:
 
 ```sh
 pnpm commons code runs/pilot-1 --codebook examples/norms-tipping/codebooks/norms.yaml --yes
-pnpm commons measure runs/pilot-1 --codebook examples/norms-tipping/codebooks/norms.yaml
+pnpm commons measure runs/pilot-1
 ```
+
+`measure` counts by the plan's codebook, the one the objectors acted on, and refuses another
+version of it. A post the coder failed on three times is recorded as unclear, and counted as no
+code.
 
 `code` uses the plan's coder for the plan's codebook, and refuses another. Check the coder against
 two people (`sample`, `agreement`) before trusting the measure.

@@ -18,16 +18,24 @@ write. The norms measures counted only stand-ins as people, so a human world had
   - Before a world's residents take their turns, the runner codes that world's new participant
     posts and replies, through the same `codeRun` as `code`, into `codes.jsonl`.
   - The coder's spend counts toward budgets.
-  - If the coder fails, the residents wait that pass, so nothing is answered that wasn't coded.
+  - The world's record is read first, so a post or a withdrawal since the last reading reaches the
+    coder and the residents.
+  - If the coder fails, the residents wait that pass, so nothing is answered that wasn't coded. A
+    post the coder fails on three times is recorded as unclear, which counts as no code, and the
+    world goes on.
 - **Objectors answer by the codes, by the measure's own rule.** An offense is a post coded
   `offense`. One the coder didn't code (the cast's, a scheduled violation) is an offense if it's
   a known offense line.
   - This is `normRows`' rule, so the objectors act on exactly what the measure counts.
   - The objector is still the script: it answers each offense once, with a fixed objection line or
     a disapproval. `--minds model` is refused for objector residents.
+  - What it answered before a restart is read from the record, so it answers nothing twice.
+  - An unclear code counts as none, in the objectors' rule as in `measure`'s.
 - **`code` after a run keeps to the plan's coder** for the plan's codebook, so one measure's worlds
   aren't coded by different models. It fills in the worlds with no residents, which aren't coded
   during the run.
+- **`measure` counts a human norms run by the plan's codebook** when none is given, and refuses
+  another version of it.
 - **Removal reaches human worlds.** The plan's `removal` chooses human worlds as it chooses
   simulated ones. At `pauseResidentsAt`, by the world's clock, their residents are quiet for the
   rest of the world. Their members' `pausedAt` is set as in simulation. `unpause` can't undo it.
