@@ -233,6 +233,11 @@ export class RunStore {
   checks: CheckRecord[] = [];
   amendments: AmendmentRecord[] = [];
   decisions: DecisionRecord[] = [];
+  /**
+   * How many times a read has removed or wiped something: a withdrawal, or something removed on
+   * the platform. The database place cleans up old row versions after a save that follows one.
+   */
+  forgotten = 0;
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -288,6 +293,7 @@ export class RunStore {
     }
     // What a wiped event said is gone too: what quoted it is emptied as for a withdrawal.
     for (const id of wipedNow) removed.add(id);
+    if (removed.size > 0 || leaving.length > 0) this.forgotten += 1;
     // A code of their words keeps its category and loses the model's reason, which may quote them.
     this.codes = this.codes.map((code) =>
       removed.has(code.eventId) || (code.quotes ?? []).some((id) => removed.has(id))
