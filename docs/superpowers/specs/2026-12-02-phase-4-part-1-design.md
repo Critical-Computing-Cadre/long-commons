@@ -22,7 +22,7 @@ and part 3 (the admin app live, then the pilot) build on it.
     world has closed.
 - **Batches.** `batches: N` splits each arm's human copies over N batches.
   - Every batch has every arm, where the copies allow it.
-  - Batch *n* opens `batchEveryHours` after batch *n* − 1.
+  - Batch _n_ opens `batchEveryHours` after batch _n_ − 1.
   - Each batch gets its own join link, with the plan's `fill` rule.
   - The worlds of a batch are made when the batch is near opening, not all at launch, so a batch
     that's weeks away doesn't sit on the platform.
@@ -102,7 +102,7 @@ Dominic picked A, and opening times from the plan's start date.
   - the new field: `batchEveryHours`, a number ≥ 0, needed when `batches` > 1;
   - the new commands: `launch` and `resume`;
   - the file: `state.json`.
-- **Spreading copies over batches:** copy *c* of an arm goes to batch ⌈c · batches / copies⌉, so
+- **Spreading copies over batches:** copy _c_ of an arm goes to batch ⌈c · batches / copies⌉, so
   batches are as even as the copies allow. Every row of the table and of the export carries its
   batch.
 - **How far ahead a batch's worlds are made:** at most an hour before it opens. The batch's link is

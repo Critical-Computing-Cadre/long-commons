@@ -1,4 +1,5 @@
 ---
+
 type: note
 project: Long Commons
 status: draft
@@ -74,6 +75,7 @@ there is binding.
 ### Task 1: Batches in the plan, the table and the export
 
 **Files:**
+
 - Modify:
   - `packages/commons/src/plan/schema.ts`: `batchEveryHours`, and the comment on `batches`.
   - `packages/commons/src/plan/load.ts`: the checks.
@@ -87,6 +89,7 @@ there is binding.
   - `packages/commons/src/export/export.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `WorldRow.batch?: number`, set only on human rows, counted from 1.
   - The plan field `batchEveryHours: number` (≥ 0, default 0).
@@ -115,8 +118,8 @@ there is binding.
   - In `export.test.ts`, `the export's batch is the world's, blank for a world in none`.
 
 - [ ] **Step 2: Run them and watch them fail.**
-  Run: `pnpm vitest run packages/commons/src/plan packages/commons/src/export`
-  Expected: the new tests fail (no `batch`, no such problems).
+      Run: `pnpm vitest run packages/commons/src/plan packages/commons/src/export`
+      Expected: the new tests fail (no `batch`, no such problems).
 
 - [ ] **Step 3: Implement.**
   - The schema field and the load checks.
@@ -127,18 +130,20 @@ there is binding.
   - Remove the "aren't built yet" warning.
 
 - [ ] **Step 4: Run them and watch them pass, then the whole suite.**
-  Run: `pnpm vitest run packages/commons/src/plan packages/commons/src/export && pnpm test`
-  Expected: PASS.
+      Run: `pnpm vitest run packages/commons/src/plan packages/commons/src/export && pnpm test`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**: `Human worlds come in batches, each opening on the plan's schedule`.
 
 ### Task 2: Saving a run safely
 
 **Files:**
+
 - Modify: `packages/commons/src/store.ts` (`writeRun`).
 - Test: `packages/commons/src/store.test.ts`.
 
 **Interfaces:**
+
 - Produces:
   - `export async function writeSafely(path: string, text: string): Promise<void>` in `store.ts`.
     It writes `<path>.<pid>.tmp`, then renames it onto `path`.
@@ -157,24 +162,26 @@ there is binding.
     and a rejected promise.
 
 - [ ] **Step 2: Run them and watch them fail.**
-  Run: `pnpm vitest run packages/commons/src/store.test.ts`
-  Expected: the concurrent-read test fails (ENOENT while `record/` is removed), and the others fail
-  because `writeSafely` doesn't exist.
+      Run: `pnpm vitest run packages/commons/src/store.test.ts`
+      Expected: the concurrent-read test fails (ENOENT while `record/` is removed), and the others fail
+      because `writeSafely` doesn't exist.
 
 - [ ] **Step 3: Implement `writeSafely`, and use it in `writeRun`.**
 
 - [ ] **Step 4: Run them and watch them pass, then `pnpm test`.**
-  Expected: PASS.
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**: `A run is saved a file at a time, so a reader or a crash never sees half of it`.
 
 ### Task 3: Act ids that carry the run's life
 
 **Files:**
+
 - Modify: `packages/commons/src/gate/gate.ts`.
 - Test: `packages/commons/src/gate/gate.test.ts`.
 
 **Interfaces:**
+
 - Produces:
   - `createGate` takes `life?: number`, default 1.
   - An act's `clientId` is `` `${seat.id}-${life}-${String(calls).padStart(6, "0")}` ``.
@@ -191,19 +198,20 @@ there is binding.
     is refused by the mandate's rate.
 
 - [ ] **Step 2: Run them and watch them fail.**
-  Run: `pnpm vitest run packages/commons/src/gate`
-  Expected: one post in the record (the same client id), and the second act allowed.
+      Run: `pnpm vitest run packages/commons/src/gate`
+      Expected: one post in the record (the same client id), and the second act allowed.
 
 - [ ] **Step 3: Implement.**
 
 - [ ] **Step 4: Run them and watch them pass, then `pnpm test`.**
-  Expected: PASS.
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**: `The gate's act ids carry the run's life, and a seat let in again keeps its count`.
 
 ### Task 4: The runner, its state, and launch
 
 **Files:**
+
 - Create:
   - `packages/commons/src/worlds/state.ts`
   - `packages/commons/src/worlds/runner.ts`
@@ -215,6 +223,7 @@ there is binding.
     keeps calling it.
 
 **Interfaces:**
+
 - Consumes:
   - Task 1's `WorldRow.batch` and human times;
   - Task 2's `writeSafely` and `writeRun`;
@@ -227,7 +236,10 @@ export interface RunState {
   life: number;
   mode: "live" | "human";
   batches: {
-    batch: number; opensAt: string; arrivalsCloseAt: string; closesAt: string;
+    batch: number;
+    opensAt: string;
+    arrivalsCloseAt: string;
+    closesAt: string;
     status: "waiting" | "made" | "skipped";
     joinLink: string | null;
   }[];
@@ -249,26 +261,33 @@ export async function saveState(dir: string, state: RunState): Promise<void>; //
 export async function takeLock(dir: string, pid?: number): Promise<() => Promise<void>>;
 ```
 
-  - `takeLock` writes `run.lock` holding the process id. It refuses with
-    `Another process (<pid>) is running this run. Stop it first.` when that pid is alive
-    (`process.kill(pid, 0)`), and takes over a stale lock. It returns the release function.
+- `takeLock` writes `run.lock` holding the process id. It refuses with
+  `Another process (<pid>) is running this run. Stop it first.` when that pid is alive
+  (`process.kill(pid, 0)`), and takes over a stale lock. It returns the release function.
 - Produces, in `runner.ts`:
 
 ```ts
 export async function runWorlds(opts: {
-  frozen: FrozenPlan; client: CommonsClient; store: RunStore;
-  minds: { resident: Mind }; dir: string; state: RunState;
-  policy?: PolicyEngine; content?: ContentCheck;
-  now?: () => Date; wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
-  signal?: AbortSignal; log?: (line: string) => void;
+  frozen: FrozenPlan;
+  client: CommonsClient;
+  store: RunStore;
+  minds: { resident: Mind };
+  dir: string;
+  state: RunState;
+  policy?: PolicyEngine;
+  content?: ContentCheck;
+  now?: () => Date;
+  wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  signal?: AbortSignal;
+  log?: (line: string) => void;
   /** Called once a batch's link is made. */
   onLink?: (batch: { batch: number; joinLink: string; opensAt: string; closesAt: string }) => void;
 }): Promise<{ stillOpen: string[]; lost: string[]; skipped: number[] }>;
 export function newState(frozen: FrozenPlan, mode: "live" | "human", now: Date): RunState;
 ```
 
-  - `newState` for `live` is one batch, opening `leadSeconds` after `now`, with the live times.
-  - `newState` for `human` is one batch per batch number, with the table's times.
+- `newState` for `live` is one batch, opening `leadSeconds` after `now`, with the live times.
+- `newState` for `human` is one batch per batch number, with the table's times.
 - The runner's behaviour:
   - **Making a batch.** A batch is made when the machine's `now()` is within an hour of its
     `opensAt`, or at once for live. For each world, then each resident index not yet in
@@ -298,9 +317,9 @@ export function newState(frozen: FrozenPlan, mode: "live" | "human", now: Date):
   options and results as today plus `dir`.
 
 - [ ] **Step 1: Write the failing tests.** All in `runner.test.ts`, on a human copy of the example
-  plan (`copies: { simulated: 0, human: 2 }`, `batches: 2`, `batchEveryHours: 24`, `days: 2`,
-  `start` 2 hours after the test clock). Use the `setUp` pattern from `live.test.ts`, with a temp
-  `dir`.
+      plan (`copies: { simulated: 0, human: 2 }`, `batches: 2`, `batchEveryHours: 24`, `days: 2`,
+      `start` 2 hours after the test clock). Use the `setUp` pattern from `live.test.ts`, with a temp
+      `dir`.
   - `launch makes each batch within an hour of its opening, with a link each`. Batch 2's worlds
     don't exist on the platform until its hour. `onLink` fires twice, with different links.
   - `residents take turns every everyHours of the world's clock, and only residents are seated`.
@@ -317,31 +336,35 @@ export function newState(frozen: FrozenPlan, mode: "live" | "human", now: Date):
   - Keep every test in `live.test.ts` passing. They pass a temp `dir` now.
 
 - [ ] **Step 2: Run them and watch them fail.**
-  Run: `pnpm vitest run packages/commons/src/worlds`
-  Expected: the new tests fail (no `runner.ts`). The live tests still pass.
+      Run: `pnpm vitest run packages/commons/src/worlds`
+      Expected: the new tests fail (no `runner.ts`). The live tests still pass.
 
 - [ ] **Step 3: Implement `state.ts`, then `runner.ts`.** Move the loop out of `live.ts`, and point
-  `runLive` at it.
+      `runLive` at it.
 
 - [ ] **Step 4: Run them and watch them pass, then `pnpm test`.**
-  Expected: PASS, the live tests included.
+      Expected: PASS, the live tests included.
 
 - [ ] **Step 5: Commit**: `One runner for real-time worlds: batches, saving as it goes, and a note before each make`.
 
 ### Task 5: Resume
 
 **Files:**
+
 - Modify: `packages/commons/src/worlds/runner.ts`.
 - Test: `packages/commons/src/worlds/runner.test.ts`.
 
 **Interfaces:**
+
 - Produces:
 
 ```ts
-export async function resumeRun(opts: Omit<Parameters<typeof runWorlds>[0], "store" | "state" | "frozen"> & {
-  /** What the operator found for an unanswered make: nothing made, or the id it got. */
-  making?: { madeNothing: true } | { made: string };
-}): Promise<Awaited<ReturnType<typeof runWorlds>>>;
+export async function resumeRun(
+  opts: Omit<Parameters<typeof runWorlds>[0], "store" | "state" | "frozen"> & {
+    /** What the operator found for an unanswered make: nothing made, or the id it got. */
+    making?: { madeNothing: true } | { made: string };
+  },
+): Promise<Awaited<ReturnType<typeof runWorlds>>>;
 export class Unsure extends Error {} // an unanswered make, with no word from the operator
 ```
 
@@ -362,8 +385,8 @@ export class Unsure extends Error {} // an unanswered make, with no word from th
   8. Calls `runWorlds`, which carries on making whatever is missing.
 
 - [ ] **Step 1: Write the failing tests.** These are on the Task 4 setup. Stop the run with the
-  abort signal, or by throwing from a wrapped client, then `resumeRun` on the same `dir` and
-  platform.
+      abort signal, or by throwing from a wrapped client, then `resumeRun` on the same `dir` and
+      platform.
   - `a resumed run makes nothing again and carries on`: stop after batch 1 is made. Resume. Batch 1
     keeps its worlds and seats (same ids), and batch 2 is made in its hour.
   - `a resumed run's acts happen`: the first post after resuming is in the record.
@@ -382,19 +405,20 @@ export class Unsure extends Error {} // an unanswered make, with no word from th
   - `a live run resumes too`: one live world, stopped and resumed.
 
 - [ ] **Step 2: Run them and watch them fail.**
-  Run: `pnpm vitest run packages/commons/src/worlds/runner.test.ts`
-  Expected: the new tests fail (no `resumeRun`).
+      Run: `pnpm vitest run packages/commons/src/worlds/runner.test.ts`
+      Expected: the new tests fail (no `resumeRun`).
 
 - [ ] **Step 3: Implement.**
 
 - [ ] **Step 4: Run them and watch them pass, then `pnpm test`.**
-  Expected: PASS.
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**: `A stopped run picks up where it was, and asks rather than guesses about an unanswered make`.
 
 ### Task 6: Restarting by itself, and telling someone when it's stuck
 
 **Files:**
+
 - Create:
   - `packages/commons/src/worlds/status.ts`
   - `packages/commons/src/worlds/status.test.ts`
@@ -402,6 +426,7 @@ export class Unsure extends Error {} // an unanswered make, with no word from th
 - Modify: `packages/commons/src/worlds/runner.ts`, so `Unsure` carries an exit code.
 
 **Interfaces:**
+
 - Consumes Task 4's `RunState` (`alive`, `finished`, `making`) and the lock file.
 - Produces:
 
@@ -411,8 +436,15 @@ export type Health =
   | { state: "finished" }
   | { state: "waiting-for-you"; why: string } // an unanswered make, or a stop with no lock held
   | { state: "quiet"; alive: string | null; minutes: number }; // no sign of life for too long
-export async function health(dir: string, opts: { now: Date; quietMinutes: number }): Promise<Health>;
-export async function alert(url: string, text: string, fetch?: typeof globalThis.fetch): Promise<void>;
+export async function health(
+  dir: string,
+  opts: { now: Date; quietMinutes: number },
+): Promise<Health>;
+export async function alert(
+  url: string,
+  text: string,
+  fetch?: typeof globalThis.fetch,
+): Promise<void>;
 export function systemdUnit(opts: { dir: string; command: string; user: string }): string;
 export const NEEDS_A_PERSON = 3; // resume's exit code when it stops with Unsure
 ```
@@ -441,19 +473,20 @@ export const NEEDS_A_PERSON = 3; // resume's exit code when it stops with Unsure
   - `the systemd unit restarts the run, except when it needs a person`.
 
 - [ ] **Step 2: Run them and watch them fail.**
-  Run: `pnpm vitest run packages/commons/src/worlds/status.test.ts`
-  Expected: fail (no module).
+      Run: `pnpm vitest run packages/commons/src/worlds/status.test.ts`
+      Expected: fail (no module).
 
 - [ ] **Step 3: Implement.**
 
 - [ ] **Step 4: Run them and watch them pass, then `pnpm test`.**
-  Expected: PASS.
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**: `A run says whether it's healthy, alerts a webhook when it isn't, and comes with a service that restarts it`.
 
 ### Task 7: The commands, an ADR and the docs
 
 **Files:**
+
 - Modify:
   - `packages/commons/src/cli.ts`
   - `packages/commons/src/cli.test.ts`
@@ -466,6 +499,7 @@ export const NEEDS_A_PERSON = 3; // resume's exit code when it stops with Unsure
   - `docs/guides/the-admin-app.md`: one line, that a run being written is read whole.
 
 **Interfaces:**
+
 - Consumes `launchHuman`, `resumeRun`, `Unsure` and `runLive`.
 - Produces the commands:
   - `launch <plan> --out <dir> [--yes] [--minds script|model] [--platform-url <url>]
@@ -503,8 +537,8 @@ export const NEEDS_A_PERSON = 3; // resume's exit code when it stops with Unsure
   - `resume of a folder with no state.json says it isn't a run made by launch or live`.
 
 - [ ] **Step 2: Run them and watch them fail.**
-  Run: `pnpm vitest run packages/commons/src/cli.test.ts`
-  Expected: the new tests fail (unknown command).
+      Run: `pnpm vitest run packages/commons/src/cli.test.ts`
+      Expected: the new tests fail (unknown command).
 
 - [ ] **Step 3: Implement the commands and the USAGE lines.**
 
@@ -535,7 +569,7 @@ export const NEEDS_A_PERSON = 3; // resume's exit code when it stops with Unsure
   - The roadmap marks Phase 4 part 1 done and lists parts 2 and 3.
 
 - [ ] **Step 6: Run the full check.**
-  Run: `pnpm check && pnpm typecheck && pnpm test`
-  Expected: all pass.
+      Run: `pnpm check && pnpm typecheck && pnpm test`
+      Expected: all pass.
 
 - [ ] **Step 7: Commit**: `launch and resume: human worlds for days, in batches, from the command line`.
