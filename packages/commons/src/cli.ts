@@ -32,11 +32,11 @@ import { formatTable, table } from "./plan/table.ts";
 import { warnings } from "./plan/warnings.ts";
 import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
 import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
+import { controlProblem, pricesMissing } from "./worlds/checks.ts";
 import { type ControlChange, changeControls } from "./worlds/controls.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 import { prepareRun, resumeRun, startRun, Unsure } from "./worlds/runner.ts";
-import { unpriced } from "./worlds/spend.ts";
 import { hasState, lockHolder, readState } from "./worlds/state.ts";
 import {
   alert,
@@ -685,7 +685,7 @@ function safety(
 } {
   const { plan } = frozen;
   if (plan.budgets) {
-    const [missing] = pricesMissing(frozen, flags, io);
+    const [missing] = pricesMissing(frozen, flags);
     if (missing !== undefined) {
       throw new Stop(`${missing} has no price in the plan, and budgets are in dollars.`);
     }
@@ -706,32 +706,6 @@ function safety(
       ? { coder: { model: modelFor(coder, io.env), codebook: frozen.codebook } }
       : {}),
   };
-}
-
-/** The models a run would call, with these flags, that the plan gives no price. */
-function pricesMissing(
-  frozen: FrozenPlan,
-  flags: { minds?: string; "content-check"?: string; "base-url"?: string },
-  io: Io,
-): string[] {
-  const { plan } = frozen;
-  {
-    const names: string[] = [];
-    if ((flags.minds ?? "script") === "model" && frozen.residents.model) {
-      names.push(frozen.residents.model.name);
-    }
-    const flag = flags["content-check"];
-    if (flag !== undefined && flag !== "script") {
-      const found = judgeModel(flag, flags["base-url"], io.env);
-      if (found?.ref) names.push(found.ref.name);
-    } else if (flag === undefined && plan.residents.contentCheck?.model) {
-      names.push(plan.residents.contentCheck.model.name);
-    }
-    if (plan.checker) names.push(plan.checker.model.name);
-    // The coder codes people's words during a norms line's human worlds.
-    if (plan.norms?.coder && plan.copies.human > 0) names.push(plan.norms.coder.name);
-    return unpriced(names, plan.prices);
-  }
 }
 
 /** How to carry a stopped run on: `resume`, except on the fake platform, whose worlds are gone. */
@@ -960,45 +934,23 @@ async function switches(
   if (command === "budget" && flags.resident !== undefined) {
     throw new Stop("A budget is for a world or the line, not a resident.");
   }
-  const rows = table(frozen).filter((row) => row.mode === state.mode);
-  const worldOf = (key: string) => {
-    const row = rows.find((each) => each.key === key);
-    if (!row) throw new Stop(`This run has no world ${key}.`);
-    return row;
-  };
   let level: ControlChange["level"] = "line";
   let target = "";
   if (flags.world !== undefined) {
     level = "world";
-    target = worldOf(flags.world).key;
+    target = flags.world;
   } else if (flags.resident !== undefined) {
     level = "resident";
-    const [key = "", username = ""] = flags.resident.split("/");
-    const row = worldOf(key);
-    const names = new Set([
-      ...Array.from(
-        { length: row.residents },
-        (_, index) => `${frozen.residents.name}-${index + 1}`,
-      ),
-      ...Object.values(state.seats[key] ?? {}).map((seat) => seat.username),
-    ]);
-    if (!names.has(username)) throw new Stop(`${key} has no resident ${username}.`);
-    target = `${key}/${username}`;
+    target = flags.resident;
   }
-  let dollars: number | undefined;
-  if (command === "budget") {
-    dollars = Number(amount);
-    if (amount === undefined || !Number.isFinite(dollars) || dollars < 0) {
-      throw new Stop("A budget is a number of dollars, such as 30.");
-    }
-    // A budget the run can't count would never stop anyone.
-    const [missing] = pricesMissing(frozen, state.flags ?? {}, io);
-    if (missing !== undefined) {
-      throw new Stop(
-        `${missing} has no price in the plan, so a budget couldn't count its calls. Give the plan prices, and launch it again.`,
-      );
-    }
-  }
+  const dollars = command === "budget" ? Number(amount ?? Number.NaN) : undefined;
+  const problem = controlProblem(frozen, state, {
+    what: command,
+    level,
+    target,
+    ...(dollars !== undefined ? { dollars } : {}),
+  });
+  if (problem !== null) throw new Stop(problem);
   await changeControls(dir, {
     at: new Date().toISOString(),
     by: flags.by ?? io.env.USER ?? "someone",

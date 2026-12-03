@@ -10,6 +10,7 @@ export * from "./plan/load.ts";
 export * from "./plan/schema.ts";
 export * from "./plan/table.ts";
 export * from "./store.ts";
+export * from "./worlds/checks.ts";
 export * from "./worlds/controls.ts";
 export * from "./worlds/live.ts";
 export * from "./worlds/manager.ts";

@@ -787,3 +787,13 @@ test("review.csv is written every pass, with decisions made meanwhile", async ()
   const line = review.split("\n").find((each) => each.includes(item.split("/")[0] ?? "?"));
   expect(line).toContain("upheld");
 });
+
+test("the runner saves each world's state and clock as it last saw them", async () => {
+  const { launch, dir } = await setUp();
+  await launch();
+  const state = await readState(dir);
+  for (const key of Object.keys(state.worlds)) {
+    expect(state.seen?.[key]?.state, key).toBe("closed");
+    expect(Date.parse(state.seen?.[key]?.now ?? "")).toBeGreaterThan(T0);
+  }
+});

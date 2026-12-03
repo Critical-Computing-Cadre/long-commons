@@ -466,6 +466,8 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
         if (!seen) continue;
         const now = new Date(seen.now);
         nows.set(worldId, now);
+        // What the admin app shows of a world: what the runner last saw, never asked again.
+        state.seen = { ...state.seen, [key]: { state: seen.state, now: seen.now } };
         const opens = Date.parse(each.world.opensAt);
         const taken = state.taken[key] ?? [];
 
