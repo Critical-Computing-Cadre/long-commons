@@ -45,7 +45,8 @@ docker compose exec -e DATABASE_OWNER_URL=postgres://commons:<POSTGRES_PASSWORD>
   --slug my-lab --name "My lab" --email you@example.org --person "Your name" --adopt-local
 ```
 
-Or say `--leave-local` to keep them where they are, reached with `--lab local`.
+Or say `--leave-local` to keep them where they are, reached with `--lab local`, and move them
+later with `lab adopt-local my-lab` (as the owner, the same way).
 
 ## Add people
 
@@ -155,7 +156,8 @@ ssh -L 5190:127.0.0.1:5190 <server>
 ```
 
 or through a private network such as Tailscale, or behind a proxy that serves it over HTTPS and
-passes on the client's address in `X-Forwarded-For`. With HTTPS in front, set `HOSTED=true` in
+adds the client's address to the end of `X-Forwarded-For` (nginx's `$proxy_add_x_forwarded_for`
+does). The limit on sign-in tries counts that last address. With HTTPS in front, set `HOSTED=true` in
 `.env`: the sign-in cookie is then sent over HTTPS only, and labs can apply to use your Long
 Commons, for an operator to approve (`account operator <email>` makes you one). If the app is published on a port other than 5190,
 set `COMMONS_PORT` in `.env`, so it answers to that port: it refuses any address it wasn't told.

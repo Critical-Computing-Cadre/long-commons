@@ -119,6 +119,8 @@ On the server, with `DATABASE_URL` set. A new password is printed once, to pass 
 - **`lab setup --slug <lab> --name <name> --email <email> --person <name>`** makes an approved lab
   and its first owner. If there are runs from before labs, add `--adopt-local` to move them in (as
   `DATABASE_OWNER_URL`), or `--leave-local` to keep them under `--lab local`.
+- **`lab adopt-local <lab>`** moves the runs from before labs into a lab that's there already, as
+  `DATABASE_OWNER_URL`.
 - **`lab add <lab> --email <email> --person <name> [--role owner|editor|viewer]`** adds someone,
   making their account if it's new. A viewer by default.
 - **`lab list`** lists the labs and whether each is approved.

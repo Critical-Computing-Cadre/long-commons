@@ -17,6 +17,12 @@ export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 export class AccountProblem extends Error {}
 
 function checkSlug(slug: string): void {
+  // Runs from before there were labs are in `local`: a lab named so would hold them unapproved.
+  if (slug === "local") {
+    throw new AccountProblem(
+      `"local" is kept for runs from before there were labs: choose another name for the lab.`,
+    );
+  }
   if (!SLUG.test(slug)) {
     throw new AccountProblem(
       `${JSON.stringify(slug)} isn't a lab's name: use lower-case letters, digits, '.', '_' and '-', up to 100 characters.`,

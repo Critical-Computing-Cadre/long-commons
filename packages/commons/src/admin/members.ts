@@ -1,5 +1,5 @@
 import type { Connection } from "@long-commons/db";
-import { Hono } from "hono";
+import { type Context, Hono, type Next } from "hono";
 import { z } from "zod";
 import { AccountProblem, addMember, members, removeMember, setRole } from "../accounts/index.ts";
 import type { AdminEnv } from "./signin.ts";
@@ -18,18 +18,21 @@ const Change = z.strictObject({ role: Role });
  */
 export function memberRoutes(conn: Connection): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
-  app.use("/members/*", async (c, next) => {
+  const ownersOnly = async (c: Context<AdminEnv>, next: Next) => {
     if (c.get("membership").role !== "owner") {
       return c.json({ error: "Only a lab's owners manage its members." }, 403);
     }
-    await next();
-  });
-  app.use("/members", async (c, next) => {
-    if (c.get("membership").role !== "owner") {
-      return c.json({ error: "Only a lab's owners manage its members." }, 403);
+    // A suspended lab's members stay as they are until it's reinstated.
+    if (c.req.method !== "GET" && c.get("membership").status !== "approved") {
+      return c.json(
+        { error: `${c.get("membership").slug} is suspended: its members can't change.` },
+        403,
+      );
     }
     await next();
-  });
+  };
+  app.use("/members", ownersOnly);
+  app.use("/members/*", ownersOnly);
 
   /** A person's mistake is a 400 with what was wrong. */
   const handled = async (work: () => Promise<Response>) => {

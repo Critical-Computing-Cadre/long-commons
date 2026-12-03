@@ -62,7 +62,7 @@ const TOO_MANY = "Too many attempts. Please wait a minute and try again.";
 /**
  * Signing in and out, applying (hosted only), `me`, and the operator's page, under `/api`. Tries
  * at signing in and applying are limited by the client's address: behind the hosted proxy, the
- * first address it forwards; otherwise the socket's own.
+ * last address in X-Forwarded-For, which that proxy added; otherwise the socket's own.
  */
 export function signInRoutes({
   conn,
@@ -77,7 +77,9 @@ export function signInRoutes({
 
   const addressOf = (c: Context): string => {
     if (hosted) {
-      const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+      // The last address is the one the proxy in front added. Any before it came from the client,
+      // who could send a new one on every try.
+      const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
       if (forwarded) return forwarded;
     }
     try {

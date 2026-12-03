@@ -259,3 +259,21 @@ test("an approved lab's save sets when the run was last saved", async () => {
   await owner.close();
   expect(Number.isNaN(Date.parse(String(row?.saved)))).toBe(false);
 });
+
+test("a pending lab's files and decisions are refused too, and mayRun says why before anything runs", async () => {
+  const lab = await labIn("pending");
+  const place = databasePlace(connect(), { lab, name: "who-1" });
+  const refused = `${lab} is waiting for approval. Nothing was saved.`;
+  await expect(place.writeText("state.json", "{}")).rejects.toThrow(refused);
+  await expect(place.appendText("alerts.jsonl", "x\n")).rejects.toThrow(refused);
+  await expect(
+    place.appendDecision({ item: "e/m", decision: "upheld", note: "", by: "Ana", at: "t" }),
+  ).rejects.toThrow(refused);
+  await expect(place.mayRun?.()).rejects.toThrow(refused);
+  expect(await place.readText("state.json")).toBeNull();
+  // The name isn't held by anything left behind.
+  const owner = createDb(made.ownerUrl);
+  const left = await owner.sql`select 1 from runs where lab = ${lab}`;
+  await owner.close();
+  expect(left).toHaveLength(0);
+});

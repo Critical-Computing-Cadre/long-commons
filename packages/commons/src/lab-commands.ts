@@ -9,7 +9,7 @@ import {
   setOperator,
   setUpLab,
 } from "./accounts/index.ts";
-import { adoptLocal, LOCAL_LAB, localRuns, openConnection } from "./place/open.ts";
+import { adoptLocal, checkOwner, LOCAL_LAB, localRuns, openConnection } from "./place/open.ts";
 
 /** The flags these commands read. */
 export interface LabFlags {
@@ -86,6 +86,8 @@ export async function labCommand(
           "--adopt-local needs DATABASE_OWNER_URL: moving runs between labs is the database owner's to do.",
         );
       }
+      // Checked first, so a wrong login leaves no lab behind without its runs.
+      if (flags["adopt-local"] && ownerUrl) await checkOwner(ownerUrl);
       const { password } = await setUpLab(conn, {
         slug,
         name: flags.name as string,
@@ -115,6 +117,21 @@ export async function labCommand(
       out(passwordLine(password));
       return;
     }
+    case "adopt-local": {
+      if (!target) throw new AccountProblem("commons lab adopt-local needs the lab.");
+      const ownerUrl = env.DATABASE_OWNER_URL;
+      if (!ownerUrl) {
+        throw new AccountProblem(
+          "lab adopt-local needs DATABASE_OWNER_URL: moving runs between labs is the database owner's to do.",
+        );
+      }
+      if (!(await listLabs(conn)).some((lab) => lab.slug === target)) {
+        throw new AccountProblem(`There's no lab ${target}.`);
+      }
+      const moved = await adoptLocal(ownerUrl, target);
+      out(`Moved ${moved} run${moved === 1 ? "" : "s"} from ${LOCAL_LAB} into ${target}.`);
+      return;
+    }
     case "list": {
       const labs = await listLabs(conn);
       if (labs.length === 0) out("There are no labs yet. Run commons lab setup.");
@@ -133,6 +150,8 @@ export async function labCommand(
       return;
     }
     default:
-      throw new AccountProblem("commons lab is setup, add, list, approve, suspend or reinstate.");
+      throw new AccountProblem(
+        "commons lab is setup, add, adopt-local, list, approve, suspend or reinstate.",
+      );
   }
 }

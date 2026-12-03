@@ -31,7 +31,8 @@ Dominic chose (2026-12-03):
 - **A session is a cookie,** `commons_session`, `HttpOnly` and `SameSite=Lax`, and `Secure` on a
   hosted Long Commons. It lasts 14 days. The database keeps only the SHA-256 of its token.
   Resetting a password ends all of that account's sessions. Signing in and applying are limited to
-  10 tries an address a minute.
+  10 tries an address a minute. Hosted, the address is the last in `X-Forwarded-For`, the one the
+  proxy in front added; any before it came from the client.
 - **Postgres keeps each lab's rows apart.** Every run table has row-level security, with a policy
   that a row's `lab` is the transaction's `app.lab`. The database place opens every read and save
   with `set_config('app.lab', <lab>, true)`. The `true` ends the setting with the transaction, so
@@ -49,21 +50,27 @@ Dominic chose (2026-12-03):
   `plans/<lab>/`. Run folders work as before, with no sign-in, on this computer only.
 - **Hosted and self-hosted, one codebase,** as Truman (Truman ADR 70):
   - `HOSTED=true` lets a lab apply from the sign-in page. That makes a pending lab with the
-    applicant as its owner. An operator approves it on the Operator page, which shows each lab's
+    applicant as its owner. Until it's approved, its members can sign in and nothing more: its
+    runs, plans and members are refused. No lab may be called `local`. An operator approves it on the Operator page, which shows each lab's
     application, owners and counts, and never a run.
   - Self-hosted, labs are made on the server with `commons lab setup`, approved from the start.
   - Operators are set on the server with `commons account operator`.
-- **A pending or suspended lab's runs don't save.** Every save checks its lab's status first, so a
-  run in a lab that's suspended stops at its next turn: "<lab> is suspended. Nothing was saved."
-  Its members can still sign in, read and export. Reinstating brings it back.
+- **A pending or suspended lab's runs don't save.** Every write checks its lab's status first, and
+  `simulate`, `live`, `launch` and `resume` check it before they start, so nothing is left behind
+  and nothing reaches the platform. A run in a lab that's suspended stops at its next turn: "<lab>
+  is suspended. Nothing was saved." Its members can still sign in, read and export, and its members
+  can't change. Reinstating brings it back.
 - **The command line names its lab.** `--lab`, else `COMMONS_LAB`, else the only lab, else `local`
   while there are no labs. With more than one, it refuses to guess and lists them.
 - **Runs from before labs** are in `local`. `commons lab setup --adopt-local` moves them into the
-  new lab, as the database's owner, all or none. `--leave-local` keeps them reachable with
+  new lab, as the database's owner, all or none; it checks the login owns the tables before it
+  makes the lab. `commons lab adopt-local <lab>` does the same for a lab that's there already. `--leave-local` keeps them reachable with
   `--lab local`. Setup refuses while `local` has runs and neither is said.
 - **The migration that turns this on stops a Long Commons from part 1**, which never names a lab.
   It says so (`-- stop-the-api:`), and the self-hosting guide's update steps let runs stop first.
 - **No email yet.** A password made on the server is printed once, for the operator to pass on.
+  So an approved lab's owner adds people by email, and can see whether an account is there
+  already. Labs are approved by the operator, so that's accepted until there are invitations.
 
 ## Alternatives
 

@@ -100,6 +100,37 @@ export async function resolveLab(conn: Connection, asked: string | undefined): P
   );
 }
 
+/** The reason a login can't move runs between labs: only the tables' owner sees every lab's rows. */
+const NOT_OWNER =
+  "DATABASE_OWNER_URL isn't the database's owner: moving runs between labs needs the login that owns the tables (POSTGRES_PASSWORD's, in compose). Nothing was changed.";
+
+async function mustOwn(conn: Connection): Promise<void> {
+  let owns = false;
+  try {
+    const [row] = await conn.sql<{ owns: boolean }[]>`
+      select exists (
+        select 1 from pg_tables where schemaname = 'public' and tablename = 'runs'
+          and tableowner = current_user
+      ) or (select rolsuper or rolbypassrls from pg_roles where rolname = current_user) as owns`;
+    owns = row?.owns === true;
+  } catch (error) {
+    throw new PlaceProblem(
+      `The database at DATABASE_OWNER_URL can't be reached: ${why(error)}. Nothing was changed.`,
+    );
+  }
+  if (!owns) throw new PlaceProblem(NOT_OWNER);
+}
+
+/** Checks, before anything is made, that a login can adopt `local`'s runs. */
+export async function checkOwner(ownerUrl: string): Promise<void> {
+  const owner = createDb(ownerUrl, { poolSize: 1 });
+  try {
+    await mustOwn(owner);
+  } finally {
+    await owner.close();
+  }
+}
+
 /**
  * Moves every run in `local` into a lab, as the database's owner: the app's login can't move a row
  * from one lab to another. All of it, or none: a run whose name the lab already has stops it.
@@ -108,6 +139,7 @@ export async function resolveLab(conn: Connection, asked: string | undefined): P
 export async function adoptLocal(ownerUrl: string, lab: string): Promise<number> {
   const owner = createDb(ownerUrl, { poolSize: 1 });
   try {
+    await mustOwn(owner);
     return (await owner.sql.begin(async (tx) => {
       const clash = await tx<{ name: string }[]>`
         select name from runs where lab = ${LOCAL_LAB}

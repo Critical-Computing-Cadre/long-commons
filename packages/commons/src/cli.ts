@@ -119,6 +119,8 @@ Commands:
                                   Make an approved lab and its first owner, and print the owner's
                                   password once. --adopt-local moves the runs made before there
                                   were labs into it (as DATABASE_OWNER_URL)
+  lab adopt-local <lab>           Move the runs from before there were labs into a lab that's
+                                  there already (as DATABASE_OWNER_URL)
   lab add <lab> --email <email> --person <name> [--role owner|editor|viewer]
                                   Add someone to a lab, making their account if it's new
   lab list                        Every lab, and whether it's approved
@@ -437,6 +439,8 @@ async function simulate(
   const out = flags.out;
   // Before the run, not after it: a run with models is paid for.
   const place = await placeFor(out, io);
+  // A lab waiting for approval, or suspended, starts and continues nothing (ADR 29).
+  await place.mayRun?.();
   if (place.kind === "database" && (await place.exists())) {
     throw new Stop(`${out} already holds a run. Give another name.`);
   }
@@ -534,6 +538,8 @@ async function live(
   const store = new Store(frozen);
   const out = flags.out;
   const place = await placeFor(out, io);
+  // A lab waiting for approval, or suspended, starts and continues nothing (ADR 29).
+  await place.mayRun?.();
   if (place.kind === "folder") {
     await mkdir(out, { recursive: true }).catch(() => {
       throw new Stop(`--out ${out} can't be made into a folder.`);
@@ -789,6 +795,8 @@ async function launch(
   const resident = residentMind(frozen, flags, io, store);
   const guarded = safety(frozen, flags, io);
   const place = await placeFor(flags.out, io);
+  // A lab waiting for approval, or suspended, starts and continues nothing (ADR 29).
+  await place.mayRun?.();
   const out = place.kind === "folder" ? resolve(flags.out) : flags.out;
   if (flags.service) {
     await prepareRun({ frozen, store, place, mode: "human", flags: carried(flags) }).catch(
@@ -858,6 +866,8 @@ async function resume(
     throw new Stop("Say --made or --made-nothing, not both.");
   }
   const place = await placeFor(dir, io);
+  // A lab waiting for approval, or suspended, starts and continues nothing (ADR 29).
+  await place.mayRun?.();
   if (!(await hasState(place))) {
     throw new Stop(`${dir} has no state.json, so it isn't a run made by launch or live.`);
   }

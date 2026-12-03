@@ -284,6 +284,10 @@ export function createAdminApp(opts: {
     const slug = c.req.param("lab") ?? "";
     const membership = (await labsOf(conn, account.id)).find((each) => each.slug === slug);
     if (!membership) return c.json(notFound, 404);
+    // A lab waiting for approval has nothing to show or change yet.
+    if (membership.status === "pending") {
+      return c.json({ error: `${slug} is waiting for approval.` }, 403);
+    }
     c.set("account", account);
     c.set("membership", membership);
     c.set("scope", {
@@ -292,11 +296,9 @@ export function createAdminApp(opts: {
       cant:
         membership.status === "suspended"
           ? `${slug} is suspended: its runs can be read, not changed.`
-          : membership.status === "pending"
-            ? `${slug} is waiting for approval.`
-            : membership.role === "viewer"
-              ? "A viewer can read this lab's runs, not change them."
-              : null,
+          : membership.role === "viewer"
+            ? "A viewer can read this lab's runs, not change them."
+            : null,
       by: account.name,
     });
     await next();

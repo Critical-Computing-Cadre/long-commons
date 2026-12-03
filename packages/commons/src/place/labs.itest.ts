@@ -244,3 +244,38 @@ test("a suspended lab's run stops with a line saying so, and nothing is saved", 
   expect(await runsOf("ben-lab")).toEqual([]);
   expect((await run(["lab", "approve", "ben-lab"])).code).toBe(0);
 });
+
+test("--adopt-local with a login that isn't the owner's refuses, and makes no lab", async () => {
+  const conn = mine;
+  await databasePlace(conn, { lab: "local", name: "fifth" }).save(await simulated());
+  const refused = await run(
+    [
+      "lab",
+      "setup",
+      "--slug",
+      "cy-lab",
+      "--name",
+      "Cy's lab",
+      "--email",
+      "cy2@lab.org",
+      "--person",
+      "Cy",
+      "--adopt-local",
+    ],
+    { ...env, DATABASE_OWNER_URL: made.url },
+  );
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain("isn't the database's owner");
+  expect((await listLabs(conn)).map((each) => each.slug)).not.toContain("cy-lab");
+});
+
+test("lab adopt-local moves local's runs into a lab that's already there", async () => {
+  const moved = await run(["lab", "adopt-local", "ben-lab"], {
+    ...env,
+    DATABASE_OWNER_URL: made.ownerUrl,
+  });
+  expect(moved.err).toBe("");
+  expect(moved.out).toContain("into ben-lab.");
+  expect(await runsOf("local")).toEqual([]);
+  expect(await runsOf("ben-lab")).toEqual(expect.arrayContaining(["fifth", "second"]));
+});

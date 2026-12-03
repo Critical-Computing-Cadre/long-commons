@@ -402,3 +402,74 @@ test("when hosted, a write with Origin https://<host> is accepted, and http://ev
   });
   expect(evil.status).toBe(403);
 });
+
+test("applying with the slug local is refused: it's kept for runs from before labs", async () => {
+  const applied = await call("/api/apply", {
+    on: appFor(true),
+    headers: { origin: "https://admin.test" },
+    body: {
+      slug: "local",
+      name: "Sneaky",
+      institution: "U",
+      study: "s",
+      email: "sneak@x.org",
+      person: "S",
+      password: "a long password",
+    },
+  });
+  expect(applied.status).toBe(400);
+  expect(applied.body.error).toMatch(/local/);
+});
+
+test("a pending lab's members can't reach its runs, plans or members until it's approved", async () => {
+  const applied = await call("/api/apply", {
+    on: appFor(true),
+    headers: { origin: "https://admin.test" },
+    body: {
+      slug: "f",
+      name: "Lab F",
+      institution: "U",
+      study: "s",
+      email: "fay@f.org",
+      person: "Fay",
+      password: "a long password",
+    },
+  });
+  const cookie = applied.cookie ?? "";
+  for (const path of ["/api/labs/f/runs", "/api/labs/f/plans?path=p.txt", "/api/labs/f/members"]) {
+    const answer = await call(path, { cookie });
+    expect([answer.status, path]).toEqual([403, path]);
+    expect(answer.body.error).toBe("f is waiting for approval.");
+  }
+  const added = await call("/api/labs/f/members", {
+    cookie,
+    body: { email: "ana@a.org", person: "x", role: "viewer" },
+  });
+  expect(added.status).toBe(403);
+  expect((await members(conn, "f")).map((each) => each.name)).toEqual(["Fay"]);
+});
+
+test("a suspended lab's owner can't change its members", async () => {
+  await setLabStatus(conn, "a", "suspended");
+  try {
+    const added = await call("/api/labs/a/members", {
+      cookie: await as("ana"),
+      body: { email: "zed@a.org", person: "Zed", role: "viewer" },
+    });
+    expect(added.status).toBe(403);
+  } finally {
+    await setLabStatus(conn, "a", "approved");
+  }
+});
+
+test("hosted, the rate limit counts the address the proxy added, not one the client sent", async () => {
+  const hosted = appFor(true);
+  const attempt = (n: number) =>
+    call("/api/sign-in", {
+      on: hosted,
+      headers: { origin: "https://admin.test", "x-forwarded-for": `10.0.0.${n}, 203.0.113.7` },
+      body: { email: "x@a.org", password: "nope" },
+    });
+  for (let n = 0; n < 10; n += 1) expect((await attempt(n)).status).toBe(401);
+  expect((await attempt(99)).status).toBe(429);
+});

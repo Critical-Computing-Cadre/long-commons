@@ -147,6 +147,12 @@ export function databasePlace(
     insert into run_files (lab, run_id, path, text) values (${lab}, ${id}, ${path}, ${text})
     on conflict (run_id, path) do update set text = excluded.text`;
 
+  /** Every write first checks its lab may save: one waiting for approval or suspended can't. */
+  const mustBeReady = async (tx: TransactionSql): Promise<void> => {
+    const refused = await labRefusal(tx, lab);
+    if (refused) throw new LabRefused(refused);
+  };
+
   const readTextIn = async (tx: Sql, path: string): Promise<string | null> => {
     const rows = await tx<{ text: string }[]>`
       select f.text from run_files f join runs r on r.id = f.run_id
@@ -262,8 +268,7 @@ export function databasePlace(
     const upserted: { key: string; id: number }[] = [];
     const touched = new Set<string>();
     await inLab(conn, lab, async (tx) => {
-      const refused = await labRefusal(tx, lab);
-      if (refused) throw new LabRefused(refused);
+      await mustBeReady(tx);
       const id = await ensureRun(tx);
       if (!known.plan) {
         await tx`update runs set plan = ${JSON.stringify(store.frozen)}::json where id = ${id}`;
@@ -383,12 +388,20 @@ export function databasePlace(
       return inLab(conn, lab, (tx) => readTextIn(tx, path));
     },
 
+    async mayRun() {
+      await inLab(conn, lab, mustBeReady);
+    },
+
     async writeText(path, text) {
-      await inLab(conn, lab, async (tx) => upsertFile(tx, await ensureRun(tx), path, text));
+      await inLab(conn, lab, async (tx) => {
+        await mustBeReady(tx);
+        await upsertFile(tx, await ensureRun(tx), path, text);
+      });
     },
 
     async appendText(path, text) {
       await inLab(conn, lab, async (tx) => {
+        await mustBeReady(tx);
         const id = await ensureRun(tx);
         await tx`
           insert into run_files (lab, run_id, path, text) values (${lab}, ${id}, ${path}, ${text})
@@ -422,6 +435,7 @@ export function databasePlace(
 
     async appendDecision(record) {
       await inLab(conn, lab, async (tx) => {
+        await mustBeReady(tx);
         const id = await ensureRun(tx);
         await tx`
           insert into decisions (lab, run_id, world_id, body)

@@ -10,6 +10,11 @@ export interface RunPlace {
   readonly kind: "folder" | "database";
   /** Whether people's typed decisions in review.csv count: a folder's do, a database run's don't. */
   readonly handEdits: boolean;
+  /**
+   * Refuses, saying why, if this run's lab may not run now: waiting for approval, or suspended
+   * (ADR 29). A folder has no lab, and always may.
+   */
+  mayRun?(): Promise<void>;
   /** Whether a run is here. */
   exists(): Promise<boolean>;
   read(): Promise<RunStore>;
