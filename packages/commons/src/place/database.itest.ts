@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { type Connection, createDb } from "@long-commons/db";
 import { createTestDatabase } from "@long-commons/db/testing";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { RunStore } from "../store.ts";
 import { CHECK, describePlace, simulated } from "./contract.ts";
 import { databasePlace, inLab } from "./database.ts";
@@ -180,7 +180,11 @@ test("the lock goes when its connection ends", async () => {
   expect(await other.holder()).toMatch(/^a runner connected to the database/);
   // As a process that dies: its connections end at once, the lock's too.
   await first.sql.end({ timeout: 0 });
-  expect(await other.holder()).toBeNull();
+  // Postgres ends the backend a moment after the client lets go, so wait for it, briefly.
+  await vi.waitFor(async () => expect(await other.holder()).toBeNull(), {
+    timeout: 5000,
+    interval: 50,
+  });
   const release = await other.lock();
   await release();
 });
