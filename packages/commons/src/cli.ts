@@ -464,6 +464,7 @@ async function live(
       frozen,
       client,
       store,
+      dir: out,
       minds: { resident },
       log: io.err,
       ...(content ? { content } : {}),

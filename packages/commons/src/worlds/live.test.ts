@@ -1,3 +1,5 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CommonsClient, createCommonsClient, type Fetch } from "@long-commons/contract";
 import { commons, createFakePlatform, type FakePlatform } from "@long-commons/fake-platform";
@@ -43,8 +45,10 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send) {
   const hooks: ((now: number) => void | Promise<void>)[] = [];
   const stop = new AbortController();
   const logged: string[] = [];
+  const dir = await mkdtemp(join(tmpdir(), "live-run-"));
   const run = (resident: Mind = plainScript(), onReady?: (ready: { joinLink: string }) => void) =>
     runLive({
+      dir,
       ...(onReady ? { onReady } : {}),
       log: (line) => logged.push(line),
       frozen,
@@ -290,6 +294,7 @@ test("a plan with no live worlds can't be run live", async () => {
       client,
       store: new RunStore(frozen),
       minds: { resident: plainScript() },
+      dir: await mkdtemp(join(tmpdir(), "live-run-")),
       wait: async () => {},
     }),
   ).rejects.toThrow(/no live worlds/);
@@ -393,6 +398,7 @@ test("a plan with a clause menu can't run live yet, and says so before making an
       client: fakeClient().client,
       minds: { resident: plainScript() },
       store,
+      dir: await mkdtemp(join(tmpdir(), "live-run-")),
     }),
   ).rejects.toThrow(/clause menu.*simulated/);
   expect(store.worlds).toEqual([]);
