@@ -3,7 +3,7 @@ CREATE TABLE "amendments" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "beliefs" (
@@ -11,7 +11,7 @@ CREATE TABLE "beliefs" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "checks" (
@@ -19,7 +19,7 @@ CREATE TABLE "checks" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "codes" (
@@ -27,7 +27,7 @@ CREATE TABLE "codes" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "decisions" (
@@ -35,7 +35,7 @@ CREATE TABLE "decisions" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "events" (
@@ -44,7 +44,7 @@ CREATE TABLE "events" (
 	"run_id" bigint NOT NULL,
 	"world_id" text NOT NULL,
 	"event_id" text NOT NULL,
-	"body" jsonb NOT NULL,
+	"body" json NOT NULL,
 	CONSTRAINT "events_run_world_event" UNIQUE("run_id","world_id","event_id")
 );
 --> statement-breakpoint
@@ -53,7 +53,7 @@ CREATE TABLE "gate_rows" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "mandates" (
@@ -61,7 +61,7 @@ CREATE TABLE "mandates" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "members" (
@@ -69,7 +69,7 @@ CREATE TABLE "members" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "model_calls" (
@@ -77,7 +77,7 @@ CREATE TABLE "model_calls" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "run_files" (
@@ -92,7 +92,7 @@ CREATE TABLE "runs" (
 	"id" bigserial PRIMARY KEY NOT NULL,
 	"lab" text NOT NULL,
 	"name" text NOT NULL,
-	"plan" jsonb NOT NULL,
+	"plan" json,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "runs_lab_name" UNIQUE("lab","name")
 );
@@ -102,7 +102,7 @@ CREATE TABLE "violations" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "votes" (
@@ -110,7 +110,7 @@ CREATE TABLE "votes" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "worlds" (
@@ -118,7 +118,7 @@ CREATE TABLE "worlds" (
 	"lab" text NOT NULL,
 	"run_id" bigint NOT NULL,
 	"world_id" text,
-	"body" jsonb NOT NULL
+	"body" json NOT NULL
 );
 --> statement-breakpoint
 ALTER TABLE "amendments" ADD CONSTRAINT "amendments_run_id_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."runs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

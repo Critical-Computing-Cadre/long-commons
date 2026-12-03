@@ -239,6 +239,9 @@ importers:
       '@long-commons/contract':
         specifier: workspace:*
         version: link:../contract
+      '@long-commons/db':
+        specifier: workspace:*
+        version: link:../db
       '@long-commons/fake-platform':
         specifier: workspace:*
         version: link:../fake-platform

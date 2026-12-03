@@ -1,5 +1,5 @@
 {
-  "id": "c69f1880-4e38-44cb-ba90-1567d0dce6ab",
+  "id": "e2f465fd-c964-42a6-ac93-974099c9c035",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -34,7 +34,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -109,7 +109,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -184,7 +184,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -259,7 +259,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -334,7 +334,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -415,7 +415,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -496,7 +496,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -571,7 +571,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -646,7 +646,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -721,7 +721,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -842,9 +842,9 @@
         },
         "plan": {
           "name": "plan",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -898,7 +898,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -973,7 +973,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }
@@ -1048,7 +1048,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
         }

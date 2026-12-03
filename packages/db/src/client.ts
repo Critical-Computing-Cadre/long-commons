@@ -19,6 +19,8 @@ export function createDb(databaseUrl: string, { poolSize = 10 }: { poolSize?: nu
 
   return {
     db,
+    /** The pool itself, for what Drizzle doesn't do: a connection of its own, for a lock. */
+    sql: client,
     /** Resolves if Postgres answers a query, and rejects if it doesn't. */
     ping: async () => {
       await db.execute(sql`select 1`);
@@ -31,3 +33,6 @@ export type Database = ReturnType<typeof createDb>["db"];
 
 /** A transaction, which can do anything `Database` can except manage connections. */
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** An open pool, as `createDb` returns it. */
+export type Connection = ReturnType<typeof createDb>;

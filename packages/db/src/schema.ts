@@ -2,7 +2,7 @@ import {
   bigint,
   bigserial,
   index,
-  jsonb,
+  json,
   pgTable,
   primaryKey,
   text,
@@ -13,7 +13,8 @@ import {
 /**
  * A run's tables. Every table has `lab`, and every query names it, so one lab's runs are never
  * reached through another's (ADR 28). A run's rows keep the shape of the `.jsonl` lines a run
- * folder holds: `body` is one line, as JSON.
+ * folder holds: `body` is one line, as JSON. It's `json`, not `jsonb`, so it keeps the line's own
+ * key order and an export from the database matches one from a folder byte for byte.
  */
 
 /** One row a run, with its frozen plan. */
@@ -23,7 +24,8 @@ export const runs = pgTable(
     id: bigserial("id", { mode: "number" }).primaryKey(),
     lab: text("lab").notNull(),
     name: text("name").notNull(),
-    plan: jsonb("plan").notNull(),
+    /** Null until the run is first saved: its files can be written before. */
+    plan: json("plan"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [unique("runs_lab_name").on(table.lab, table.name)],
@@ -40,7 +42,7 @@ function rowTable<Name extends string>(name: Name) {
         .notNull()
         .references(() => runs.id),
       worldId: text("world_id"),
-      body: jsonb("body").notNull(),
+      body: json("body").notNull(),
     },
     (table) => [index(`${name}_run`).on(table.runId, table.id)],
   );
@@ -70,7 +72,7 @@ export const events = pgTable(
       .references(() => runs.id),
     worldId: text("world_id").notNull(),
     eventId: text("event_id").notNull(),
-    body: jsonb("body").notNull(),
+    body: json("body").notNull(),
   },
   (table) => [
     unique("events_run_world_event").on(table.runId, table.worldId, table.eventId),
