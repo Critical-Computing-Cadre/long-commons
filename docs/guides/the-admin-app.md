@@ -29,6 +29,39 @@ If it says the app isn't built, build it and reload the page.
 A run that's still going (`live` or `launch`) saves after every turn, a file at a time, so the app
 reads it whole. Reload to see the latest.
 
+## Watching a run as it goes
+
+A run's page has a live part at the top while the run has a `state.json` (a `launch` or `live`
+run). It reads again every 15 seconds until the run has finished, and so do its line view and
+review queue:
+
+- **health:** running, finished, waiting for you, or quiet, as `status` says;
+- **each batch:** its opening and closing times, its status, and its join link, with Copy;
+- **each world:** its state and clock as the runner last saw them, its spend against its budget,
+  and when the plan's removal quiets it;
+- **each resident:** taking turns, or why it's quiet;
+- **the notices:** flags waiting (with a link to the queue), budgets spent, and every pause, newest
+  first.
+
+**Pause, Unpause and Set budget** buttons sit beside the line, each world and each resident.
+Pressing one changes nothing yet. It shows what will happen, asks for an optional reason and your
+name, and waits for Confirm. A confirmed change is the same as `commons pause`, `unpause` or
+`budget`, and goes in the same log, so the page and the command line always agree. Once a run has
+finished, the buttons go.
+
+### On a server
+
+The app listens only on the server's own 127.0.0.1. Reach it through an SSH tunnel, with **the same
+port on both ends**, because it answers only to its own address:
+
+```sh
+# On the server, beside the run:
+pnpm commons admin --runs /srv/runs
+# On your laptop:
+ssh -L 5190:127.0.0.1:5190 <server>
+# Then open http://localhost:5190/
+```
+
 ## The pages
 
 - **Runs:** every run folder under `runs/`. Each shows its line, its plan's version, how many

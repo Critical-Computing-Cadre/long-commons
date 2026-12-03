@@ -132,13 +132,15 @@ See [Exporting a line](../guides/exporting-a-line.md).
   removal happens on time, and the measures count people by their joins. See
   [the norms tipping line](../guides/norms-tipping.md#with-people).
 
+- **Watch a run as it goes in the admin app,** and pause, unpause or set a budget from the page,
+  each confirmed. See [The admin app](../guides/the-admin-app.md#watching-a-run-as-it-goes).
+
 See [Human worlds](../guides/human-worlds.md).
 
 ## What it can't do yet
 
-- **Pause or budget from the admin app.** The commands do it today. The app's buttons, a live line
-  view, a person accepting translated amendments, and the pilot (three human worlds of the norms
-  tipping line) are Phase 4's part 3.
+- **Run the pilot on Truman 3.** It waits on Truman 3's shared reactions, folding, and seats reading
+  a post's comments.
 - **Run or stop a line from the admin app.** It reads runs and records decisions. Running stays on
   the command line until Phase 4, which also brings a live line view and accepting translated
   amendments in the queue.

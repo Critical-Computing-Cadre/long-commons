@@ -192,6 +192,12 @@ resident keeps going. If the checker's endpoint fails, the run says so and tries
 With `--alert`, the same cron line posts each of these once, as well as a run that's stuck.
 Notices name worlds, residents' usernames, counts and dollars, never words from a world.
 
+## Watching it
+
+Open the admin app on the server through an SSH tunnel to see the run as it goes, and to pause or
+set budgets from the page, each confirmed. See
+[The admin app](the-admin-app.md#watching-a-run-as-it-goes).
+
 ## After
 
 A run is saved after every turn, so the admin app shows it as it goes (reload the page). When it
@@ -205,7 +211,6 @@ pnpm commons export runs/pilot-1 --out exports/pilot-1
 
 ## What isn't built yet
 
-- **A live line view, pause buttons and a budget field** in the admin app.
 - **A person accepting translated amendments** during a run.
 - **The pilot: three human worlds of the norms study.**
 

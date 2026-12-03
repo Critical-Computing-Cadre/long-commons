@@ -80,6 +80,10 @@ keeps its own clear model.
 
 ## Runs with people
 
+- [ADR 27](../adr/0027-the-admin-app-live.md): **the admin app shows a run as it goes from what the
+  runner saved, and acts through the same check and log as the commands,** each action confirmed in
+  the page, reached through an SSH tunnel until hosting.
+
 - [ADR 26](../adr/0026-the-norms-study-with-people.md): **people's words coded by the study's
   codebook as the run goes, and the objectors answering by those codes,** by the same rule the
   norms measure counts with, so what residents did and what's measured can't drift apart.
