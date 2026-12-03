@@ -10,6 +10,7 @@ import { normRows, peopleOn } from "../measures/norms.ts";
 import { persistence } from "../measures/persistence.ts";
 import { objectorMind } from "../minds/objector.ts";
 import { answeredBy, offenseTest } from "../minds/threshold.ts";
+import { folderPlace } from "../place/folder.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore, readRun } from "../store.ts";
 import { copyOfExample, edit, NORMS } from "../testing.ts";
@@ -86,7 +87,7 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send, removal = fa
       ...(signal ? { signal } : {}),
       frozen,
       client,
-      dir,
+      place: folderPlace(dir),
       store,
       minds: { resident: mind },
       now: () => new Date(now),
@@ -101,7 +102,7 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send, removal = fa
   const people: { pseudonym: string; worldId: string }[] = [];
   hooks.push(async (at) => {
     if (people.length > 0 || at < T0 + 2 * HOUR) return;
-    const state = await readState(dir);
+    const state = await readState(folderPlace(dir));
     const worldId = state.worlds["few-h1"]?.worldId;
     if (!worldId) return;
     for (const text of [AWFUL, "Anyone tried the new bakery?", "I disagree, but fair point."]) {
@@ -141,7 +142,7 @@ function answers(store: RunStore, worldId: string) {
 test("objectors answer what the coder codes offense, once each, and nothing else", async () => {
   const { run, store, dir, platform } = await setUp();
   await run();
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   const worldId = state.worlds["few-h1"]?.worldId ?? "";
   const posts = store
     .events(worldId)
@@ -194,7 +195,7 @@ test("a coder that fails makes objectors wait, and the world goes on", async () 
     }),
   );
   expect(done.lost).toEqual([]);
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   const worldId = state.worlds["few-h1"]?.worldId ?? "";
   const first = store.events(worldId).find((event) => event.actor.kind === "resident");
   // Nothing was answered while the coder was down, and the offense was answered once it was back.
@@ -214,7 +215,7 @@ test("a withdrawn person's post is never answered once they've withdrawn", async
   });
   let withdrawn = false;
   await run();
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   const worldId = state.worlds["few-h1"]?.worldId ?? "";
   expect(answers(store, worldId)).toEqual([]);
 });
@@ -226,7 +227,7 @@ test("the plan's removal quiets a human world's residents at its time, by the wo
   const { run, store, dir } = await setUp(undefined, true);
   const turns: number[] = [];
   await run();
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   for (const key of ["few-h1", "many-h1"]) {
     const worldId = state.worlds[key]?.worldId ?? "";
     const late = store
@@ -247,7 +248,7 @@ test("removal holds after a restart, and unpause doesn't undo it", async () => {
     if (at >= REMOVED + HOUR) stop.abort();
   });
   await run(coder(), stop.signal);
-  await changeControls(dir, {
+  await changeControls(folderPlace(dir), {
     at: "2027-03-02T15:00:00.000Z",
     by: "test",
     why: "",
@@ -259,7 +260,7 @@ test("removal holds after a restart, and unpause doesn't undo it", async () => {
   const acted: string[] = [];
   await resumeRun({
     client,
-    dir,
+    place: folderPlace(dir),
     minds: {
       resident: {
         takeTurn: async ({ seat }) => {
@@ -306,7 +307,7 @@ test("after a restart an objector doesn't answer an offense it already answered"
   hooks.length = 0;
   await resumeRun({
     client,
-    dir,
+    place: folderPlace(dir),
     withStore: (own) => ({ minds: { resident: objectorOver(own) } }),
     now: () => new Date(now()),
     longestWaitMs: 20 * MINUTE,
@@ -339,7 +340,7 @@ test("a withdrawal since the last reading is applied before people's words are c
   let late: { pseudonym: string; worldId: string } | undefined;
   let withdrawnAt = 0;
   hooks.push(async (at) => {
-    const worldId = (await readState(dir)).worlds["few-h1"]?.worldId;
+    const worldId = (await readState(folderPlace(dir))).worlds["few-h1"]?.worldId;
     if (!worldId) return;
     if (!late && at >= T0 + 4.5 * HOUR) {
       late = { ...platform.addParticipant(worldId), worldId };

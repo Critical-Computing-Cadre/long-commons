@@ -1,4 +1,4 @@
-import { readRun } from "../store.ts";
+import type { RunPlace } from "../place/place.ts";
 import { pricesMissing } from "../worlds/checks.ts";
 import { quietBecause, readControls } from "../worlds/controls.ts";
 import { spendOf } from "../worlds/spend.ts";
@@ -10,17 +10,17 @@ import type { LiveView } from "./types.ts";
 const QUIET_MINUTES = 30;
 
 /**
- * A live or launched run as it goes, from its folder alone: what the runner last saw of each world,
+ * A live or launched run as it goes, from what it keeps alone: what the runner last saw of each world,
  * its switches and spend, and its notices. `now` is the machine's, and only for its health, as
  * `status` reads it. It shows world keys, usernames, counts, dollars and times: no words, and no
  * participant's pseudonym.
  */
-export async function liveView(dir: string, now: Date): Promise<LiveView> {
-  const state = await readState(dir);
-  const store = await readRun(dir);
+export async function liveView(place: RunPlace, now: Date): Promise<LiveView> {
+  const state = await readState(place);
+  const store = await place.read();
   const { plan } = store.frozen;
-  const found = await health(dir, { now, quietMinutes: QUIET_MINUTES });
-  const controls = await readControls(dir);
+  const found = await health(place, { now, quietMinutes: QUIET_MINUTES });
+  const controls = await readControls(place);
   const prices = plan.prices ?? {};
   const spent = spendOf(store, prices);
   const budgets = plan.budgets ?? {};
@@ -63,7 +63,7 @@ export async function liveView(dir: string, now: Date): Promise<LiveView> {
       removedFrom: removedFrom(world.key),
     })),
     residents,
-    notices: (await notices(dir)).reverse().map(({ kind, text }) => ({ kind, text })),
+    notices: (await notices(place)).reverse().map(({ kind, text }) => ({ kind, text })),
     prices: pricesMissing(store.frozen, state.flags ?? {}).length === 0,
     switches: { line: controls.line, worlds: controls.worlds, residents: controls.residents },
   };

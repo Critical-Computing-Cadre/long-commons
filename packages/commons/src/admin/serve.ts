@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import type { RunShelf } from "../place/shelf.ts";
 import { createAdminApp } from "./server.ts";
 
 /** Where `pnpm --filter @long-commons/admin build` puts the app. */
@@ -26,6 +27,9 @@ const NOT_BUILT = `<!doctype html><meta charset="utf-8"><title>Long Commons</tit
  * the API or a file of the app gets the app's page, which routes it.
  */
 export async function startAdmin(opts: {
+  /** Where the runs are: the run folders under `root`, unless said. */
+  shelf?: RunShelf;
+  /** The folder plans are read from. */
   root: string;
   port: number;
   dist?: string;
@@ -40,7 +44,11 @@ export async function startAdmin(opts: {
   const app = new Hono();
   app.route(
     "/",
-    createAdminApp({ root: opts.root, hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`] }),
+    createAdminApp({
+      ...(opts.shelf ? { shelf: opts.shelf } : {}),
+      root: opts.root,
+      hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`],
+    }),
   );
   app.get("*", async (c) => {
     if (c.req.path.startsWith("/api/")) return c.notFound();

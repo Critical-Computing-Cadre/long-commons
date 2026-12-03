@@ -7,11 +7,12 @@ import { checkRun } from "../judge/check.ts";
 import { scriptedModel } from "../judge/scripted.ts";
 import { parseCsv } from "../measures/csv.ts";
 import { scriptedMinds } from "../minds/scripted.ts";
+import { folderPlace } from "../place/folder.ts";
 import { loadPlan } from "../plan/load.ts";
 import { RunStore, readRun, writeRun } from "../store.ts";
 import { fakeClient, WHO_STEERS_PLAN } from "../testing.ts";
 import { runLine } from "../worlds/manager.ts";
-import { decide, reviewQueue } from "./review.ts";
+import { decide, reviewQueue, writeReviewCsv } from "./review.ts";
 
 let dir: string;
 
@@ -71,13 +72,13 @@ test("two decisions on one item are both kept, and the newest is in force, in th
   const item = reviewQueue(store).items[0]?.id ?? "";
   await decide(
     store,
-    dir,
+    folderPlace(dir),
     { item, decision: "upheld", note: "Rude.", by: "Ana" },
     new Date("2026-12-01T10:00:00Z"),
   );
   await decide(
     store,
-    dir,
+    folderPlace(dir),
     { item, decision: "overturned", note: "On a second read, fine.", by: "Ben" },
     new Date("2026-12-01T11:00:00Z"),
   );
@@ -97,7 +98,7 @@ test("a decision on an item that isn't in the queue is refused", async () => {
   await expect(
     decide(
       store,
-      dir,
+      folderPlace(dir),
       { item: "nothing/script", decision: "upheld", note: "", by: "Ana" },
       new Date(),
     ),
@@ -106,7 +107,7 @@ test("a decision on an item that isn't in the queue is refused", async () => {
 
 test("the export has the decisions", async () => {
   const out = await mkdtemp(join(tmpdir(), "review-export-"));
-  await exportLine({ runs: [dir], out });
+  await exportLine({ runs: [folderPlace(dir)], out });
   const rows = parseCsv(await readFile(join(out, "decisions.csv"), "utf8"));
   expect(rows.map((row) => row.decision)).toEqual(["upheld", "overturned"]);
   expect(rows[0]).toMatchObject({ by: "Ana", worldKey: expect.stringMatching(/s1$/) });
@@ -130,7 +131,7 @@ test("decisions made at once are all kept", async () => {
     items.map(async (item, n) =>
       decide(
         await readRun(at),
-        at,
+        folderPlace(at),
         { item, decision: "upheld", note: "", by: `R${n}` },
         new Date(),
       ),
@@ -146,7 +147,7 @@ test("a run written by a long job keeps the decisions made while it ran", async 
   const [item = ""] = flagged(job);
   await decide(
     await readRun(at),
-    at,
+    folderPlace(at),
     { item, decision: "upheld", note: "", by: "Ana" },
     new Date(),
   );
@@ -180,7 +181,7 @@ test("a decision typed into review.csv counts, and survives a decision made in t
   expect(queued(ownWord)?.decisions).toEqual([]);
   await decide(
     store,
-    at,
+    folderPlace(at),
     { item: inApp ?? "", decision: "overturned", note: "", by: "Ana" },
     new Date(),
   );
@@ -254,4 +255,25 @@ test("when someone the checker quoted withdraws, a note on that flag is emptied 
   expect(store.decisions.find((each) => each.item === item)?.note).toBe("");
   const shown = reviewQueue(store).items.find((each) => each.id === item);
   expect(JSON.stringify(shown)).not.toContain("Jane");
+});
+
+test("review.csv is written only where people's typed decisions count", async () => {
+  const store = await fresh();
+  expect(store.checks.length).toBeGreaterThan(0);
+  const written: string[] = [];
+  const place = {
+    ...folderPlace(dir),
+    handEdits: false,
+    readText: async () => null,
+    readDecisions: async () => [],
+    writeText: async (path: string) => {
+      written.push(path);
+    },
+  };
+  await writeReviewCsv(place, store);
+  expect(written).toEqual([]);
+  // A folder's is written.
+  const folder = { ...place, handEdits: true };
+  await writeReviewCsv(folder, store);
+  expect(written).toEqual(["review.csv"]);
 });

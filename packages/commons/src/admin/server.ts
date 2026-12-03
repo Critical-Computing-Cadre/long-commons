@@ -1,29 +1,18 @@
-import { lstat, readdir, realpath, stat } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join, sep } from "node:path";
 import { Hono } from "hono";
 import { z } from "zod";
+import { folderShelf, inside, type RunShelf } from "../place/shelf.ts";
 import { loadPlan, PlanProblems } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
 import { warnings } from "../plan/warnings.ts";
-import { readRun } from "../store.ts";
 import { controlProblem } from "../worlds/checks.ts";
 import { changeControls } from "../worlds/controls.ts";
-import { readState } from "../worlds/state.ts";
+import { hasState, readState } from "../worlds/state.ts";
 import { liveView } from "./live.ts";
 import { decide, reviewQueue } from "./review.ts";
 import type { RunSummary } from "./types.ts";
 import { lineView, mandateHistory, runSummary } from "./views.ts";
-
-/** A path under the root, with links followed, or null if it leaves the root or isn't there. */
-async function inside(root: string, path: string): Promise<string | null> {
-  try {
-    const base = await realpath(root);
-    const found = await realpath(join(base, path));
-    return found === base || found.startsWith(base + sep) ? found : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * A decision, with its item in the body: an item's id holds slashes (an event, then a model whose
@@ -51,6 +40,9 @@ const Control = z.strictObject({
  * person's decisions on the review queue. Nothing outside the root is ever read.
  */
 export function createAdminApp(opts: {
+  /** Where the runs are: the run folders under `root`, unless said. */
+  shelf?: RunShelf;
+  /** The folder plans are read from, by a path under it. */
   root: string;
   now?: () => Date;
   /**
@@ -60,6 +52,7 @@ export function createAdminApp(opts: {
   hosts?: () => string[];
 }): Hono {
   const { root } = opts;
+  const shelf = opts.shelf ?? folderShelf(root);
   const now = opts.now ?? (() => new Date());
   const app = new Hono();
 
@@ -82,24 +75,18 @@ export function createAdminApp(opts: {
     await next();
   });
 
-  /** A run folder by its name under the root, or null. */
-  const runDir = async (name: string) => {
-    if (name.includes("/") || name.includes("\\")) return null;
-    const dir = await inside(root, name);
-    if (!dir) return null;
-    const plan = await stat(join(dir, "plan.json")).catch(() => null);
-    return plan?.isFile() ? dir : null;
+  /** A run by its name on the shelf, or null. */
+  const runAt = async (name: string) => {
+    const place = await shelf.open(name);
+    return place && (await place.exists()) ? place : null;
   };
   const withRun = async (name: string) => {
-    const dir = await runDir(name);
-    return dir ? { dir, store: await readRun(dir) } : null;
+    const place = await runAt(name);
+    return place ? { place, store: await place.read() } : null;
   };
 
   app.get("/api/runs", async (c) => {
-    const names = (await readdir(root, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort();
+    const names = await shelf.list();
     const runs: (RunSummary | { name: string; unreadable: true })[] = [];
     for (const name of names) {
       // One run that can't be read, such as one being written, doesn't hide the others.
@@ -136,7 +123,7 @@ export function createAdminApp(opts: {
     if (!parsed.success)
       return c.json({ error: "A decision is upheld or overturned, by someone." }, 400);
     try {
-      await decide(found.store, found.dir, parsed.data, now());
+      await decide(found.store, found.place, parsed.data, now());
     } catch (error) {
       return c.json({ error: error instanceof Error ? error.message : String(error) }, 404);
     }
@@ -144,21 +131,20 @@ export function createAdminApp(opts: {
   });
 
   /** A live or launched run as it goes. A run without `state.json` has none. */
-  const liveDir = async (name: string) => {
-    const dir = await runDir(name);
-    if (!dir) return null;
-    const there = await stat(join(dir, "state.json")).catch(() => null);
-    return there?.isFile() ? dir : null;
+  /** A run with a live part: one made by launch or live. */
+  const liveAt = async (name: string) => {
+    const place = await runAt(name);
+    return place && (await hasState(place)) ? place : null;
   };
 
   app.get("/api/runs/:run/live", async (c) => {
-    const dir = await liveDir(c.req.param("run"));
-    return dir ? c.json(await liveView(dir, now())) : c.notFound();
+    const place = await liveAt(c.req.param("run"));
+    return place ? c.json(await liveView(place, now())) : c.notFound();
   });
 
   app.post("/api/runs/:run/controls", async (c) => {
-    const dir = await liveDir(c.req.param("run"));
-    if (!dir) return c.notFound();
+    const place = await liveAt(c.req.param("run"));
+    if (!place) return c.notFound();
     const parsed = Control.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json(
@@ -167,15 +153,15 @@ export function createAdminApp(opts: {
       );
     }
     const change = parsed.data;
-    const store = await readRun(dir);
-    const problem = controlProblem(store.frozen, await readState(dir), {
+    const store = await place.read();
+    const problem = controlProblem(store.frozen, await readState(place), {
       what: change.what,
       level: change.level,
       target: change.target,
       ...(change.dollars !== undefined ? { dollars: change.dollars } : {}),
     });
     if (problem !== null) return c.json({ error: problem }, 400);
-    await changeControls(dir, {
+    await changeControls(place, {
       at: now().toISOString(),
       by: change.by,
       why: change.why,
@@ -186,7 +172,7 @@ export function createAdminApp(opts: {
         ? { dollars: change.dollars }
         : {}),
     });
-    return c.json(await liveView(dir, now()));
+    return c.json(await liveView(place, now()));
   });
 
   app.get("/api/plans", async (c) => {

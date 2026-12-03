@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ActorKind, CommonClass, RecordEvent } from "@long-commons/contract";
 import { expect, test } from "vitest";
 import { parseCsv } from "../measures/csv.ts";
+import { folderPlace } from "../place/folder.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "../plan/load.ts";
 import { RunStore, writeRun } from "../store.ts";
 import { STEERING_PLAN, WHO_STEERS_PLAN } from "../testing.ts";
@@ -109,7 +110,7 @@ async function exported(stores: RunStore[]) {
     await writeRun(store, dir);
     dirs.push(dir);
   }
-  const result = await exportLine({ runs: dirs, out });
+  const result = await exportLine({ runs: dirs.map(folderPlace), out });
   const table = async (name: string) => parseCsv(await readFile(join(out, `${name}.csv`), "utf8"));
   const all = async () => {
     const texts = [];
@@ -226,8 +227,12 @@ test("runs of two lines are refused, naming both, and nothing is written", async
   const b = await mkdtemp(join(tmpdir(), "export-run-"));
   await writeRun(await run(), a);
   await writeRun(await run(undefined, WHO_STEERS_PLAN), b);
-  await expect(exportLine({ runs: [a, b], out })).rejects.toThrow(PlanProblems);
-  await expect(exportLine({ runs: [a, b], out })).rejects.toThrow(/steering.*who-steers/);
+  await expect(exportLine({ runs: [folderPlace(a), folderPlace(b)], out })).rejects.toThrow(
+    PlanProblems,
+  );
+  await expect(exportLine({ runs: [folderPlace(a), folderPlace(b)], out })).rejects.toThrow(
+    /steering.*who-steers/,
+  );
   expect(await readdir(out)).toEqual([]);
   for (const dir of [out, a, b]) await rm(dir, { recursive: true });
 });
@@ -329,8 +334,12 @@ test("two run folders with the same name, or one run twice, are refused", async 
   await mkdir(b, { recursive: true });
   await writeRun(await run(), a);
   await writeRun(await run(), b);
-  await expect(exportLine({ runs: [a, b], out })).rejects.toThrow(/same name/);
-  await expect(exportLine({ runs: [a, a], out })).rejects.toThrow(/twice/);
+  await expect(exportLine({ runs: [folderPlace(a), folderPlace(b)], out })).rejects.toThrow(
+    /same name/,
+  );
+  await expect(exportLine({ runs: [folderPlace(a), folderPlace(a)], out })).rejects.toThrow(
+    /twice/,
+  );
   await rm(out, { recursive: true });
   await rm(parent, { recursive: true });
 });

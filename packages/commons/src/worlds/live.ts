@@ -2,6 +2,7 @@ import type { CommonsClient } from "@long-commons/contract";
 import type { ContentCheck } from "../gate/content.ts";
 import type { PolicyEngine } from "../gate/policy.ts";
 import type { Mind } from "../minds/mind.ts";
+import type { RunPlace } from "../place/place.ts";
 import type { FrozenPlan } from "../plan/load.ts";
 import type { RunStore } from "../store.ts";
 import { type RunnerOptions, startRun } from "./runner.ts";
@@ -21,8 +22,8 @@ export async function runLive(opts: {
   client: CommonsClient;
   minds: { resident: Mind };
   store: RunStore;
-  /** The run's folder, saved as the run goes. */
-  dir: string;
+  /** Where the run is kept, saved as the run goes. */
+  place: RunPlace;
   /** The command-line flags it was started with, kept for `resume`. */
   flags?: Record<string, string>;
   /** A checker that judges residents' acts while the run goes. */

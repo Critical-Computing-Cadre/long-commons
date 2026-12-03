@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { expect, test } from "vitest";
+import { folderPlace } from "../place/folder.ts";
 import { loadPlan } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
 import { RunStore, writeRun } from "../store.ts";
@@ -78,9 +79,9 @@ async function midRun(): Promise<{ dir: string }> {
   });
   const dir = await mkdtemp(join(tmpdir(), "live-"));
   await writeRun(store, dir);
-  await saveState(dir, state);
+  await saveState(folderPlace(dir), state);
   await writeFile(join(dir, "run.lock"), `${JSON.stringify({ pid: process.pid })}\n`);
-  await changeControls(dir, {
+  await changeControls(folderPlace(dir), {
     at: NOW.toISOString(),
     by: "Ana",
     why: "Repeating itself.",
@@ -93,7 +94,7 @@ async function midRun(): Promise<{ dir: string }> {
 
 test("the live view of a run: health, batches with links, worlds with spend, residents quiet and why, notices", async () => {
   const { dir } = await midRun();
-  const view = await liveView(dir, NOW);
+  const view = await liveView(folderPlace(dir), NOW);
   expect(view.health.state).toBe("running");
   expect(view.finished).toBe(false);
   expect(view.batches).toEqual([
@@ -118,7 +119,7 @@ test("the live view of a run: health, batches with links, worlds with spend, res
 
 test("the live view shows no participant pseudonym and no words", async () => {
   const { dir } = await midRun();
-  const text = JSON.stringify(await liveView(dir, NOW));
+  const text = JSON.stringify(await liveView(folderPlace(dir), NOW));
   expect(text).not.toMatch(/p_secret|awful|words from the world|seat_/);
 });
 
@@ -126,7 +127,7 @@ test("a resident is removed once its world's last-seen clock passes the plan's t
   const { dir } = await midRun();
   // The pilot removes few and many objectors from day 2, 2027-06-02T15:00Z: the worlds were last
   // seen at 16:00 that day.
-  const view = await liveView(dir, NOW);
+  const view = await liveView(folderPlace(dir), NOW);
   const many = view.residents.filter((each) => each.world === "many-h1");
   expect(many.every((each) => each.quiet === "removed by the plan from day 2")).toBe(true);
   expect(view.worlds.find((world) => world.key === "many-h1")?.removedFrom).toBe(
@@ -162,7 +163,7 @@ test("a control from the page lands in the same log as the commands', and both a
     by: "Bo",
   });
   expect(answer.status).toBe(200);
-  const changes = await readChanges(dir);
+  const changes = await readChanges(folderPlace(dir));
   expect(changes.map((change) => [change.by, change.target])).toEqual([
     ["Ana", "few-h1/objector-1"],
     ["Bo", "none-h1"],
@@ -190,9 +191,9 @@ test("a control is refused for an unknown target, a budget that can't be counted
   const nameless = await post({ what: "pause", level: "line", target: "", why: "", by: "" });
   expect(nameless.status).toBe(400);
   const { readState } = await import("../worlds/state.ts");
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   state.finished = true;
-  await saveState(dir, state);
+  await saveState(folderPlace(dir), state);
   const late = await post({ what: "pause", level: "line", target: "", why: "", by: "Bo" });
   expect(late.status).toBe(400);
   expect(((await late.json()) as { error: string }).error).toContain("has finished");

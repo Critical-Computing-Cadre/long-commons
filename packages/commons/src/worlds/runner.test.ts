@@ -7,6 +7,7 @@ import { expect, test, vi } from "vitest";
 import { scriptedModel } from "../judge/scripted.ts";
 import type { Mind } from "../minds/mind.ts";
 import { plainScript } from "../minds/plain-script.ts";
+import { folderPlace } from "../place/folder.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore, readRun } from "../store.ts";
 import { copyOfExample, edit } from "../testing.ts";
@@ -57,7 +58,7 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send) {
   const options = (resident: Mind = plainScript()) => ({
     frozen,
     client,
-    dir,
+    place: folderPlace(dir),
     minds: { resident },
     now: () => new Date(now),
     signal: stop.signal,
@@ -93,7 +94,7 @@ test("launch makes each batch within an hour of its opening, with a link each", 
   const { launch, hooks, dir, links, client } = await setUp();
   const madeAt: Record<string, number> = {};
   hooks.push(async (now) => {
-    const state = await readState(dir).catch(() => null);
+    const state = await readState(folderPlace(dir)).catch(() => null);
     for (const key of Object.keys(state?.worlds ?? {})) madeAt[key] ??= now;
   });
   await launch();
@@ -102,7 +103,7 @@ test("launch makes each batch within an hour of its opening, with a link each", 
   // Batch 1 opens at 14:00, batch 2 at 16:00. Neither is made more than an hour early.
   expect(madeAt["few-h1"]).toBeGreaterThanOrEqual(T0 + 1 * HOUR);
   expect(madeAt["few-h2"]).toBeGreaterThanOrEqual(T0 + 3 * HOUR);
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   expect(state.batches.map((batch) => batch.status)).toEqual(["made", "made"]);
   expect(state.finished).toBe(true);
   for (const { worldId } of Object.values(state.worlds)) {
@@ -161,7 +162,7 @@ test("a withdrawal is wiped on disk at the next save", async () => {
   let withdrewAt = 0;
   let checked = false;
   hooks.push(async (at) => {
-    const state = await readState(dir).catch(() => null);
+    const state = await readState(folderPlace(dir)).catch(() => null);
     const worldId = state?.worlds["few-h1"]?.worldId;
     if (!worldId) return;
     if (!joined) {
@@ -199,7 +200,7 @@ test("every make is noted before it's asked for", async () => {
   const { launch, dir: folder } = await setUp((send) => async (request) => {
     const url = new URL(request.url);
     if (request.method === "POST" && /\/seats$/.test(url.pathname)) {
-      seen.push((await readState(dir)).making);
+      seen.push((await readState(folderPlace(dir))).making);
     }
     return send(request);
   });
@@ -207,14 +208,14 @@ test("every make is noted before it's asked for", async () => {
   await launch();
   expect(seen.length).toBe(2 * (2 + 6));
   expect(seen.every((making) => (making as { what: string }).what === "seat")).toBe(true);
-  expect((await readState(dir)).making).toBeNull();
+  expect((await readState(folderPlace(dir))).making).toBeNull();
 });
 
 test("launch refuses a plan whose first batch has passed, and makes nothing", async () => {
   const { launch, advance, dir, client } = await setUp();
   advance(3 * HOUR);
   await expect(launch()).rejects.toThrow(/was due to open at 2027-03-01T14:00:00.000Z/);
-  await expect(readState(dir)).rejects.toThrow();
+  await expect(readState(folderPlace(dir))).rejects.toThrow();
   void client;
 });
 
@@ -253,16 +254,16 @@ function again(
 test("a resumed run makes nothing again and carries on", async () => {
   const { launch, hooks, dir, stop, options, client } = await setUp();
   hooks.push(async () => {
-    const state = await readState(dir).catch(() => null);
+    const state = await readState(folderPlace(dir)).catch(() => null);
     if (state?.batches[0]?.status === "made") stop.abort();
   });
   const stopped = await launch();
   expect(stopped.stillOpen.length).toBeGreaterThan(0);
-  const before = await readState(dir);
+  const before = await readState(folderPlace(dir));
   expect(before.batches.map((batch) => batch.status)).toEqual(["made", "waiting"]);
   hooks.length = 0;
   await again(options());
-  const after = await readState(dir);
+  const after = await readState(folderPlace(dir));
   expect(after.life).toBe(2);
   expect(after.finished).toBe(true);
   expect(after.batches.map((batch) => batch.status)).toEqual(["made", "made"]);
@@ -333,7 +334,7 @@ test("a world half seated is finished, not seated again", async () => {
   expect((unsure as Error).message).toMatch(/few-h1 resident 2/);
   expect((unsure as Error).message).toMatch(/--made-nothing/);
   await again(options(), { making: { made: orphan() } });
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   const { worldId } = state.worlds["few-h1"] ?? { worldId: "" };
   expect((await client.readWorld(worldId)).seats).toBe(2);
   expect(state.seats["few-h1"]?.[1]?.id).not.toBe(orphan());
@@ -344,7 +345,7 @@ test("--made-nothing seats the missing resident", async () => {
   const { options, dir, client } = await seatLost("before");
   await expect(again(options())).rejects.toBeInstanceOf(Unsure);
   await again(options(), { making: { madeNothing: true } });
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   const { worldId } = state.worlds["few-h1"] ?? { worldId: "" };
   expect((await client.readWorld(worldId)).seats).toBe(2);
 });
@@ -360,7 +361,7 @@ test("a batch missed while down is skipped", async () => {
   advance(T0 + 5 * HOUR - now());
   const done = await again(options());
   expect(done.skipped).toEqual([2]);
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   expect(state.batches.map((batch) => batch.status)).toEqual(["made", "skipped"]);
   expect(state.worlds["few-h2"]).toBeUndefined();
   expect(state.finished).toBe(true);
@@ -411,9 +412,9 @@ test("a link that may have been made is simply made again", async () => {
     return send(request);
   });
   await expect(launch()).rejects.toThrow();
-  expect((await readState(dir)).making).toMatchObject({ what: "link" });
+  expect((await readState(folderPlace(dir))).making).toMatchObject({ what: "link" });
   await again(options());
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   expect(state.batches.every((batch) => batch.joinLink !== null)).toBe(true);
   expect(printed.map((link) => link.batch)).toEqual([1, 2]);
 });
@@ -430,7 +431,7 @@ test("resuming a finished run does nothing, and asks the platform nothing", asyn
   const done = await again(options());
   expect(asked).toBe(0);
   expect(done.stillOpen).toEqual([]);
-  expect((await readState(dir)).life).toBe(1);
+  expect((await readState(folderPlace(dir))).life).toBe(1);
 });
 
 test("a resumed run's model calls are recorded in the run's own folder", async () => {
@@ -471,7 +472,7 @@ test("a turn's slot is saved before the turn, so a crash in it isn't repeated", 
   const found: [number, number][] = [];
   await launch({
     takeTurn: async ({ seat }) => {
-      const state = await readState(dir);
+      const state = await readState(folderPlace(dir));
       const key = Object.entries(state.seats).find(([, seats]) =>
         Object.values(seats).some((each) => each.id === seat.id),
       )?.[0];
@@ -498,14 +499,14 @@ test("a batch partly made and past its opening with no link is closed and skippe
     },
   );
   await expect(launch()).rejects.toThrow();
-  const stopped = await readState(dir);
+  const stopped = await readState(folderPlace(dir));
   expect(stopped.batches[1]?.joinLink).toBeNull();
   const made = Object.entries(stopped.worlds).filter(([key]) => key.endsWith("h2"));
   expect(made.length).toBeGreaterThan(0);
   advance(T0 + 5 * HOUR - now());
   const done = await again(options(), { making: { madeNothing: true } });
   expect(done.skipped).toEqual([2]);
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   expect(state.batches[1]?.status).toBe("skipped");
   for (const [, { worldId }] of made) {
     expect((await client.readWorld(worldId)).state).toBe("closed");
@@ -515,7 +516,7 @@ test("a batch partly made and past its opening with no link is closed and skippe
 
 test("--made with an id this run holds is refused, and an answer with nothing noted is too", async () => {
   const { options, dir } = await seatLost("before");
-  const ours = (await readState(dir)).seats["few-h1"]?.[0]?.id ?? "";
+  const ours = (await readState(folderPlace(dir))).seats["few-h1"]?.[0]?.id ?? "";
   await expect(again(options(), { making: { made: ours } })).rejects.toThrow(
     /one of this run's own seats/,
   );
@@ -529,7 +530,7 @@ test("an answer can be recorded without running, for a service to carry on", asy
   const { options, dir } = await seatLost("before");
   const done = await again(options(), { making: { madeNothing: true }, answerOnly: true });
   expect(done.stillOpen).toEqual([]);
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   expect(state.making).toBeNull();
   expect(state.finished).toBe(false);
 });
@@ -555,7 +556,7 @@ const switched = (
   target: string,
   dollars?: number,
 ) =>
-  changeControls(dir, {
+  changeControls(folderPlace(dir), {
     at: "2027-03-01T12:00:00.000Z",
     by: "test",
     why: "",
@@ -570,7 +571,7 @@ function counting(dir: string, now: () => number) {
   const turns: { who: string; at: number }[] = [];
   const mind: Mind = {
     takeTurn: async ({ seat, worldId }) => {
-      const state = await readState(dir);
+      const state = await readState(folderPlace(dir));
       const key = Object.entries(state.worlds).find(([, each]) => each.worldId === worldId)?.[0];
       turns.push({ who: `${key}/${seat.username}`, at: now() });
     },
@@ -614,7 +615,10 @@ test("pausing the line quiets everyone, and batches are still made", async () =>
   });
   await launch(mind);
   expect(turns.filter((turn) => turn.at > T0 + 2.5 * HOUR + 10 * MINUTE)).toEqual([]);
-  expect((await readState(dir)).batches.map((batch) => batch.status)).toEqual(["made", "made"]);
+  expect((await readState(folderPlace(dir))).batches.map((batch) => batch.status)).toEqual([
+    "made",
+    "made",
+  ]);
 });
 
 test("a world whose budget is spent goes quiet at its next turn, until it's raised", async () => {
@@ -639,7 +643,7 @@ test("a world whose budget is spent goes quiet at its next turn, until it's rais
         inputTokens: 1_000_000,
         outputTokens: 0,
       });
-      const state = await readState(dir);
+      const state = await readState(folderPlace(dir));
       const key = Object.entries(state.worlds).find(([, each]) => each.worldId === worldId)?.[0];
       turns.push({ who: key ?? "", at: now() });
     },
@@ -791,7 +795,7 @@ test("review.csv is written every pass, with decisions made meanwhile", async ()
 test("the runner saves each world's state and clock as it last saw them", async () => {
   const { launch, dir } = await setUp();
   await launch();
-  const state = await readState(dir);
+  const state = await readState(folderPlace(dir));
   for (const key of Object.keys(state.worlds)) {
     expect(state.seen?.[key]?.state, key).toBe("closed");
     expect(Date.parse(state.seen?.[key]?.now ?? "")).toBeGreaterThan(T0);
