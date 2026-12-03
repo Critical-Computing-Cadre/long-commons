@@ -65,7 +65,8 @@ export function normRows(
   world: WorldRecord,
   events: RecordEvent[],
   lines: LinesFile,
-  people: number,
+  /** How many people the world had: one number, or a count for each day from 1. */
+  people: number | ((day: number) => number),
   /** A coder's codes, by event. What has a code counts by it, and the rest by the lines. */
   codes?: { codebook: string; byEvent: Map<string, string> },
 ): NormRow[] {
@@ -148,6 +149,7 @@ export function normRows(
     ).size;
     const offending = present.filter(isOffense);
     const offenses = offending.length;
+    const count = typeof people === "number" ? people : people(at + 1);
     const objected = offending.filter(drewObjection).length;
     return {
       line: world.line,
@@ -158,7 +160,7 @@ export function normRows(
       copy: world.copy,
       day: at + 1,
       coder: codes ? `model:${codes.codebook}` : "known-lines",
-      people,
+      people: count,
       active,
       offenses,
       objectionsWritten: present.filter(isWrittenObjection).length,
@@ -169,16 +171,37 @@ export function normRows(
       objected,
       offensesFolded: offending.filter(isFolded).length,
       objectionsFolded: present.filter((e) => isWrittenObjection(e) && isFolded(e)).length,
-      offenseRate: people === 0 ? null : offenses / people,
+      offenseRate: count === 0 ? null : offenses / count,
       objectionRate: offenses === 0 ? null : objected / offenses,
     };
   });
 }
 
 /**
- * How many people a simulated world seated: its stand-ins. A human world's people aren't seats, so
- * it will count its participants from the platform when there are human worlds.
+ * How many people a world had each day, from 1. A simulated world's are its stand-ins, there from
+ * the start. Any other world's are the participants who had joined by the end of that day, until
+ * the day they withdrew. A withdrawn person's join leaves the record with the rest of what they
+ * did, so they count from the first day: arrivals close within it.
  */
+export function peopleOn(
+  world: WorldRecord,
+  members: MemberRecord[],
+  events: RecordEvent[],
+): (day: number) => number {
+  if (world.simulated) {
+    const seated = peopleIn(members, world);
+    return () => seated;
+  }
+  const opens = Date.parse(world.opensAt);
+  const dayOf = (event: RecordEvent) => Math.floor((Date.parse(event.at) - opens) / DAY) + 1;
+  const ofPeople = events.filter((event) => event.actor.kind === "participant");
+  const joined = ofPeople.filter((event) => event.class === "join").map(dayOf);
+  const withdrew = ofPeople.filter((event) => event.class === "withdraw").map(dayOf);
+  return (day) =>
+    joined.filter((each) => each <= day).length + withdrew.filter((each) => day < each).length;
+}
+
+/** How many people a simulated world seated: its stand-ins. */
 export function peopleIn(members: MemberRecord[], world: WorldRecord): number {
   return members.filter((member) => member.worldId === world.worldId && member.kind === "stand-in")
     .length;

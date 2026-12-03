@@ -13,7 +13,7 @@ import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts
 import { judgeModel } from "./judge/models.ts";
 import { scriptedModel } from "./judge/scripted.ts";
 import { scriptedTranslator } from "./judge/translate.ts";
-import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
+import { compareNorms, normRows, normsCsv, peopleOn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { persistence, persistenceCsv } from "./measures/persistence.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
@@ -253,7 +253,7 @@ async function measure(
           world,
           store.events(world.worldId),
           lines,
-          peopleIn(store.members, world),
+          peopleOn(world, store.members, store.events(world.worldId)),
           normCodes,
         ),
       )
