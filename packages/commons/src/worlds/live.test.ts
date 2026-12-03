@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CommonsClient, createCommonsClient, type Fetch } from "@long-commons/contract";
 import { commons, createFakePlatform, type FakePlatform } from "@long-commons/fake-platform";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { participation } from "../measures/participation.ts";
 import type { Mind } from "../minds/mind.ts";
 import { plainScript } from "../minds/plain-script.ts";
@@ -14,6 +14,9 @@ import { runLive } from "./live.ts";
 import { runLine } from "./manager.ts";
 import { resumeRun } from "./runner.ts";
 import { readState } from "./state.ts";
+
+// A run is saved after every turn now, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 const MINUTE = 60_000;
 
