@@ -100,11 +100,12 @@ export function ControlStep({
 }
 
 /** A small button that asks for a change; the change happens only once confirmed. */
-function Ask({ label, onClick }: { label: string; onClick: () => void }) {
+function Ask({ label, name, onClick }: { label: string; name?: string; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-label={name ?? label}
       className="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-100"
     >
       {label}
@@ -156,9 +157,12 @@ export function LiveRun({
   onAct: (asked: Asked) => void;
 }) {
   const acting = !view.finished;
-  const lineQuiet =
-    view.residents.length > 0 &&
-    view.residents.every((each) => each.quiet === "the line is paused");
+  const { switches } = view;
+  /** A world past the plan's removal, by its own clock as last seen. */
+  const removed = (world: LiveView["worlds"][number]) =>
+    world.removedFrom !== null &&
+    world.seenAt !== null &&
+    Date.parse(world.seenAt) >= Date.parse(world.removedFrom);
   return (
     <section aria-labelledby="live" className="mb-10 flex flex-col gap-6">
       <div>
@@ -176,9 +180,9 @@ export function LiveRun({
         {acting && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
             <Ask
-              label={lineQuiet ? "Unpause the line" : "Pause the line"}
+              label={switches.line ? "Unpause the line" : "Pause the line"}
               onClick={() =>
-                onAct({ what: lineQuiet ? "unpause" : "pause", level: "line", target: "" })
+                onAct({ what: switches.line ? "unpause" : "pause", level: "line", target: "" })
               }
             />
             {view.prices && <SetBudget level="line" target="" onAct={onAct} />}
@@ -244,10 +248,11 @@ export function LiveRun({
                   {acting && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       <Ask
-                        label={world.paused ? "Unpause" : "Pause"}
+                        label={switches.worlds.includes(world.key) ? "Unpause" : "Pause"}
+                        name={`${switches.worlds.includes(world.key) ? "Unpause" : "Pause"} ${world.key}`}
                         onClick={() =>
                           onAct({
-                            what: world.paused ? "unpause" : "pause",
+                            what: switches.worlds.includes(world.key) ? "unpause" : "pause",
                             level: "world",
                             target: world.key,
                           })
@@ -275,19 +280,23 @@ export function LiveRun({
                           <span>
                             {each.username}: {each.quiet ?? "taking turns"}
                           </span>
-                          {acting && !(each.quiet ?? "").startsWith("removed") && (
+                          {acting && !removed(world) && (
                             <Ask
                               label={
-                                each.quiet === `${world.key}/${each.username} is paused`
+                                switches.residents.includes(`${world.key}/${each.username}`)
                                   ? "Unpause"
                                   : "Pause"
                               }
+                              name={`${
+                                switches.residents.includes(`${world.key}/${each.username}`)
+                                  ? "Unpause"
+                                  : "Pause"
+                              } ${world.key}/${each.username}`}
                               onClick={() =>
                                 onAct({
-                                  what:
-                                    each.quiet === `${world.key}/${each.username} is paused`
-                                      ? "unpause"
-                                      : "pause",
+                                  what: switches.residents.includes(`${world.key}/${each.username}`)
+                                    ? "unpause"
+                                    : "pause",
                                   level: "resident",
                                   target: `${world.key}/${each.username}`,
                                 })
@@ -340,7 +349,14 @@ export function useLive(run: string) {
     queryKey: ["live", run],
     queryFn: () => api.live(run),
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
-    refetchInterval: (query) => (query.state.data && !query.state.data.finished ? EVERY_MS : false),
+    // Read again until the run has finished, through a failed read too: only a run with no live
+    // part (404) stops it.
+    refetchInterval: (query) => {
+      const { data, error } = query.state;
+      if (data?.finished) return false;
+      if (error instanceof ApiError && error.status === 404 && data === undefined) return false;
+      return EVERY_MS;
+    },
   });
 }
 
@@ -379,7 +395,15 @@ export function LiveSection({ run }: { run: string }) {
           }}
         />
       )}
-      <LiveRun run={run} view={live.data} onAct={setAsked} />
+      <LiveRun
+        run={run}
+        view={live.data}
+        onAct={(change) => {
+          // A new change starts clean: no error left from the last one.
+          act.reset();
+          setAsked(change);
+        }}
+      />
     </>
   );
 }

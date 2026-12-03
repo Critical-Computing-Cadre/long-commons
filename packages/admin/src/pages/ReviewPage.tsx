@@ -153,7 +153,8 @@ export function ReviewPage({ run }: { run: string }) {
   const queue = useQuery({
     queryKey: ["review", run],
     queryFn: () => api.review(run),
-    refetchInterval: live.data !== undefined && !live.data.finished ? EVERY_MS : false,
+    refetchInterval:
+      !live.data?.finished && !(live.isError && live.data === undefined) ? EVERY_MS : false,
   });
   const decide = useMutation({
     mutationFn: (args: { item: string; decision: "upheld" | "overturned"; note: string }) =>

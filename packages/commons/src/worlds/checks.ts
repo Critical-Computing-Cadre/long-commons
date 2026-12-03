@@ -45,8 +45,18 @@ export function controlProblem(
     return "A budget is for a world or the line, not a resident.";
   }
   const rows = table(frozen).filter((row) => row.mode === state.mode);
+  // A target names exactly what its level says: nothing for the line, a key for a world, and a
+  // world key with a username for a resident. Anything else would be written and match nothing.
+  const parts = change.target.split("/");
+  if (change.level === "line" && change.target !== "") return "The line is named by no target.";
+  if (change.level === "world" && parts.length !== 1) {
+    return "A world is named by its key alone, such as few-h1.";
+  }
+  if (change.level === "resident" && parts.length !== 2) {
+    return "A resident is named <world key>/<username>, such as few-h1/objector-1.";
+  }
   if (change.level === "world" || change.level === "resident") {
-    const [key = "", username] = change.target.split("/");
+    const [key = "", username] = parts;
     const row = rows.find((each) => each.key === key);
     if (!row) return `This run has no world ${key}.`;
     if (change.level === "resident") {

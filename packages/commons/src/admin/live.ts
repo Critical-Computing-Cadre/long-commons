@@ -65,5 +65,6 @@ export async function liveView(dir: string, now: Date): Promise<LiveView> {
     residents,
     notices: (await notices(dir)).reverse().map(({ kind, text }) => ({ kind, text })),
     prices: pricesMissing(store.frozen, state.flags ?? {}).length === 0,
+    switches: { line: controls.line, worlds: controls.worlds, residents: controls.residents },
   };
 }

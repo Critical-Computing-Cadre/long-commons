@@ -222,6 +222,7 @@ const LIVE: LiveView = {
   residents: [{ world: "few-h1", username: "objector-1", quiet: "few-h1/objector-1 is paused" }],
   notices: [{ kind: "control", text: "Ana paused few-h1/objector-1: Repeating itself." }],
   prices: true,
+  switches: { line: false, worlds: [], residents: ["few-h1/objector-1"] },
 };
 
 test("the live section shows health, each batch with its link, each world's spend, and each quiet resident's reason", async () => {
@@ -260,4 +261,31 @@ test("a finished run shows no actions", async () => {
   expect(text).not.toContain("Pause");
   expect(text).not.toContain("Set budget");
   expect(text).toContain("finished");
+});
+
+test("each button follows its own switch, not the reason a resident is quiet", async () => {
+  // The line is paused, and before it, objector-1 on its own; no residents are seated in a second world.
+  const world = { ...(LIVE.worlds[0] as LiveView["worlds"][number]), removedFrom: null };
+  const view: LiveView = {
+    ...LIVE,
+    worlds: [world, { ...world, key: "many-h1", paused: false }],
+    residents: [{ world: "few-h1", username: "objector-1", quiet: "the line is paused" }],
+    switches: { line: true, worlds: [], residents: ["few-h1/objector-1"] },
+  };
+  const html = await render(<LiveRun run="pilot-1" view={view} onAct={() => {}} />);
+  const text = seen(html);
+  expect(text).toContain("Unpause the line");
+  expect(html).toContain('aria-label="Pause few-h1"');
+  expect(html).not.toContain('aria-label="Unpause few-h1"');
+  expect(html).toContain('aria-label="Unpause few-h1/objector-1"');
+  const empty = seen(
+    await render(
+      <LiveRun
+        run="pilot-1"
+        view={{ ...view, residents: [], switches: { line: true, worlds: [], residents: [] } }}
+        onAct={() => {}}
+      />,
+    ),
+  );
+  expect(empty).toContain("Unpause the line");
 });

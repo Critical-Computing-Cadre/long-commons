@@ -137,6 +137,8 @@ export interface LiveView {
   notices: { kind: string; text: string }[];
   /** Whether every model the run calls has a price, so a budget can be set. */
   prices: boolean;
+  /** The switches as set by hand: each button follows its own. */
+  switches: { line: boolean; worlds: string[]; residents: string[] };
 }
 
 /** A change to a run's switches, from the page. */

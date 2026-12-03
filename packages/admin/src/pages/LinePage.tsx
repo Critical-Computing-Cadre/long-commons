@@ -108,7 +108,7 @@ export function LineTable({ run, rows }: { run: string; rows: LineRow[] }) {
 export function LinePage({ run }: { run: string }) {
   const live = useLive(run);
   // While a run is going, its line is read again with it.
-  const going = live.data !== undefined && !live.data.finished;
+  const going = !live.data?.finished && !(live.isError && live.data === undefined);
   const rows = useQuery({
     queryKey: ["line", run],
     queryFn: () => api.line(run),

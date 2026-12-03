@@ -54,3 +54,20 @@ test("pricesMissing names the models a run would call with no price", async () =
     "judge-9",
   ]);
 });
+
+test("a target is refused unless it names exactly a world, a resident, or the line", async () => {
+  const { frozen, state } = await pilot();
+  expect(
+    controlProblem(frozen, state, { what: "pause", level: "world", target: "few-h1/objector-1" }),
+  ).toBe("A world is named by its key alone, such as few-h1.");
+  expect(
+    controlProblem(frozen, state, {
+      what: "pause",
+      level: "resident",
+      target: "few-h1/objector-1/x",
+    }),
+  ).toBe("A resident is named <world key>/<username>, such as few-h1/objector-1.");
+  expect(controlProblem(frozen, state, { what: "pause", level: "line", target: "few-h1" })).toBe(
+    "The line is named by no target.",
+  );
+});

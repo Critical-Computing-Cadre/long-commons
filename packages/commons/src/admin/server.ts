@@ -72,11 +72,11 @@ export function createAdminApp(opts: {
     // first, and from no other site.
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
       if (!(c.req.header("content-type") ?? "").startsWith("application/json")) {
-        return c.json({ error: "Send a decision as JSON." }, 415);
+        return c.json({ error: "Send it as JSON." }, 415);
       }
       const origin = c.req.header("origin");
       if (origin !== undefined && origin !== `http://${host}`) {
-        return c.json({ error: "A decision can only come from this app." }, 403);
+        return c.json({ error: "A change can only come from this app." }, 403);
       }
     }
     await next();
