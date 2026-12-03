@@ -161,6 +161,34 @@ export function describePlace(label: string, open: () => Promise<Opened>): void 
   });
 
   withPlace(
+    "a withdrawal empties a note on a flag of their words that another process added meanwhile",
+    async ({ place, another }) => {
+      const store = await simulated();
+      store.addEvents("w-people", [post("p1", "p_ana")], "p1");
+      const flag = { ...CHECK, worldId: "w-people", eventId: "p1" };
+      store.checks.push(flag);
+      await place.save(store);
+      // While the runner holds the run, a reviewer decides the flag in the admin app.
+      await another().appendDecision({
+        item: "p1/script",
+        decision: "upheld",
+        note: "She wrote: my own words",
+        by: "Ana",
+        at: "2027-01-04T03:00:00.000Z",
+      });
+      store.addEvents(
+        "w-people",
+        [post("p2", "p_ana", { action: "withdraw", class: "withdraw", payload: {} })],
+        "p2",
+      );
+      await place.save(store);
+      const back = await another().read();
+      expect(back.decisions.map((each) => [each.by, each.note])).toEqual([["Ana", ""]]);
+      expect(JSON.stringify(await another().readDecisions())).not.toContain("my own words");
+    },
+  );
+
+  withPlace(
     "files: missing is null, written reads back, appended lines keep their order, listFiles is sorted by prefix",
     async ({ place }) => {
       await place.save(await simulated());

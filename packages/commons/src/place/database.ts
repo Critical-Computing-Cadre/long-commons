@@ -82,6 +82,25 @@ export function databasePlace(
   const { lab, name } = opts;
   const { sql } = conn;
   const lockKey = `${lab}/${name}`;
+  // The connection holding this place's lock, while it's held.
+  let lockedBy: Awaited<ReturnType<typeof sql.reserve>> | null = null;
+  /**
+   * Refuses to save once the lock's connection has closed, as when the database restarts: the
+   * lock went with it, and another process may have taken the run.
+   */
+  const stillHeld = async () => {
+    if (!lockedBy) return;
+    const lost = `${name} lost its lock: the database connection that held it closed. Nothing was saved. Resume it once no other process is running it.`;
+    try {
+      const [row] = await lockedBy<{ ok: boolean }[]>`
+        select exists(
+          select 1 from pg_locks where pid = pg_backend_pid() and locktype = 'advisory' and granted
+        ) as ok`;
+      if (!row?.ok) throw new Error(lost);
+    } catch {
+      throw new Error(lost);
+    }
+  };
 
   const runId = async (q: Sql, withPlan = true): Promise<number | null> => {
     const rows = withPlan
@@ -161,6 +180,7 @@ export function databasePlace(
     },
 
     async save(store) {
+      await stillHeld();
       let mine = knownOf.get(store);
       if (!mine) {
         mine = new Map();
@@ -218,6 +238,19 @@ export function databasePlace(
         const id = await ensureRun(tx);
         if (!known.plan) {
           await tx`update runs set plan = ${JSON.stringify(store.frozen)}::json where id = ${id}`;
+        }
+        // A decision another process added on a flag a withdrawal emptied loses its note too.
+        if (store.emptied.size > 0) {
+          const theirs = await tx<{ id: number; body: DecisionRecord }[]>`
+            select id, body from decisions
+            where run_id = ${id} and lab = ${lab} and id <> all(${known.kinds.decisions.ids}::bigint[])
+              and body->>'item' = any(${[...store.emptied]}::text[]) and body->>'note' <> ''`;
+          for (const row of theirs) {
+            await tx`
+              update decisions set body = ${JSON.stringify(store.forgetIn(row.body))}::json
+              where id = ${row.id} and run_id = ${id} and lab = ${lab}`;
+            touched.add("decisions");
+          }
         }
         for (const kind of KINDS) {
           const table = TABLES[kind];
@@ -342,19 +375,25 @@ export function databasePlace(
 
     async lock() {
       // A connection of its own holds the lock, so it goes when this process does.
-      const held = await sql.reserve();
+      const reserved = await sql.reserve();
+      const held = reserved;
       const [row] = await held<{ ok: boolean }[]>`
         select pg_try_advisory_lock(hashtextextended(${lockKey}, 0)) as ok`;
       if (!row?.ok) {
-        held.release();
+        reserved.release();
         const who = await this.holder();
         throw new Error(
           `Another process (${who ?? "another runner"}) is running this run. Stop it first.`,
         );
       }
+      lockedBy = reserved;
       return async () => {
-        await held`select pg_advisory_unlock(hashtextextended(${lockKey}, 0))`;
-        held.release();
+        if (lockedBy === reserved) lockedBy = null;
+        try {
+          await held`select pg_advisory_unlock(hashtextextended(${lockKey}, 0))`;
+        } finally {
+          held.release();
+        }
       };
     },
 

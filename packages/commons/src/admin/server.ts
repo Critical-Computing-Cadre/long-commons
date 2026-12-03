@@ -85,6 +85,9 @@ export function createAdminApp(opts: {
     return place ? { place, store: await place.read() } : null;
   };
 
+  // For a container's health check: it answers without reading any run.
+  app.get("/api/health", (c) => c.json({ ok: true }));
+
   app.get("/api/runs", async (c) => {
     const names = await shelf.list();
     const runs: (RunSummary | { name: string; unreadable: true })[] = [];

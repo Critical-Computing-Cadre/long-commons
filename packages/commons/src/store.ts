@@ -238,6 +238,11 @@ export class RunStore {
    * the platform. The database place cleans up old row versions after a save that follows one.
    */
   forgotten = 0;
+  /**
+   * The flags whose notes a withdrawal emptied, by item. A decision on one that another process
+   * added, such as the admin app while the run goes, is emptied too when this store saves.
+   */
+  readonly emptied = new Set<string>();
   private readonly records = new Map<string, Map<string, RecordEvent>>();
   private readonly cursors = new Map<string, string>();
   /** In each world, the people who have withdrawn. */
@@ -317,9 +322,8 @@ export class RunStore {
         .filter((check) => removed.has(check.eventId) || check.quotes.some((id) => removed.has(id)))
         .map((check) => `${check.eventId}/${check.model}`),
     );
-    this.decisions = this.decisions.map((decision) =>
-      quoting.has(decision.item) && decision.note !== "" ? { ...decision, note: "" } : decision,
-    );
+    for (const item of quoting) this.emptied.add(item);
+    this.decisions = this.decisions.map((decision) => this.forgetIn(decision));
     // A model that was shown what they wrote has it in its prompt, so those calls are emptied.
     // Looks name a person by pseudonym beside their username (ADR 3), which is how they're found.
     for (const { actor } of leaving) {
@@ -349,6 +353,13 @@ export class RunStore {
       );
     }
     this.cursors.set(worldId, cursor);
+  }
+
+  /** A decision as it may be kept: with no note, if a withdrawal emptied its flag's. */
+  forgetIn(decision: DecisionRecord): DecisionRecord {
+    return this.emptied.has(decision.item) && decision.note !== ""
+      ? { ...decision, note: "" }
+      : decision;
   }
 
   worldIds(): string[] {
@@ -449,12 +460,13 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
     JSON.stringify([each.item, each.by, each.at, each.decision]);
   const ours = new Set(store.decisions.map(key));
   const onDisk = await optional<DecisionRecord>(join(dir, "decisions.jsonl")).catch(() => []);
-  const decisions = [...store.decisions, ...onDisk.filter((each) => !ours.has(key(each)))];
+  const theirs = onDisk.filter((each) => !ours.has(key(each)));
+  const decisions = [...store.decisions, ...theirs.map((each) => store.forgetIn(each))];
   // Written only when this store holds something the file doesn't, such as a note a withdrawal
   // emptied. A run saves after every turn, and the admin app adds a decision as a line: a file
   // rewritten every time could drop a line added between reading it and replacing it.
   const there = new Set(onDisk.map((each) => JSON.stringify(each)));
-  const behind = store.decisions.some((each) => !there.has(JSON.stringify(each)));
+  const behind = decisions.some((each) => !there.has(JSON.stringify(each)));
   if (decisions.length > 0 && behind) {
     await writeSafely(join(dir, "decisions.jsonl"), lines(decisions));
   }

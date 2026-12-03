@@ -29,13 +29,18 @@ them, and backups. It also needs labs kept apart, which comes in part 2.
 - **Another writer's rows are kept.** A decision made in the admin app, or a check written by
   another process, while the runner holds the run, isn't overwritten by the runner's next save.
 - **The lock** is a Postgres advisory lock on a connection of its own. It goes when its process
-  goes, so a crash never leaves a run locked. `holder` reads `pg_locks` to say who holds it.
+  goes, so a crash never leaves a run locked. `holder` reads `pg_locks` to say who holds it. If
+  that connection closes while the run goes, as when the database restarts, the lock goes with it,
+  so the next save is refused and the run stops, to be resumed.
+- **Postgres 17 or later,** for the `MAINTAIN` grant that lets the app's login vacuum. Compose
+  uses 18.
 - **Two logins.** The database's owner makes and changes tables, and only `commons db migrate`
   uses it. The app logs in as `commons_app`, which reads and writes rows but can't change tables.
   The Long Commons refuses to run as the owner. Migrations only add things, and a check in the
   tests says so.
 - **A `lab` column** on every table, `local` until labs and accounts come in part 2. Every query
-  names it.
+  names it. Row-level security comes in part 2, when labs and sign-in arrive and other labs'
+  participant data first goes into the same tables.
 - **Names.** With `DATABASE_URL` set, a run named without a slash (`who-1`) is in the database, and
   one with a slash (`./who-1`, `runs/who-1`) is a folder. Without it, every run is a folder. A
   database name is lower-case letters, digits, `.`, `_` and `-`, up to 100 characters, so it's
@@ -43,7 +48,9 @@ them, and backups. It also needs labs kept apart, which comes in part 2.
 - **`review.csv` for a database run** is written only by an export. Its decisions come from the
   admin app. In a folder, a decision typed into `review.csv` still counts, as before.
 - **Withdrawal.** The live data loses a person's rows at the next save, and the tables they were
-  in are vacuumed. Backups keep them until the backups' stated period passes: 30 days unless a lab
+  in are vacuumed, which marks the space for reuse; the bytes may stay until written over. A
+  decision another process added on a flag of their words, as in the admin app while the run
+  goes, loses its note in the same save. Backups keep them until the backups' stated period passes: 30 days unless a lab
   says otherwise.
 - **`import` and `export --folder`** move a run between the two places, so nothing is locked in.
 - **One container,** with the command line and the admin app, beside Postgres, by

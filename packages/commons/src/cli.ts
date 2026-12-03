@@ -791,7 +791,9 @@ async function launch(
         user: io.env.SUDO_USER ?? io.env.USER ?? "commons",
       }),
     );
-    io.out("Put COMMONS_GRANT and the model keys in /etc/long-commons/commons.env, then:");
+    // A run in the database is found by its name only with DATABASE_URL.
+    const keys = place.kind === "database" ? "DATABASE_URL, COMMONS_GRANT" : "COMMONS_GRANT";
+    io.out(`Put ${keys} and the model keys in /etc/long-commons/commons.env, then:`);
     io.out(`  sudo systemctl daemon-reload && sudo systemctl enable --now ${name}`);
     io.out(`Follow it with: journalctl -u ${name} -f`);
     io.out(`Check it with: pnpm commons status ${out} --alert <webhook-url>, from cron.`);

@@ -6,7 +6,8 @@ optional.
 
 ## Start it
 
-You need Docker with compose. From a copy of the repository:
+You need Docker with compose. The database is Postgres 18, as compose sets it up; your own
+Postgres needs to be 17 or later. From a copy of the repository:
 
 ```sh
 cp .env.example .env     # then change the two passwords in .env
@@ -50,8 +51,16 @@ docker compose build
 docker compose up -d --wait commons
 ```
 
-`migrate` runs again on the way up. It only adds things, so a run that's going isn't harmed.
-Without compose, run `commons db migrate` with `DATABASE_OWNER_URL` and `COMMONS_APP_PASSWORD`
+`migrate` runs again on the way up, and only adds things. But the `commons` container is made
+again, and **a run started inside it (`launch`, `resume`) stops with it**. Nothing is lost: the run
+was saved after its last turn. Resume each one once the container is up:
+
+```sh
+docker compose exec -d commons node packages/commons/src/cli.ts resume <run>
+```
+
+So update between runs where you can. Runs that start and resume on their own come with a worker
+in Phase 5, part 3. Without compose, run `commons db migrate` with `DATABASE_OWNER_URL` and `COMMONS_APP_PASSWORD`
 set.
 
 ## Moving runs in and out
@@ -76,7 +85,9 @@ withdrawn person stays in the backups until then.
 ## When a person withdraws
 
 - **The live data** loses their rows at the run's next save.
-- **The tables** they were in are vacuumed, so the rows aren't left in the database's files.
+- **The tables** they were in are vacuumed straight after, so Postgres marks the space their rows
+  took for reuse. The bytes may stay in the database's files until they're written over, and a
+  vacuum can't clear rows another reader still has open until that reader is done.
 - **The backups** keep them until the backups' period passes, 30 days unless the lab says
   otherwise.
 - **Postgres's change log** is recycled by Postgres in the ordinary way.

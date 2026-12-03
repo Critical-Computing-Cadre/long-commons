@@ -76,7 +76,9 @@ machines. In four parts:
    `import` and `export --folder` move runs between the two. `docker compose` runs the database,
    its migrations and the admin app, on a laptop or a server. See ADR 28 and
    [Running the Long Commons yourself](../guides/self-hosting.md).
-2. **Labs and accounts:** a sign-in for the admin app, and each lab's runs kept apart.
+2. **Labs and accounts:** a sign-in for the admin app, and each lab's runs kept apart, with
+   Postgres row-level security, since this is when other labs' participant data first goes into
+   the same tables.
 3. **Plans by upload, starting runs, and a worker:** a plan uploaded in the app or sent from the
    command line with a lab's token, and runs started from the app.
 4. **AWS:** the Seahaven service itself.

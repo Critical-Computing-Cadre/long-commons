@@ -182,6 +182,10 @@ test("a second resume is refused while the first runs", async () => {
     "--service",
   ]);
   expect(ready.code).toBe(0);
+  // The service finds the run in the database only with DATABASE_URL.
+  expect(ready.out).toContain(
+    "Put DATABASE_URL, COMMONS_GRANT and the model keys in /etc/long-commons/commons.env",
+  );
   const paused = await run(["pause", "held-1", "--line", "--by", "Ana"]);
   expect(paused.code).toBe(0);
   const conn = createDb(made.url);

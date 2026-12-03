@@ -172,3 +172,23 @@ test("the lock goes when its connection ends", async () => {
   const release = await other.lock();
   await release();
 });
+
+test("a save after the lock's connection dropped is refused, so two runners can't share a run", async () => {
+  const conn = connect();
+  const place = databasePlace(conn, { lab: newLab(), name: "who-1" });
+  const store = await simulated();
+  const release = await place.lock();
+  await place.save(store);
+  const [held] = await conn.sql<{ pid: number }[]>`
+    select pid from pg_locks where locktype = 'advisory' and granted and pid <> pg_backend_pid()`;
+  await connect().sql`select pg_terminate_backend(${held?.pid ?? 0})`;
+  store.gate.push(gateRow(store, "2027-01-09T00:00:00.000Z"));
+  await expect(place.save(store)).rejects.toThrow(
+    /lost its lock: the database connection that held it closed\. Nothing was saved/,
+  );
+  await release().catch(() => {});
+  // Taken again, it saves.
+  const again = await place.lock();
+  await place.save(store);
+  await again();
+});

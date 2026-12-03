@@ -55,10 +55,12 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5190/api/runs"]
-      interval: 2s
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5190/api/health"]
+      interval: 10s
       timeout: 3s
       retries: 30
+      start_period: 30s
+      start_interval: 2s
 
 volumes:
   postgres-data:
