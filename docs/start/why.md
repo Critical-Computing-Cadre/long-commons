@@ -78,6 +78,13 @@ keeps its own clear model.
   API that reads runs and writes only decisions, on the researcher's own computer, so a second
   person can see a line and decide the checker's flags without reading JSON.
 
+## Runs with people
+
+- [ADR 24](../adr/0024-runs-that-last-days.md): **a run saved after every turn, with what it made
+  in `state.json`,** so a run of days survives a crash and `resume` makes nothing twice. It asks
+  rather than guesses about a world or resident that may have been made, and a service restarts it
+  and an alert says when it's stuck. Postgres waits for hosting.
+
 ## The norms study
 
 - [ADR 15](../adr/0015-rule-following-stand-ins.md): **rule-following stand-ins** in a package of

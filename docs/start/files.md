@@ -38,7 +38,8 @@ measures: [participation, steering, refusals, responses]
 | `arms.<name>.pairedWith`              | For an owner-steered arm: the community arm whose voted limits it takes.                                                                     |                      |
 | `copies.simulated`, `.live`, `.human` | How many worlds of each arm, of each kind.                                                                                                   | 0 for live and human |
 | `live`                                | For live copies: `minutes`, `arrivalsCloseMinutes`, `turnEveryMinutes`, `leadSeconds` (30).                                                  |                      |
-| `batches`, `fill`                     | Read and kept, for human worlds in Phase 4.                                                                                                  | 1, `balanced`        |
+| `batches`, `fill`                     | How many batches human worlds are recruited in, each with its own join link, and how a link fills its worlds.                                | 1, `balanced`        |
+| `batchEveryHours`                     | Hours from one batch's opening to the next's. Batch 1 opens at `start`. Needed with more than one batch.                                     | 0                    |
 | `residents.from`                      | The residents file.                                                                                                                          |                      |
 | `residents.mandate` or `.menu`        | A hand-written mandate file, or a clause menu. One of the two.                                                                               |                      |
 | `residents.delegates`                 | How many of an arm's residents are delegates, each for one person.                                                                           | 0                    |

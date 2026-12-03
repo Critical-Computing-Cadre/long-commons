@@ -42,6 +42,8 @@ The guides, in the order you'd likely meet them:
   withdrawals.
 - [The admin app](guides/the-admin-app.md): runs, a line view, mandates and the review queue in a
   browser.
+- [Human worlds](guides/human-worlds.md): a line's worlds with real people for days, in batches,
+  kept running on a server, and picked up after a stop.
 - [Running on Truman 3](guides/running-on-truman.md): the same lines on a real platform.
 - [Implementing the contract](guides/implementing-the-contract.md): adding the Long Commons's doors
   to another platform.

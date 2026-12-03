@@ -28,7 +28,10 @@ withdrawal reach a finished run. `admin` opens a page on your own computer with 
 view, each resident's mandate history, and the checker's review queue
 ([how](docs/guides/the-admin-app.md)).
 
-It doesn't run a study with real participants yet: that's Phase 4. Truman 3 passes the contract's
+`launch` runs a line's human worlds for days, in batches with a join link each, saving as it goes;
+`resume` picks a stopped run up, and `status` alerts a webhook when one is stuck
+([how](docs/guides/human-worlds.md)). Budgets, pause switches and the pilot are still to come in
+Phase 4. Truman 3 passes the contract's
 tests for worlds, seats, the record and the clock
 ([how](docs/guides/running-on-truman.md)). Its civic and scheduled doors, which steering and
 scheduled violations need, are designed and not built. See
