@@ -52,10 +52,11 @@ export function ApplyPage({
         }}
       >
         {FIELDS.map(([key, label, type]) => (
-          <label key={key} className="text-sm">
+          <label key={key} htmlFor={`apply-${key}`} className="text-sm">
             {label}
             {type === "textarea" ? (
               <textarea
+                id={`apply-${key}`}
                 required
                 value={form[key]}
                 onChange={(event) => setForm({ ...form, [key]: event.target.value })}
@@ -63,6 +64,7 @@ export function ApplyPage({
               />
             ) : (
               <input
+                id={`apply-${key}`}
                 type={type}
                 required={key !== "web"}
                 minLength={key === "password" ? 12 : undefined}

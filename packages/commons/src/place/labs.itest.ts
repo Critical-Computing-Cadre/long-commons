@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type Connection, createDb } from "@long-commons/db";
 import { createTestDatabase } from "@long-commons/db/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { accountFor, labsOf, listLabs, members, setUpLab, signIn } from "../accounts/index.ts";
+import { accountFor, labsOf, listLabs, members, signIn } from "../accounts/index.ts";
 import { main } from "../cli.ts";
 import { WHO_STEERS_PLAN } from "../testing.ts";
 import { simulated } from "./contract.ts";
