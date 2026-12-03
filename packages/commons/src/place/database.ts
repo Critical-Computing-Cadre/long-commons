@@ -81,6 +81,9 @@ export async function inLab<T>(
   })) as T;
 }
 
+/** A save refused because its lab is waiting for approval or suspended: the person's to fix. */
+export class LabRefused extends Error {}
+
 /** Why a lab can't save now, or null if it can. A lab with no row (only ever `local`) can. */
 async function labRefusal(tx: TransactionSql, lab: string): Promise<string | null> {
   const [row] = await tx<{ status: string }[]>`select status from labs where slug = ${lab}`;
@@ -260,7 +263,7 @@ export function databasePlace(
     const touched = new Set<string>();
     await inLab(conn, lab, async (tx) => {
       const refused = await labRefusal(tx, lab);
-      if (refused) throw new Error(refused);
+      if (refused) throw new LabRefused(refused);
       const id = await ensureRun(tx);
       if (!known.plan) {
         await tx`update runs set plan = ${JSON.stringify(store.frozen)}::json where id = ${id}`;

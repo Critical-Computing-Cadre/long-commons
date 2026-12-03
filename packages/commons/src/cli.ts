@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
 import { applyAppRole, createDb, runMigrations } from "@long-commons/db";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { AccountProblem } from "./accounts/index.ts";
 import { writeReviewCsv } from "./admin/review.ts";
 import { startAdmin } from "./admin/serve.ts";
 import { exportLine } from "./export/export.ts";
@@ -15,6 +16,7 @@ import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts
 import { judgeModel } from "./judge/models.ts";
 import { scriptedModel } from "./judge/scripted.ts";
 import { scriptedTranslator } from "./judge/translate.ts";
+import { labCommand } from "./lab-commands.ts";
 import { compareNorms, normRows, normsCsv, peopleOn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { persistence, persistenceCsv } from "./measures/persistence.ts";
@@ -28,6 +30,7 @@ import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
 import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
+import { LabRefused } from "./place/database.ts";
 import { folderPlace } from "./place/folder.ts";
 import { closePlaces, openPlace, openShelf, PlaceProblem } from "./place/open.ts";
 import type { RunPlace } from "./place/place.ts";
@@ -107,6 +110,22 @@ Commands:
   import <dir> [--as <name>]      Copy a run folder into the database DATABASE_URL names
   db migrate                      Bring the database up to date, as DATABASE_OWNER_URL, and set
                                   out what commons_app can do (COMMONS_APP_PASSWORD makes it)
+  --lab <lab>                     Which lab a database run is in, on any command that names one.
+                                  COMMONS_LAB says it once. Without either: the only lab, or local
+                                  while there are none
+  lab setup --slug <lab> --name <name> --email <email> --person <name>
+      [--adopt-local | --leave-local]
+                                  Make an approved lab and its first owner, and print the owner's
+                                  password once. --adopt-local moves the runs made before there
+                                  were labs into it (as DATABASE_OWNER_URL)
+  lab add <lab> --email <email> --person <name> [--role owner|editor|viewer]
+                                  Add someone to a lab, making their account if it's new
+  lab list                        Every lab, and whether it's approved
+  lab approve|suspend|reinstate <lab>
+                                  A suspended lab's runs stop at their next save
+  account reset-password <email>  Print a new password once, and sign them out everywhere
+  account operator <email> [--off]
+                                  Let them approve labs on the Operator page, or stop it
   measure <dir>                   Print a run's measures again from its folder. With
       [--codebook <file>]...      a codebook, its codes count in place of known lines
   code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
@@ -1466,7 +1485,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
 }
 
-async function command(argv: string[], io: Io): Promise<number> {
+async function command(argv: string[], given: Io): Promise<number> {
+  let io = given;
   try {
     const { positionals, values } = parseArgs({
       args: argv,
@@ -1501,9 +1521,24 @@ async function command(argv: string[], io: Io): Promise<number> {
         n: { type: "string" },
         sample: { type: "string" },
         seed: { type: "string" },
+        lab: { type: "string" },
+        slug: { type: "string" },
+        name: { type: "string" },
+        email: { type: "string" },
+        person: { type: "string" },
+        role: { type: "string" },
+        "adopt-local": { type: "boolean" },
+        "leave-local": { type: "boolean" },
+        off: { type: "boolean" },
       },
     });
+    // --lab says which lab a database run is in, over COMMONS_LAB (ADR 29).
+    if (values.lab !== undefined) io = { ...io, env: { ...io.env, COMMONS_LAB: values.lab } };
     const [command, target] = positionals;
+    if (command === "lab" || command === "account") {
+      await labCommand(command, positionals.slice(1), values, io.env, io.out);
+      return 0;
+    }
     if (command === "admin") return await admin(values, io);
     if (command === "db" && target === "migrate") return await migrateDatabase(io);
     if (command === "import" && target) return await importRun(target, values, io);
@@ -1561,7 +1596,13 @@ async function command(argv: string[], io: Io): Promise<number> {
         throw new Stop(USAGE);
     }
   } catch (error) {
-    if (error instanceof Stop || error instanceof PlanProblems) {
+    if (
+      error instanceof Stop ||
+      error instanceof PlanProblems ||
+      error instanceof AccountProblem ||
+      error instanceof PlaceProblem ||
+      error instanceof LabRefused
+    ) {
       io.err(error.message);
       return 1;
     }

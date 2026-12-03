@@ -1,10 +1,13 @@
-import { assertAppLogin, type Connection, createDb } from "@long-commons/db";
-import { databasePlace, databaseRuns } from "./database.ts";
+import { assertAppLogin, type Connection, createDb, RUN_TABLES } from "@long-commons/db";
+import { databasePlace, databaseRuns, inLab } from "./database.ts";
 import { folderPlace } from "./folder.ts";
 import type { RunPlace } from "./place.ts";
 import { folderShelf, type RunShelf } from "./shelf.ts";
 
-/** The only lab until labs come (Phase 5, part 2). */
+/**
+ * The lab a database run is in before any lab is set up, as every run made in Phase 5, part 1 is.
+ * `commons lab setup --adopt-local` moves its runs into a lab (ADR 29).
+ */
 export const LOCAL_LAB = "local";
 
 /** What a database run may be called: safe in a URL, a path, and a shell. */
@@ -56,6 +59,76 @@ async function connection(url: string): Promise<Connection> {
   return (shared as { ready: Promise<Connection> }).ready;
 }
 
+/** The shared connection DATABASE_URL names, checked, for commands that need the database. */
+export async function openConnection(env: Record<string, string | undefined>): Promise<Connection> {
+  const url = env.DATABASE_URL;
+  if (!url) throw new PlaceProblem("This needs the database: set DATABASE_URL.");
+  return connection(url);
+}
+
+/** How many runs `local` has. */
+export async function localRuns(conn: Connection): Promise<number> {
+  const [row] = await inLab(
+    conn,
+    LOCAL_LAB,
+    (tx) => tx<{ n: number }[]>`select count(*)::int as n from runs`,
+  );
+  return row?.n ?? 0;
+}
+
+/**
+ * Which lab a database run is in (ADR 29): the one asked for (`--lab`, else COMMONS_LAB), else the
+ * only lab, else `local` while there are no labs. With more than one, it refuses to guess.
+ */
+export async function resolveLab(conn: Connection, asked: string | undefined): Promise<string> {
+  const labs = (await conn.sql<{ slug: string }[]>`select slug from labs order by slug`).map(
+    (row) => row.slug,
+  );
+  if (asked !== undefined && asked !== "") {
+    if (labs.includes(asked)) return asked;
+    if (asked === LOCAL_LAB && (labs.length === 0 || (await localRuns(conn)) > 0)) return asked;
+    throw new PlaceProblem(
+      labs.length === 0
+        ? `There's no lab ${asked}. There are no labs yet: run commons lab setup.`
+        : `There's no lab ${asked}. The labs here: ${labs.join(", ")}.`,
+    );
+  }
+  if (labs.length === 0) return LOCAL_LAB;
+  if (labs.length === 1) return labs[0] as string;
+  throw new PlaceProblem(
+    `This Long Commons has more than one lab: say which with --lab (${labs.join(", ")}).`,
+  );
+}
+
+/**
+ * Moves every run in `local` into a lab, as the database's owner: the app's login can't move a row
+ * from one lab to another. All of it, or none: a run whose name the lab already has stops it.
+ * Returns how many runs moved.
+ */
+export async function adoptLocal(ownerUrl: string, lab: string): Promise<number> {
+  const owner = createDb(ownerUrl, { poolSize: 1 });
+  try {
+    return (await owner.sql.begin(async (tx) => {
+      const clash = await tx<{ name: string }[]>`
+        select name from runs where lab = ${LOCAL_LAB}
+          and name in (select name from runs where lab = ${lab}) order by name`;
+      if (clash.length > 0) {
+        throw new PlaceProblem(
+          `${lab} already has runs called ${clash.map((row) => row.name).join(", ")}, as local does. Nothing was moved.`,
+        );
+      }
+      const [count] = await tx<{ n: number }[]>`
+        select count(*)::int as n from runs where lab = ${LOCAL_LAB}`;
+      for (const table of RUN_TABLES) {
+        await tx`update ${tx(table)} set lab = ${lab} where lab = ${LOCAL_LAB}`;
+      }
+      return count?.n ?? 0;
+    })) as number;
+  } finally {
+    await owner.close();
+  }
+}
+
 /** Refuses a database run's name that isn't safe, before anything is stored under it. */
 function checkName(name: string): void {
   if (!RUN_NAME.test(name)) {
@@ -77,7 +150,8 @@ export async function openPlace(
   const url = env.DATABASE_URL;
   if (!url || name.includes("/") || name.includes("\\")) return folderPlace(name);
   checkName(name);
-  return databasePlace(await connection(url), { lab: LOCAL_LAB, name });
+  const conn = await connection(url);
+  return databasePlace(conn, { lab: await resolveLab(conn, env.COMMONS_LAB), name });
 }
 
 /**
@@ -96,10 +170,15 @@ export async function openShelf(
     );
   }
   const conn = await connection(url);
+  return labShelf(conn, await resolveLab(conn, env.COMMONS_LAB));
+}
+
+/** One lab's runs in the database, for the admin app. */
+export function labShelf(conn: Connection, lab: string): RunShelf {
   return {
-    list: () => databaseRuns(conn, LOCAL_LAB),
+    list: () => databaseRuns(conn, lab),
     async open(name) {
-      return RUN_NAME.test(name) ? databasePlace(conn, { lab: LOCAL_LAB, name }) : null;
+      return RUN_NAME.test(name) ? databasePlace(conn, { lab, name }) : null;
     },
   };
 }
