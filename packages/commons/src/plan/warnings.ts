@@ -15,6 +15,23 @@ export function warnings(frozen: FrozenPlan): string[] {
       "residents write in live or human worlds with no content check: nothing would read their lines before people do.",
     );
   }
+  if (facesPeople && hasResidents) {
+    if (!frozen.plan.checker) {
+      found.push(
+        "residents write in live or human worlds with no checker: nothing judges what they write against their soft limits.",
+      );
+    }
+    if (!frozen.plan.budgets) {
+      found.push(
+        "residents write in live or human worlds with no budget: nothing stops their spend.",
+      );
+    }
+    if (!frozen.plan.reviewers) {
+      found.push(
+        "residents write in live or human worlds with nobody named to review the checker's flags: give the plan reviewers.",
+      );
+    }
+  }
   if (frozen.violations) {
     const worlds = frozen.plan.copies.simulated + frozen.plan.copies.human;
     const needed = Math.max(

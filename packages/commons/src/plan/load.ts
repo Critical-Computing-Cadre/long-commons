@@ -6,6 +6,7 @@ import { parse } from "yaml";
 import type { z } from "zod";
 import { ContentPolicyFile } from "../gate/content.ts";
 import { cedarEngine } from "../gate/policy.ts";
+import { family } from "../judge/judge.ts";
 import { checkMenu, MenuFile } from "../mandates/menu.ts";
 import { ViolationsFile } from "../violations/schedule.ts";
 import { LinesFile, MandateFile, Plan, ResidentFile, StandInFile } from "./schema.ts";
@@ -316,6 +317,33 @@ function humanProblems(plan: Plan): string[] {
   return problems;
 }
 
+/** What's wrong with a plan's prices, budgets and checker. */
+function safetyProblems(parts: Parts): string[] {
+  const { plan, residents } = parts;
+  const problems: string[] = [];
+  const checker = plan.checker?.model;
+  if (checker && residents?.model && family(checker) === family(residents.model)) {
+    problems.push(
+      `plan: checker: ${checker.name} is of the same family as the residents' model, ${residents.model.name}. A checker has to be of another family.`,
+    );
+  }
+  if (plan.budgets) {
+    const named = [
+      residents?.model?.name,
+      plan.residents.contentCheck?.model?.name,
+      checker?.name,
+    ].filter((name): name is string => name !== undefined);
+    for (const name of [...new Set(named)]) {
+      if (!plan.prices?.[name]) {
+        problems.push(
+          `plan: prices: budgets are in dollars, so every model needs a price. ${name} has none.`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
 /** Parts of a plan as read, where one that couldn't be read is undefined. */
 interface Parts {
   plan: Plan;
@@ -331,7 +359,7 @@ interface Parts {
 /** Everything wrong between a plan and its files, beyond what each file's schema says. */
 function partsProblems(parts: Parts): string[] {
   const { plan, residents, mandate, menu, standIns, violations, rules, lines } = parts;
-  const problems: string[] = [];
+  const problems: string[] = [...safetyProblems(parts)];
   const mandateAt = plan.residents.mandate;
   const menuAt = plan.residents.menu;
   const violationsAt = plan.violations?.from;

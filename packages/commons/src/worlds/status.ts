@@ -1,3 +1,8 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { readRun, writeSafely } from "../store.ts";
+import { readChanges, readControls } from "./controls.ts";
+import { spendOf } from "./spend.ts";
 import { hasState, lockHolder, readState } from "./state.ts";
 
 /** `resume`'s exit code when it stops because a person has to look first. */
@@ -131,4 +136,111 @@ export function systemdUnit(opts: {
     "WantedBy=multi-user.target",
     "",
   ].join("\n");
+}
+
+/** Something worth telling a person about a run, once. */
+export interface Notice {
+  kind: "flags" | "spent" | "control";
+  /** What makes it new: the same key is never posted twice. */
+  key: string;
+  /** One line. It names worlds, residents, counts and dollars, never words or pseudonyms. */
+  text: string;
+  /** For flags: the items waiting. The notice is new while any of them hasn't been posted. */
+  items?: string[];
+}
+
+const dollars = (amount: number) => `$${amount.toFixed(2)}`;
+
+/** Everything worth saying about a run now: flags waiting, budgets spent, and every change made. */
+export async function notices(dir: string): Promise<Notice[]> {
+  const store = await readRun(dir);
+  const keys = new Map(store.worlds.map((world) => [world.worldId, world.key]));
+  const found: Notice[] = [];
+
+  // Flags no person has decided yet, by world.
+  const decided = new Set(store.decisions.map((decision) => decision.item));
+  const waiting = new Map<string, string[]>();
+  for (const check of store.checks) {
+    if (check.verdict !== "breach" && check.verdict !== "borderline") continue;
+    const item = `${check.eventId}/${check.model}`;
+    if (decided.has(item)) continue;
+    const key = keys.get(check.worldId) ?? check.worldId;
+    waiting.set(key, [...(waiting.get(key) ?? []), item]);
+  }
+  for (const [world, items] of [...waiting].sort()) {
+    const count = items.length;
+    found.push({
+      kind: "flags",
+      key: `flags/${world}`,
+      text: `${world}: ${count} flag${count === 1 ? "" : "s"} wait${count === 1 ? "s" : ""} for review`,
+      items,
+    });
+  }
+
+  // Budgets spent, with how far over.
+  // A budget is the plan's, or one set by hand on a plan that had none.
+  const controls = await readControls(dir);
+  const budgets = store.frozen.plan.budgets ?? {};
+  const byHand =
+    controls.budgets.line !== undefined || Object.keys(controls.budgets.world).length > 0;
+  if (store.frozen.plan.budgets || byHand) {
+    const spent = spendOf(store, store.frozen.plan.prices ?? {});
+    const line = controls.budgets.line ?? budgets.line;
+    if (line !== undefined && spent.line >= line) {
+      found.push({
+        kind: "spent",
+        key: `spent/line/${line}`,
+        text: `the line's budget of ${dollars(line)} is spent: ${dollars(spent.line)} so far`,
+      });
+    }
+    for (const world of store.worlds) {
+      const own = controls.budgets.world[world.key] ?? budgets.world;
+      const so = spent.worlds[world.key] ?? 0;
+      if (own !== undefined && so >= own) {
+        found.push({
+          kind: "spent",
+          key: `spent/${world.key}/${own}`,
+          text: `${world.key}'s budget of ${dollars(own)} is spent: ${dollars(so)} so far`,
+        });
+      }
+    }
+  }
+
+  // Every change a person made to the switches.
+  for (const [index, change] of (await readChanges(dir)).entries()) {
+    const target = change.target === "" ? "the line" : change.target;
+    const what =
+      change.what === "budget"
+        ? `set ${target}'s budget to ${dollars(change.dollars ?? 0)}`
+        : `${change.what === "pause" ? "paused" : "unpaused"} ${target}`;
+    found.push({
+      kind: "control",
+      key: `control/${index}`,
+      text: `${change.by} ${what}${change.why ? `: ${change.why}` : ""}`,
+    });
+  }
+  return found;
+}
+
+const POSTED = "alerts.json";
+
+async function posted(dir: string): Promise<Set<string>> {
+  const text = await readFile(join(dir, POSTED), "utf8").catch(() => "[]");
+  return new Set(JSON.parse(text) as string[]);
+}
+
+/** What a notice was posted as: its key, or for flags each item it told of. */
+const postedAs = (each: Notice) => each.items?.map((item) => `flag/${item}`) ?? [each.key];
+
+/** The notices not yet posted from this run. Flags are new while any of their items is. */
+export async function unposted(dir: string, found: Notice[]): Promise<Notice[]> {
+  const already = await posted(dir);
+  return found.filter((each) => postedAs(each).some((key) => !already.has(key)));
+}
+
+/** Remembers notices as posted, so they're never posted again. */
+export async function markPosted(dir: string, sent: Notice[]): Promise<void> {
+  const already = await posted(dir);
+  for (const each of sent) for (const key of postedAs(each)) already.add(key);
+  await writeSafely(join(dir, POSTED), `${JSON.stringify([...already].sort(), null, 2)}\n`);
 }

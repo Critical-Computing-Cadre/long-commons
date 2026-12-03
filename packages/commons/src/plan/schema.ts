@@ -168,6 +168,24 @@ export const Plan = z
      * residents' and the cast's are the line's own. People's go in only with `all`.
      */
     export: z.strictObject({ words: z.enum(["none", "stand-ins", "all"]) }).optional(),
+    /** Each model's price, in dollars per million tokens, by the name its calls record. */
+    prices: z
+      .record(
+        z.string().min(1),
+        z.strictObject({ input: z.number().min(0), output: z.number().min(0) }),
+      )
+      .optional(),
+    /** In dollars. When a world's or the line's is spent, its residents go quiet. */
+    budgets: z
+      .strictObject({
+        world: z.number().positive().optional(),
+        line: z.number().positive().optional(),
+      })
+      .optional(),
+    /** A checker that judges residents' acts against their soft limits while a run is going. */
+    checker: z.strictObject({ model: ModelRef, everyMinutes: z.number().positive() }).optional(),
+    /** Who reviews the checker's flags, by name. */
+    reviewers: z.array(z.string().min(1)).min(1).optional(),
     measures: z
       .array(z.enum(["participation", "steering", "refusals", "responses", "norms", "persistence"]))
       .min(1),
@@ -233,6 +251,11 @@ export const MandateFile = z.strictObject({
   name: Slug,
   version: z.int().min(1),
   clauses: z.record(Slug, z.string().min(1)),
+  /**
+   * Soft limits, in plain words: told to the resident as instructions, and judged by the checker.
+   * Never sent to Cedar.
+   */
+  soft: z.array(z.strictObject({ id: Slug, text: z.string().min(1) })).optional(),
 });
 export type MandateFile = z.infer<typeof MandateFile>;
 

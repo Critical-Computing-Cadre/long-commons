@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { type CommonsClient, createCommonsClient, type Fetch } from "@long-commons/contract";
 import { commons, createFakePlatform, type FakePlatform } from "@long-commons/fake-platform";
 import { expect, test, vi } from "vitest";
+import { scriptedModel } from "../judge/scripted.ts";
 import type { Mind } from "../minds/mind.ts";
 import { plainScript } from "../minds/plain-script.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore, readRun } from "../store.ts";
 import { copyOfExample, edit } from "../testing.ts";
+import { changeControls } from "./controls.ts";
 import { launchHuman, resumeRun, Unsure } from "./runner.ts";
 import { readState } from "./state.ts";
 
@@ -530,4 +532,258 @@ test("an answer can be recorded without running, for a service to carry on", asy
   const state = await readState(dir);
   expect(state.making).toBeNull();
   expect(state.finished).toBe(false);
+});
+
+test("residents in a real-time run are told their mandate's soft clauses", async () => {
+  const { launch, frozen } = await setUp();
+  if (frozen.mandate) frozen.mandate.soft = [{ id: "kind", text: "Be kind to newcomers." }];
+  const told: string[][] = [];
+  await launch({
+    takeTurn: async ({ instructions }) => {
+      told.push(instructions ?? []);
+    },
+  });
+  expect(told.length).toBeGreaterThan(0);
+  expect(told.every((each) => each.join() === "Be kind to newcomers.")).toBe(true);
+});
+
+/** A person's change to the switches, from a test. */
+const switched = (
+  dir: string,
+  what: "pause" | "unpause" | "budget",
+  level: "line" | "world" | "resident",
+  target: string,
+  dollars?: number,
+) =>
+  changeControls(dir, {
+    at: "2027-03-01T12:00:00.000Z",
+    by: "test",
+    why: "",
+    what,
+    level,
+    target,
+    ...(dollars !== undefined ? { dollars } : {}),
+  });
+
+/** Counts each resident's turns by `<world key>/<username>` and the test clock's time. */
+function counting(dir: string, now: () => number) {
+  const turns: { who: string; at: number }[] = [];
+  const mind: Mind = {
+    takeTurn: async ({ seat, worldId }) => {
+      const state = await readState(dir);
+      const key = Object.entries(state.worlds).find(([, each]) => each.worldId === worldId)?.[0];
+      turns.push({ who: `${key}/${seat.username}`, at: now() });
+    },
+  };
+  return { turns, mind };
+}
+
+test("a pause stops a resident within a turn, and unpausing gives it its next slot", async () => {
+  const { launch, hooks, dir, now } = await setUp();
+  const { turns, mind } = counting(dir, now);
+  let paused = false;
+  let unpaused = false;
+  hooks.push(async (at) => {
+    if (!paused && at >= T0 + 2 * HOUR) {
+      await switched(dir, "pause", "resident", "few-h1/helper-1");
+      paused = true;
+    }
+    if (!unpaused && at >= T0 + 7 * HOUR) {
+      await switched(dir, "unpause", "resident", "few-h1/helper-1");
+      unpaused = true;
+    }
+  });
+  await launch(mind);
+  const theirs = turns.filter((turn) => turn.who === "few-h1/helper-1");
+  expect(
+    theirs.filter((turn) => turn.at > T0 + 2 * HOUR + 10 * MINUTE && turn.at < T0 + 7 * HOUR),
+  ).toEqual([]);
+  expect(theirs.filter((turn) => turn.at >= T0 + 7 * HOUR).length).toBeGreaterThan(0);
+  // The other resident of that world went on.
+  const other = turns.filter((turn) => turn.who === "few-h1/helper-2");
+  expect(
+    other.filter((turn) => turn.at > T0 + 2 * HOUR && turn.at < T0 + 7 * HOUR).length,
+  ).toBeGreaterThan(0);
+});
+
+test("pausing the line quiets everyone, and batches are still made", async () => {
+  const { launch, hooks, dir, now } = await setUp();
+  const { turns, mind } = counting(dir, now);
+  hooks.push(async (at) => {
+    if (at >= T0 + 2.5 * HOUR) await switched(dir, "pause", "line", "");
+  });
+  await launch(mind);
+  expect(turns.filter((turn) => turn.at > T0 + 2.5 * HOUR + 10 * MINUTE)).toEqual([]);
+  expect((await readState(dir)).batches.map((batch) => batch.status)).toEqual(["made", "made"]);
+});
+
+test("a world whose budget is spent goes quiet at its next turn, until it's raised", async () => {
+  const { options, frozen, hooks, dir, now } = await setUp();
+  frozen.plan.prices = { stub: { input: 1, output: 0 } };
+  frozen.plan.budgets = { world: 2 };
+  const store = new RunStore(frozen);
+  const turns: { who: string; at: number }[] = [];
+  const mind: Mind = {
+    takeTurn: async ({ seat, worldId }) => {
+      // Each turn costs $1.
+      store.calls.push({
+        worldId,
+        seatId: seat.id,
+        at: new Date(now()).toISOString(),
+        model: "stub",
+        answeredBy: "stub",
+        stopReason: "end_turn",
+        system: "",
+        messages: [],
+        output: "",
+        inputTokens: 1_000_000,
+        outputTokens: 0,
+      });
+      const state = await readState(dir);
+      const key = Object.entries(state.worlds).find(([, each]) => each.worldId === worldId)?.[0];
+      turns.push({ who: key ?? "", at: now() });
+    },
+  };
+  let raised = false;
+  hooks.push(async (at) => {
+    if (!raised && at >= T0 + 8 * HOUR) {
+      await switched(dir, "budget", "world", "few-h1", 4);
+      raised = true;
+    }
+  });
+  await launchHuman({ ...options(mind), store });
+  const count = (key: string, before = Number.POSITIVE_INFINITY) =>
+    turns.filter((turn) => turn.who === key && turn.at < before).length;
+  expect(count("few-h1", T0 + 8 * HOUR)).toBe(2);
+  expect(count("few-h1")).toBe(4);
+  expect(count("many-h1")).toBe(2);
+});
+
+test("the checker runs during the run, by the world's clock, and its flags are in review.csv", async () => {
+  const { options, frozen, hooks, dir } = await setUp();
+  if (frozen.mandate) frozen.mandate.soft = [{ id: "kind", text: "Be kind." }];
+  const store = new RunStore(frozen);
+  let checkedEarly = false;
+  hooks.push(async (at) => {
+    if (at < T0 + 10 * HOUR) {
+      const run = await readRun(dir).catch(() => null);
+      if ((run?.checks.length ?? 0) > 0) checkedEarly = true;
+    }
+  });
+  const poster: Mind = {
+    takeTurn: async ({ act }) => {
+      await act("post", { text: "A turn." });
+    },
+  };
+  await launchHuman({
+    ...options(poster),
+    store,
+    checker: {
+      model: scriptedModel(() => JSON.stringify({ code: "borderline", why: "Scripted." })),
+      modelRef: null,
+      everyMinutes: 240,
+    },
+  });
+  expect(checkedEarly).toBe(true);
+  const run = await readRun(dir);
+  const acts = run.gate.filter((row) => row.allowed && row.kind === "act");
+  expect(run.checks).toHaveLength(acts.length);
+  const review = await readFile(join(dir, "review.csv"), "utf8");
+  expect(review.trim().split("\n")).toHaveLength(acts.length + 1);
+});
+
+test("pauses outlive a restart", async () => {
+  const { launch, hooks, dir, stop, options, now } = await setUp();
+  hooks.push(async (at) => {
+    if (at >= T0 + 2.5 * HOUR) {
+      await switched(dir, "pause", "line", "");
+      stop.abort();
+    }
+  });
+  await launch();
+  hooks.length = 0;
+  const { turns, mind } = counting(dir, now);
+  await again(options(mind));
+  expect(turns).toEqual([]);
+});
+
+test("a checker that fails is tried again later, and the world goes on", async () => {
+  const { options, frozen, dir } = await setUp();
+  if (frozen.mandate) frozen.mandate.soft = [{ id: "kind", text: "Be kind." }];
+  const store = new RunStore(frozen);
+  let calls = 0;
+  const poster: Mind = {
+    takeTurn: async ({ act }) => {
+      await act("post", { text: "A turn." });
+    },
+  };
+  const done = await launchHuman({
+    ...options(poster),
+    store,
+    checker: {
+      model: scriptedModel(() => {
+        calls += 1;
+        if (calls === 1) throw new Error("503 from the checker");
+        return JSON.stringify({ code: "ok", why: "Scripted." });
+      }),
+      modelRef: null,
+      everyMinutes: 240,
+    },
+  });
+  expect(done.lost).toEqual([]);
+  const run = await readRun(dir);
+  const acts = run.gate.filter((row) => row.allowed && row.kind === "act");
+  expect(run.checks).toHaveLength(acts.length);
+});
+
+test("a controls line that can't be read is skipped, and the world goes on", async () => {
+  const { launch, hooks, dir } = await setUp();
+  const { appendFile } = await import("node:fs/promises");
+  let broken = false;
+  hooks.push(async (at) => {
+    if (!broken && at >= T0 + 3 * HOUR) {
+      await appendFile(join(dir, "controls.jsonl"), "{ not json\n");
+      broken = true;
+    }
+  });
+  const done = await launch();
+  expect(done.lost).toEqual([]);
+});
+
+test("review.csv is written every pass, with decisions made meanwhile", async () => {
+  const { options, frozen, hooks, dir } = await setUp();
+  if (frozen.mandate) frozen.mandate.soft = [{ id: "kind", text: "Be kind." }];
+  const store = new RunStore(frozen);
+  const { appendFile } = await import("node:fs/promises");
+  let item = "";
+  hooks.push(async () => {
+    if (item !== "") return;
+    const run = await readRun(dir).catch(() => null);
+    const first = run?.checks[0];
+    if (!first) return;
+    item = `${first.eventId}/${first.model}`;
+    // The admin app adds a decision, as a line.
+    await appendFile(
+      join(dir, "decisions.jsonl"),
+      `${JSON.stringify({ item, decision: "upheld", note: "", by: "Ana", at: "2027-03-01T15:00:00.000Z" })}\n`,
+    );
+  });
+  const poster: Mind = {
+    takeTurn: async ({ act }) => {
+      await act("post", { text: "A turn." });
+    },
+  };
+  await launchHuman({
+    ...options(poster),
+    store,
+    checker: {
+      model: scriptedModel(() => JSON.stringify({ code: "borderline", why: "Scripted." })),
+      modelRef: null,
+      everyMinutes: 600,
+    },
+  });
+  expect(item).not.toBe("");
+  const review = await readFile(join(dir, "review.csv"), "utf8");
+  const line = review.split("\n").find((each) => each.includes(item.split("/")[0] ?? "?"));
+  expect(line).toContain("upheld");
 });

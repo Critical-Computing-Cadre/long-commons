@@ -350,7 +350,8 @@ export async function residentMember(
     key: await gate.admit(made, mandate),
     persona: residents.persona,
     goals: residents.goals,
-    instructions: [],
+    // A hand-written mandate's soft clauses, told as instructions. A menu's come from steering.
+    instructions: frozen.menu ? [] : (mandate?.soft ?? []).map((clause) => clause.text),
     paused: false,
     acts: residents.actsPerTurn,
     turns: 0,

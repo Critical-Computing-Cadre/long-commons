@@ -1234,3 +1234,99 @@ test("a run on the fake platform can't be resumed, and live doesn't say it can",
   await rm(out, { recursive: true });
   await rm(dir, { recursive: true });
 });
+
+test("pause, unpause and budget change the controls, and refuse what the run doesn't have", async () => {
+  const out = await stoppedWhileMaking();
+  const controls = async () => JSON.parse(await readFile(join(out, "controls.json"), "utf8"));
+  const paused = await run([
+    "pause",
+    out,
+    "--resident",
+    "few-h1/helper-1",
+    "--why",
+    "Too chatty.",
+    "--by",
+    "Ana",
+  ]);
+  expect(paused.code).toBe(0);
+  expect(paused.out).toContain("few-h1/helper-1 is paused");
+  expect((await controls()).residents).toEqual(["few-h1/helper-1"]);
+  expect((await run(["pause", out, "--world", "nope"])).err).toContain("no world nope");
+  expect((await run(["pause", out, "--resident", "few-h1/helper-9"])).err).toContain(
+    "few-h1 has no resident helper-9",
+  );
+  expect((await run(["pause", out])).err).toContain("--line, --world <key> or --resident");
+  expect((await run(["pause", out, "--line", "--world", "few-h1"])).err).toContain("only one");
+  expect((await run(["unpause", out, "--resident", "few-h1/helper-1"])).code).toBe(0);
+  expect((await controls()).residents).toEqual([]);
+  expect((await run(["budget", out, "--world", "few-h1", "30"])).code).toBe(0);
+  expect((await controls()).budgets.world).toEqual({ "few-h1": 30 });
+  expect((await run(["budget", out, "--line", "ten"])).err).toContain("a number of dollars");
+  const log = await readFile(join(out, "controls.jsonl"), "utf8");
+  expect(log.trim().split("\n")).toHaveLength(3);
+  await rm(out, { recursive: true });
+});
+
+test("a run with budgets won't start with a model that has no price", async () => {
+  const dir = await humanExample();
+  await writeFile(join(dir, "content-policy.yaml"), "name: p\nversion: 1\nrules: [No insults.]\n");
+  await edit(
+    join(dir, "plan.yaml"),
+    (text) =>
+      text.replace(
+        /residents: \{ from: (\S+), mandate: (\S+) \}/,
+        "residents: { from: $1, mandate: $2, contentCheck: { policy: content-policy.yaml } }",
+      ) + "budgets: { world: 10 }\nprices: { claude-opus-5-5: { input: 15, output: 75 } }\n",
+  );
+  const out = await mkdtemp(join(tmpdir(), "commons-launch-"));
+  const result = await run(
+    [
+      "launch",
+      join(dir, "plan.yaml"),
+      "--out",
+      out,
+      "--yes",
+      "--service",
+      "--content-check",
+      "openai-compatible:judge-1",
+      "--base-url",
+      "http://127.0.0.1:9",
+      ...REAL,
+    ],
+    GRANT,
+  );
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("judge-1 has no price in the plan, and budgets are in dollars.");
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
+});
+
+test("status prints notices, and posts only new ones", async () => {
+  const out = await stoppedWhileMaking();
+  await run(["pause", out, "--line", "--by", "Ana", "--why", "Checking a flag."]);
+  const posts: string[] = [];
+  const hook = async (_url: unknown, init?: RequestInit) => {
+    posts.push(String(init?.body));
+    return new Response("ok");
+  };
+  const first = await run(["status", out, "--alert", "https://hooks.example/x"], {}, hook);
+  expect(first.out).toContain("Ana paused the line: Checking a flag.");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toContain("Ana paused the line");
+  await run(["status", out, "--alert", "https://hooks.example/x"], {}, hook);
+  // Only the health line is new each time: the run is still waiting for a person.
+  expect(posts[1] ?? "").not.toContain("Ana paused the line");
+  await rm(out, { recursive: true });
+});
+
+test("budget is refused on a run whose models have no price", async () => {
+  const out = await stoppedWhileMaking();
+  // The example's plan names a resident model, and has no prices.
+  const state = JSON.parse(await readFile(join(out, "state.json"), "utf8"));
+  state.flags = { minds: "model" };
+  await writeFile(join(out, "state.json"), JSON.stringify(state));
+  const result = await run(["budget", out, "--world", "few-h1", "30"]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("claude-opus-5-5 has no price in the plan");
+  await rm(out, { recursive: true });
+});

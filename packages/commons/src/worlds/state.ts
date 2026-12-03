@@ -43,6 +43,8 @@ export interface RunState {
    * carries on with the same ones.
    */
   flags?: Record<string, string>;
+  /** By world key, the world's clock when the running checker last checked it. */
+  checkedAt?: Record<string, string>;
   /** The machine's time at the end of the last pass. Only `status` reads it. */
   alive: string | null;
   /** Set when every world has closed or been skipped: the run is over. */

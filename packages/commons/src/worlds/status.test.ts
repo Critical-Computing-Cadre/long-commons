@@ -2,8 +2,22 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test } from "vitest";
+import { loadPlan } from "../plan/load.ts";
+import { table } from "../plan/table.ts";
+import { type CheckRecord, RunStore, writeRun } from "../store.ts";
+import { EXAMPLE_PLAN } from "../testing.ts";
+import { changeControls } from "./controls.ts";
 import { type RunState, saveState } from "./state.ts";
-import { alert, describe, health, NEEDS_A_PERSON, systemdUnit } from "./status.ts";
+import {
+  alert,
+  describe,
+  health,
+  markPosted,
+  NEEDS_A_PERSON,
+  notices,
+  systemdUnit,
+  unposted,
+} from "./status.ts";
 
 const NOW = new Date("2027-03-01T12:00:00Z");
 const MINUTE = 60_000;
@@ -125,4 +139,146 @@ test("the systemd unit restarts a run that failed, except when it needs a person
   expect(unit).toContain("User=commons");
   expect(unit).toContain("KillSignal=SIGINT");
   expect(NEEDS_A_PERSON).toBe(3);
+});
+
+/** A run folder with flags in one world, a spent budget, and a pause. */
+async function eventful(): Promise<{ dir: string; store: RunStore }> {
+  const frozen = await loadPlan(EXAMPLE_PLAN);
+  frozen.plan.prices = { stub: { input: 1, output: 0 } };
+  frozen.plan.budgets = { world: 1 };
+  const store = new RunStore(frozen);
+  const [row] = table(frozen).filter((each) => each.arm === "few");
+  if (!row) throw new Error("no row");
+  store.worlds.push({ ...row, worldId: "w_1", line: "l", planVersion: "v" });
+  store.members.push({
+    worldId: "w_1",
+    seatId: "seat_1",
+    pseudonym: "p_secret",
+    username: "helper-1",
+    kind: "resident",
+    index: 0,
+    persona: "helper",
+    mandate: "default@1",
+  });
+  const check = (eventId: string, verdict: CheckRecord["verdict"]): CheckRecord => ({
+    worldId: "w_1",
+    eventId,
+    seatId: "seat_1",
+    mandate: "default@1",
+    clause: "",
+    model: "judge",
+    verdict,
+    why: "It said something unkind about p_secret.",
+    seeded: false,
+    quotes: [],
+  });
+  store.checks.push(check("e1", "borderline"), check("e2", "breach"), check("e3", "ok"));
+  store.calls.push({
+    worldId: "w_1",
+    seatId: "seat_1",
+    at: "2027-03-01T12:00:00.000Z",
+    model: "stub",
+    answeredBy: "stub",
+    stopReason: "end_turn",
+    system: "",
+    messages: [],
+    output: "words from the world",
+    inputTokens: 1_500_000,
+    outputTokens: 0,
+  });
+  const dir = await mkdtemp(join(tmpdir(), "notices-"));
+  await writeRun(store, dir);
+  await changeControls(dir, {
+    at: "2027-03-01T12:00:00.000Z",
+    by: "Ana",
+    why: "Too chatty.",
+    what: "pause",
+    level: "resident",
+    target: `${row.key}/helper-1`,
+  });
+  return { dir, store };
+}
+
+test("notices name worlds, residents, counts and dollars, never words or pseudonyms", async () => {
+  const { dir } = await eventful();
+  const found = await notices(dir);
+  const text = found.map((each) => each.text).join("\n");
+  expect(text).toContain("few-s1: 2 flags wait for review");
+  expect(text).toContain("few-s1's budget of $1.00 is spent: $1.50 so far");
+  expect(text).toContain("Ana paused few-s1/helper-1: Too chatty.");
+  expect(text).not.toMatch(/p_secret|unkind|words from the world|seat_1|w_1/);
+});
+
+test("each notice is posted once", async () => {
+  const { dir } = await eventful();
+  const first = await unposted(dir, await notices(dir));
+  expect(first.length).toBe(3);
+  await markPosted(dir, first);
+  expect(await unposted(dir, await notices(dir))).toEqual([]);
+});
+
+test("more flags in the same world are a new notice", async () => {
+  const { dir, store } = await eventful();
+  await markPosted(dir, await unposted(dir, await notices(dir)));
+  const [one] = store.checks;
+  if (one) store.checks.push({ ...one, eventId: "e9" });
+  await writeRun(store, dir);
+  const fresh = await unposted(dir, await notices(dir));
+  expect(fresh.map((each) => each.text)).toEqual(["few-s1: 3 flags wait for review"]);
+});
+
+test("a new flag is posted even when the count goes back to one posted before", async () => {
+  const { dir, store } = await eventful();
+  await markPosted(dir, await unposted(dir, await notices(dir)));
+  // A reviewer decides one of the two, then a new one comes in: two wait again.
+  store.decisions.push({
+    item: "e1/judge",
+    decision: "upheld",
+    note: "",
+    by: "Ana",
+    at: "2027-03-01T13:00:00.000Z",
+  });
+  const [one] = store.checks;
+  if (one) store.checks.push({ ...one, eventId: "e9" });
+  await writeRun(store, dir);
+  const fresh = await unposted(dir, await notices(dir));
+  expect(fresh.map((each) => each.text)).toEqual(["few-s1: 2 flags wait for review"]);
+});
+
+test("the line's budget, raised and spent again, is a new notice", async () => {
+  const { dir, store } = await eventful();
+  store.frozen.plan.budgets = { line: 1 };
+  await writeRun(store, dir);
+  await markPosted(dir, await unposted(dir, await notices(dir)));
+  await changeControls(dir, {
+    at: "2027-03-01T13:00:00.000Z",
+    by: "Ana",
+    why: "",
+    what: "budget",
+    level: "line",
+    target: "",
+    dollars: 1.2,
+  });
+  const fresh = await unposted(dir, await notices(dir));
+  expect(fresh.map((each) => each.text)).toContain(
+    "the line's budget of $1.20 is spent: $1.50 so far",
+  );
+});
+
+test("a budget set by hand on a plan without budgets is counted by the plan's prices", async () => {
+  const { dir, store } = await eventful();
+  store.frozen.plan.budgets = undefined;
+  await writeRun(store, dir);
+  await changeControls(dir, {
+    at: "2027-03-01T13:00:00.000Z",
+    by: "Ana",
+    why: "",
+    what: "budget",
+    level: "world",
+    target: "few-s1",
+    dollars: 1,
+  });
+  expect((await notices(dir)).map((each) => each.text)).toContain(
+    "few-s1's budget of $1.00 is spent: $1.50 so far",
+  );
 });

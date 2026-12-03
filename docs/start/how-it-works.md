@@ -145,19 +145,20 @@ otherwise count by fixed lines.
 
 A run is a **folder**:
 
-| File                                                | What's in it                                                          |
-| --------------------------------------------------- | --------------------------------------------------------------------- |
-| `plan.json`                                         | The frozen plan, with every file it used                              |
-| `worlds.jsonl`, `members.jsonl`                     | Each world and each seat                                              |
-| `record/<world>.jsonl`                              | The run's copy of each world's record                                 |
-| `gate.jsonl`                                        | Every look and act at the gate                                        |
-| `calls.jsonl`                                       | Every call to a model, with what it was shown                         |
-| `mandates.jsonl`, `votes.jsonl`, `amendments.jsonl` | Every mandate version, vote and proposal                              |
-| `violations.jsonl`                                  | Every scheduled violation, posted or prevented                        |
-| `codes.jsonl`, `checks.jsonl`, `review.csv`         | The coder's codes, the checker's verdicts, and the queue for a person |
-| `beliefs.jsonl`                                     | Each visit by a rule-following stand-in                               |
-| `measures/`                                         | Each measure's CSV                                                    |
-| `state.json`, `run.lock`                            | For a live or launched run: what it made, and which process runs it   |
+| File                                                | What's in it                                                                 |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `plan.json`                                         | The frozen plan, with every file it used                                     |
+| `worlds.jsonl`, `members.jsonl`                     | Each world and each seat                                                     |
+| `record/<world>.jsonl`                              | The run's copy of each world's record                                        |
+| `gate.jsonl`                                        | Every look and act at the gate                                               |
+| `calls.jsonl`                                       | Every call to a model, with what it was shown                                |
+| `mandates.jsonl`, `votes.jsonl`, `amendments.jsonl` | Every mandate version, vote and proposal                                     |
+| `violations.jsonl`                                  | Every scheduled violation, posted or prevented                               |
+| `codes.jsonl`, `checks.jsonl`, `review.csv`         | The coder's codes, the checker's verdicts, and the queue for a person        |
+| `beliefs.jsonl`                                     | Each visit by a rule-following stand-in                                      |
+| `measures/`                                         | Each measure's CSV                                                           |
+| `state.json`, `run.lock`                            | For a live or launched run: what it made, and which process runs it          |
+| `controls.json`, `controls.jsonl`, `alerts.json`    | Its switches and budgets set by hand, every change, and what `status` posted |
 
 A live or launched run saves its folder after every turn, a file at a time, so it can be read
 whole while it runs, and `resume` picks it up after a stop.

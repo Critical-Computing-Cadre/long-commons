@@ -66,6 +66,12 @@ the platform, or `--made <id>` if it is, and the run removes it and makes it aga
 waiting for you, or quiet. It exits 0 for running or finished, 1 otherwise. With `--alert`, it
 posts one line to a Slack-style webhook when the run isn't healthy. Run it from cron.
 
+**`pause <dir> (--line | --world <key> | --resident <key>/<username>) [--why <text>] [--by <name>]`**
+quiets residents of a running run from their next turn. **`unpause`**, with the same options,
+undoes one pause; any other still holds. **`budget <dir> (--line | --world <key>) <dollars>`**
+sets a budget by hand in place of the plan's. `status` lists flags waiting, budgets spent and every
+pause, and `--alert` posts each once. See [Human worlds](../guides/human-worlds.md#safety-while-it-runs).
+
 **`sweep <sweep> --out <dir> [--platform-url <url>]`** runs a norms line's plan at every point of
 a grid, with scripted minds, and writes `steady.csv` (where each world ended up), `norms.csv` and
 `points.jsonl`.
