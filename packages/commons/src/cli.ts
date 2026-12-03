@@ -32,8 +32,9 @@ import { scriptedMinds } from "./minds/scripted.ts";
 import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
 import { LabRefused } from "./place/database.ts";
 import { folderPlace } from "./place/folder.ts";
-import { closePlaces, openPlace, openShelf, PlaceProblem } from "./place/open.ts";
+import { closePlaces, openConnection, openPlace, PlaceProblem } from "./place/open.ts";
 import type { RunPlace } from "./place/place.ts";
+import { folderShelf } from "./place/shelf.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import type { ModelRef } from "./plan/schema.ts";
 import { formatTable, table } from "./plan/table.ts";
@@ -1302,16 +1303,27 @@ async function admin(
       throw new Stop(`${root} isn't a folder. Give --runs the folder your run folders are in.`);
     }
   }
-  const shelf = await openShelf(flags.runs, io.env).catch((error: unknown) => {
-    if (error instanceof PlaceProblem) throw new Stop(error.message);
-    throw error;
-  });
+  if (database && flags.runs !== undefined) {
+    throw new Stop(
+      "--runs is for run folders. With DATABASE_URL set, the admin app shows each lab's runs to its members.",
+    );
+  }
+  // Over the database, people sign in and see their own labs' runs (ADR 29).
+  const conn = database ? await openConnection(io.env) : null;
+  const shelf = conn ? undefined : folderShelf(root);
   const given = flags.port ?? "5190";
   const port = Number(given);
   if (!/^\d+$/.test(given) || port > 65535) throw new Stop("--port is a number up to 65535.");
   const host = flags.listen ?? "127.0.0.1";
   const allowHosts = flags["allow-host"] ?? [];
-  const server = await startAdmin({ shelf, root, port, host, allowHosts }).catch((error: Error) => {
+  const server = await startAdmin({
+    ...(shelf ? { shelf } : {}),
+    ...(conn ? { database: { conn, hosted: io.env.HOSTED === "true" } } : {}),
+    root,
+    port,
+    host,
+    allowHosts,
+  }).catch((error: Error) => {
     throw new Stop(error.message);
   });
   io.out(
@@ -1319,6 +1331,7 @@ async function admin(
       ? `The admin app is at ${server.url} (on this computer only). Ctrl-c stops it.`
       : `The admin app is listening on ${host}, port ${port}: open it as http://localhost:${port}/ through a tunnel or a private network. Ctrl-c stops it.`,
   );
+  if (conn) io.out("People sign in with the accounts commons lab setup and commons lab add make.");
   if (!server.built) {
     io.out("It isn't built yet: run pnpm --filter @long-commons/admin build, then reload.");
   }
