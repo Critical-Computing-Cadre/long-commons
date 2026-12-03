@@ -30,8 +30,9 @@ view, each resident's mandate history, and the checker's review queue
 
 `launch` runs a line's human worlds for days, in batches with a join link each, saving as it goes;
 `resume` picks a stopped run up, and `status` alerts a webhook when one is stuck
-([how](docs/guides/human-worlds.md)). Budgets, pause switches and the pilot are still to come in
-Phase 4. Truman 3 passes the contract's
+([how](docs/guides/human-worlds.md)). Budgets and pause switches are there too; the pilot waits
+on Truman 3. A lab can run it all in one container beside Postgres, with runs kept in the database
+([how](docs/guides/self-hosting.md)). Truman 3 passes the contract's
 tests for worlds, seats, the record and the clock
 ([how](docs/guides/running-on-truman.md)). Its civic and scheduled doors, which steering and
 scheduled violations need, are designed and not built. See

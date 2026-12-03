@@ -31,7 +31,6 @@ import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
 import { folderPlace } from "./place/folder.ts";
 import { closePlaces, openPlace, openShelf, PlaceProblem } from "./place/open.ts";
 import type { RunPlace } from "./place/place.ts";
-import { folderShelf } from "./place/shelf.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import type { ModelRef } from "./plan/schema.ts";
 import { formatTable, table } from "./plan/table.ts";
@@ -43,7 +42,7 @@ import { type ControlChange, changeControls } from "./worlds/controls.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 import { prepareRun, resumeRun, startRun, Unsure } from "./worlds/runner.ts";
-import { hasState, lockHolder, readState } from "./worlds/state.ts";
+import { hasState, readState } from "./worlds/state.ts";
 import {
   alert,
   describe,
@@ -101,7 +100,8 @@ Commands:
   budget <dir> (--line | --world <key>) <dollars>
                                   Set a budget by hand, in dollars, in place of the plan's
   admin [--runs <dir>] [--port 5190]
-      [--listen 127.0.0.1]        Open the admin app on this computer: the runs, a line view,
+      [--listen 127.0.0.1]
+      [--allow-host <host:port>]  Open the admin app on this computer: the runs, a line view,
                                   mandates, the review queue, and a plan's table. With
                                   DATABASE_URL set, it shows the database's runs
   import <dir> [--as <name>]      Copy a run folder into the database DATABASE_URL names
@@ -1270,7 +1270,7 @@ async function check(
 }
 
 async function admin(
-  flags: { runs?: string; port?: string; listen?: string },
+  flags: { runs?: string; port?: string; listen?: string; "allow-host"?: string[] },
   io: Io,
 ): Promise<number> {
   const database = io.env.DATABASE_URL !== undefined;
@@ -1289,7 +1289,8 @@ async function admin(
   const port = Number(given);
   if (!/^\d+$/.test(given) || port > 65535) throw new Stop("--port is a number up to 65535.");
   const host = flags.listen ?? "127.0.0.1";
-  const server = await startAdmin({ shelf, root, port, host }).catch((error: Error) => {
+  const allowHosts = flags["allow-host"] ?? [];
+  const server = await startAdmin({ shelf, root, port, host, allowHosts }).catch((error: Error) => {
     throw new Stop(error.message);
   });
   io.out(
@@ -1480,6 +1481,7 @@ async function command(argv: string[], io: Io): Promise<number> {
         runs: { type: "string" },
         port: { type: "string" },
         listen: { type: "string" },
+        "allow-host": { type: "string", multiple: true },
         as: { type: "string" },
         folder: { type: "string" },
         yes: { type: "boolean" },

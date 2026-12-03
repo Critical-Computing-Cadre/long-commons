@@ -1,0 +1,14 @@
+# Starts from nothing and lets in only what the Long Commons needs, so a secret can't slip in.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!tsconfig.base.json
+!packages
+!examples
+**/node_modules
+**/dist
+**/*.test.ts
+**/*.test.tsx
+**/*.itest.ts

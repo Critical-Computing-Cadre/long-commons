@@ -1,18 +1,61 @@
-# Postgres for developing and testing the Long Commons. The credentials are for this machine only,
-# and the port is bound to 127.0.0.1 so other computers can't reach it.
+# The Long Commons on one machine: Postgres, a step that brings its tables up to date, and the
+# command line with the admin app. See docs/guides/self-hosting.md.
+#
+# For developing, start only the database: docker compose up -d postgres
+# Every port is bound to 127.0.0.1, so other computers can't reach it.
 services:
   postgres:
     image: postgres:18-alpine
     environment:
       POSTGRES_USER: commons
-      POSTGRES_PASSWORD: commons
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-commons}
       POSTGRES_DB: commons
     ports:
-      - "127.0.0.1:5434:5432"
+      - "127.0.0.1:${COMMONS_DB_PORT:-5434}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U commons -d commons"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Runs once, as the database's owner: adds what's new and sets out what commons_app can do.
+  migrate:
+    build: .
+    command: ["db", "migrate"]
+    environment:
+      DATABASE_OWNER_URL: postgres://commons:${POSTGRES_PASSWORD:-commons}@postgres:5432/commons
+      COMMONS_APP_PASSWORD: ${COMMONS_APP_PASSWORD:-commons-app}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The admin app, and every command through `docker compose exec commons node
+  # packages/commons/src/cli.ts <command>`. It logs in as commons_app, which can't change tables.
+  commons:
+    build: .
+    # It answers to its own port and to the one it's published on here, and no other name.
+    command:
+      - admin
+      - --listen
+      - 0.0.0.0
+      - --allow-host
+      - 127.0.0.1:${COMMONS_PORT:-5190}
+      - --allow-host
+      - localhost:${COMMONS_PORT:-5190}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://commons_app:${COMMONS_APP_PASSWORD:-commons-app}@postgres:5432/commons
+      COMMONS_GRANT: ${COMMONS_GRANT:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "127.0.0.1:${COMMONS_PORT:-5190}:5190"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5190/api/runs"]
       interval: 2s
       timeout: 3s
       retries: 30

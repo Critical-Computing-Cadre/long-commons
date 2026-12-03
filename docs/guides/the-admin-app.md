@@ -51,6 +51,9 @@ finished, the buttons go.
 
 ### On a server
 
+To run it as a service, with a database, see
+[Running the Long Commons yourself](self-hosting.md). With run folders:
+
 The app listens only on the server's own 127.0.0.1. Reach it through an SSH tunnel, with **the same
 port on both ends**, because it answers only to its own address:
 

@@ -34,6 +34,11 @@ export async function startAdmin(opts: {
   port: number;
   /** Where to listen: 127.0.0.1 unless said, such as 0.0.0.0 inside a container. */
   host?: string;
+  /**
+   * Other addresses the app answers to, such as the port a container is published on. It always
+   * answers to 127.0.0.1 and localhost on its own port.
+   */
+  allowHosts?: string[];
   dist?: string;
 }): Promise<{ url: string; built: boolean; close: () => Promise<void> }> {
   const dist = opts.dist ?? ADMIN_DIST;
@@ -49,7 +54,7 @@ export async function startAdmin(opts: {
     createAdminApp({
       ...(opts.shelf ? { shelf: opts.shelf } : {}),
       root: opts.root,
-      hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`],
+      hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`, ...(opts.allowHosts ?? [])],
     }),
   );
   app.get("*", async (c) => {
