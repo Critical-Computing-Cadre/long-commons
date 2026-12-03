@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import type { RunShelf } from "../place/shelf.ts";
 import { createAdminApp } from "./server.ts";
 
 /** Where `pnpm --filter @long-commons/admin build` puts the app. */
@@ -26,8 +27,18 @@ const NOT_BUILT = `<!doctype html><meta charset="utf-8"><title>Long Commons</tit
  * the API or a file of the app gets the app's page, which routes it.
  */
 export async function startAdmin(opts: {
+  /** Where the runs are: the run folders under `root`, unless said. */
+  shelf?: RunShelf;
+  /** The folder plans are read from. */
   root: string;
   port: number;
+  /** Where to listen: 127.0.0.1 unless said, such as 0.0.0.0 inside a container. */
+  host?: string;
+  /**
+   * Other addresses the app answers to, such as the port a container is published on. It always
+   * answers to 127.0.0.1 and localhost on its own port.
+   */
+  allowHosts?: string[];
   dist?: string;
 }): Promise<{ url: string; built: boolean; close: () => Promise<void> }> {
   const dist = opts.dist ?? ADMIN_DIST;
@@ -40,7 +51,11 @@ export async function startAdmin(opts: {
   const app = new Hono();
   app.route(
     "/",
-    createAdminApp({ root: opts.root, hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`] }),
+    createAdminApp({
+      ...(opts.shelf ? { shelf: opts.shelf } : {}),
+      root: opts.root,
+      hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`, ...(opts.allowHosts ?? [])],
+    }),
   );
   app.get("*", async (c) => {
     if (c.req.path.startsWith("/api/")) return c.notFound();
@@ -65,8 +80,9 @@ export async function startAdmin(opts: {
     return c.html(await readFile(join(dist, "index.html"), "utf8"));
   });
   const server = await new Promise<ReturnType<typeof serve>>((done, fail) => {
-    const started = serve({ fetch: app.fetch, port: opts.port, hostname: "127.0.0.1" }, () =>
-      done(started),
+    const started = serve(
+      { fetch: app.fetch, port: opts.port, hostname: opts.host ?? "127.0.0.1" },
+      () => done(started),
     );
     started.once("error", (error: NodeJS.ErrnoException) =>
       fail(

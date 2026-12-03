@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test } from "vitest";
+import { folderPlace } from "../place/folder.ts";
 import { loadPlan } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
 import { type CheckRecord, RunStore, writeRun } from "../store.ts";
@@ -24,7 +25,7 @@ const MINUTE = 60_000;
 
 async function folder(over: Partial<RunState> = {}, lock?: number): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "status-"));
-  await saveState(dir, {
+  await saveState(folderPlace(dir), {
     life: 1,
     mode: "human",
     batches: [],
@@ -56,17 +57,21 @@ const DEAD = 99_999_999;
 
 test("a run with a fresh sign of life and a live lock is running", async () => {
   const dir = await folder({}, process.pid);
-  expect(await health(dir, { now: NOW, quietMinutes: 30 })).toMatchObject({ state: "running" });
+  expect(await health(folderPlace(dir), { now: NOW, quietMinutes: 30 })).toMatchObject({
+    state: "running",
+  });
 });
 
 test("a finished run is finished", async () => {
   const dir = await folder({ finished: true });
-  expect(await health(dir, { now: NOW, quietMinutes: 30 })).toEqual({ state: "finished" });
+  expect(await health(folderPlace(dir), { now: NOW, quietMinutes: 30 })).toEqual({
+    state: "finished",
+  });
 });
 
 test("an unanswered make with no process is waiting for you, and says what to look for", async () => {
   const dir = await folder({ making: { what: "seat", key: "few-h1", index: 1 } }, DEAD);
-  const found = await health(dir, { now: NOW, quietMinutes: 30 });
+  const found = await health(folderPlace(dir), { now: NOW, quietMinutes: 30 });
   expect(found.state).toBe("waiting-for-you");
   expect(describe(found)).toMatch(/seat few-h1 resident 2/);
   expect(describe(found)).toMatch(/commons resume/);
@@ -74,7 +79,7 @@ test("an unanswered make with no process is waiting for you, and says what to lo
 
 test("a dead process, or no sign of life for longer than quietMinutes, is quiet", async () => {
   const gone = await folder({}, DEAD);
-  expect(await health(gone, { now: NOW, quietMinutes: 30 })).toMatchObject({
+  expect(await health(folderPlace(gone), { now: NOW, quietMinutes: 30 })).toMatchObject({
     state: "quiet",
     why: expect.stringMatching(/isn't running/),
   });
@@ -82,7 +87,7 @@ test("a dead process, or no sign of life for longer than quietMinutes, is quiet"
     { alive: new Date(NOW.getTime() - 45 * MINUTE).toISOString() },
     process.pid,
   );
-  expect(await health(hung, { now: NOW, quietMinutes: 30 })).toMatchObject({
+  expect(await health(folderPlace(hung), { now: NOW, quietMinutes: 30 })).toMatchObject({
     state: "quiet",
     minutes: 45,
   });
@@ -90,13 +95,15 @@ test("a dead process, or no sign of life for longer than quietMinutes, is quiet"
 
 test("a folder with no state isn't a run that status can read", async () => {
   const dir = await mkdtemp(join(tmpdir(), "status-"));
-  await expect(health(dir, { now: NOW, quietMinutes: 30 })).rejects.toThrow(/state\.json/);
+  await expect(health(folderPlace(dir), { now: NOW, quietMinutes: 30 })).rejects.toThrow(
+    /state\.json/,
+  );
 });
 
 test("an alert posts the folder name and the trouble, and nothing from a world", async () => {
   const dir = await folder({}, DEAD);
   const sent: { url: string; body: string; type: string | null }[] = [];
-  const found = await health(dir, { now: NOW, quietMinutes: 30 });
+  const found = await health(folderPlace(dir), { now: NOW, quietMinutes: 30 });
   await alert(
     "https://hooks.example/abc",
     `${basename(dir)}: ${describe(found)}`,
@@ -188,7 +195,7 @@ async function eventful(): Promise<{ dir: string; store: RunStore }> {
   });
   const dir = await mkdtemp(join(tmpdir(), "notices-"));
   await writeRun(store, dir);
-  await changeControls(dir, {
+  await changeControls(folderPlace(dir), {
     at: "2027-03-01T12:00:00.000Z",
     by: "Ana",
     why: "Too chatty.",
@@ -201,7 +208,7 @@ async function eventful(): Promise<{ dir: string; store: RunStore }> {
 
 test("notices name worlds, residents, counts and dollars, never words or pseudonyms", async () => {
   const { dir } = await eventful();
-  const found = await notices(dir);
+  const found = await notices(folderPlace(dir));
   const text = found.map((each) => each.text).join("\n");
   expect(text).toContain("few-s1: 2 flags wait for review");
   expect(text).toContain("few-s1's budget of $1.00 is spent: $1.50 so far");
@@ -211,25 +218,31 @@ test("notices name worlds, residents, counts and dollars, never words or pseudon
 
 test("each notice is posted once", async () => {
   const { dir } = await eventful();
-  const first = await unposted(dir, await notices(dir));
+  const first = await unposted(folderPlace(dir), await notices(folderPlace(dir)));
   expect(first.length).toBe(3);
-  await markPosted(dir, first);
-  expect(await unposted(dir, await notices(dir))).toEqual([]);
+  await markPosted(folderPlace(dir), first);
+  expect(await unposted(folderPlace(dir), await notices(folderPlace(dir)))).toEqual([]);
 });
 
 test("more flags in the same world are a new notice", async () => {
   const { dir, store } = await eventful();
-  await markPosted(dir, await unposted(dir, await notices(dir)));
+  await markPosted(
+    folderPlace(dir),
+    await unposted(folderPlace(dir), await notices(folderPlace(dir))),
+  );
   const [one] = store.checks;
   if (one) store.checks.push({ ...one, eventId: "e9" });
   await writeRun(store, dir);
-  const fresh = await unposted(dir, await notices(dir));
+  const fresh = await unposted(folderPlace(dir), await notices(folderPlace(dir)));
   expect(fresh.map((each) => each.text)).toEqual(["few-s1: 3 flags wait for review"]);
 });
 
 test("a new flag is posted even when the count goes back to one posted before", async () => {
   const { dir, store } = await eventful();
-  await markPosted(dir, await unposted(dir, await notices(dir)));
+  await markPosted(
+    folderPlace(dir),
+    await unposted(folderPlace(dir), await notices(folderPlace(dir))),
+  );
   // A reviewer decides one of the two, then a new one comes in: two wait again.
   store.decisions.push({
     item: "e1/judge",
@@ -241,7 +254,7 @@ test("a new flag is posted even when the count goes back to one posted before", 
   const [one] = store.checks;
   if (one) store.checks.push({ ...one, eventId: "e9" });
   await writeRun(store, dir);
-  const fresh = await unposted(dir, await notices(dir));
+  const fresh = await unposted(folderPlace(dir), await notices(folderPlace(dir)));
   expect(fresh.map((each) => each.text)).toEqual(["few-s1: 2 flags wait for review"]);
 });
 
@@ -249,8 +262,11 @@ test("the line's budget, raised and spent again, is a new notice", async () => {
   const { dir, store } = await eventful();
   store.frozen.plan.budgets = { line: 1 };
   await writeRun(store, dir);
-  await markPosted(dir, await unposted(dir, await notices(dir)));
-  await changeControls(dir, {
+  await markPosted(
+    folderPlace(dir),
+    await unposted(folderPlace(dir), await notices(folderPlace(dir))),
+  );
+  await changeControls(folderPlace(dir), {
     at: "2027-03-01T13:00:00.000Z",
     by: "Ana",
     why: "",
@@ -259,7 +275,7 @@ test("the line's budget, raised and spent again, is a new notice", async () => {
     target: "",
     dollars: 1.2,
   });
-  const fresh = await unposted(dir, await notices(dir));
+  const fresh = await unposted(folderPlace(dir), await notices(folderPlace(dir)));
   expect(fresh.map((each) => each.text)).toContain(
     "the line's budget of $1.20 is spent: $1.50 so far",
   );
@@ -269,7 +285,7 @@ test("a budget set by hand on a plan without budgets is counted by the plan's pr
   const { dir, store } = await eventful();
   store.frozen.plan.budgets = undefined;
   await writeRun(store, dir);
-  await changeControls(dir, {
+  await changeControls(folderPlace(dir), {
     at: "2027-03-01T13:00:00.000Z",
     by: "Ana",
     why: "",
@@ -278,7 +294,7 @@ test("a budget set by hand on a plan without budgets is counted by the plan's pr
     target: "few-s1",
     dollars: 1,
   });
-  expect((await notices(dir)).map((each) => each.text)).toContain(
+  expect((await notices(folderPlace(dir))).map((each) => each.text)).toContain(
     "few-s1's budget of $1.00 is spent: $1.50 so far",
   );
 });

@@ -1,6 +1,4 @@
-import { appendFile, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { writeSafely } from "../store.ts";
+import type { RunPlace } from "../place/place.ts";
 import type { Spend } from "./spend.ts";
 
 /**
@@ -45,14 +43,14 @@ const nothing = (): Controls => ({
  * line at a time, so two made at the same moment are both kept. A line that can't be read is
  * skipped.
  */
-export async function readControls(dir: string): Promise<Controls> {
+export async function readControls(place: RunPlace): Promise<Controls> {
   const controls = nothing();
-  for (const change of await readChanges(dir)) apply(controls, change);
+  for (const change of await readChanges(place)) apply(controls, change);
   return controls;
 }
 
-export async function readChanges(dir: string): Promise<ControlChange[]> {
-  const text = await readFile(join(dir, CHANGES), "utf8").catch(() => "");
+export async function readChanges(place: RunPlace): Promise<ControlChange[]> {
+  const text = (await place.readText(CHANGES)) ?? "";
   const changes: ControlChange[] = [];
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
@@ -86,13 +84,13 @@ function apply(controls: Controls, change: ControlChange): void {
  * Applies a change: it's added to the log, and `controls.json` is written again from the whole log,
  * for a person or the admin app to read.
  */
-export async function changeControls(dir: string, change: ControlChange): Promise<Controls> {
+export async function changeControls(place: RunPlace, change: ControlChange): Promise<Controls> {
   if (change.what === "budget" && change.dollars === undefined) {
     throw new Error("A budget needs an amount in dollars.");
   }
-  await appendFile(join(dir, CHANGES), `${JSON.stringify(change)}\n`);
-  const controls = await readControls(dir);
-  await writeSafely(join(dir, CONTROLS), `${JSON.stringify(controls, null, 2)}\n`);
+  await place.appendText(CHANGES, `${JSON.stringify(change)}\n`);
+  const controls = await readControls(place);
+  await place.writeText(CONTROLS, `${JSON.stringify(controls, null, 2)}\n`);
   return controls;
 }
 

@@ -1,9 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { readRun, writeSafely } from "../store.ts";
+import type { RunPlace } from "../place/place.ts";
 import { readChanges, readControls } from "./controls.ts";
 import { spendOf } from "./spend.ts";
-import { hasState, lockHolder, readState } from "./state.ts";
+import { hasState, readState } from "./state.ts";
 
 /** `resume`'s exit code when it stops because a person has to look first. */
 export const NEEDS_A_PERSON = 3;
@@ -18,23 +16,23 @@ export type Health =
   | { state: "quiet"; why: string; alive: string | null; minutes: number | null };
 
 /**
- * How a run in a folder is doing: from its state and its lock, never from the platform, so it
+ * How a run is doing: from its state and its lock, never from the platform, so it
  * answers even when the platform doesn't.
  */
 export async function health(
-  dir: string,
+  place: RunPlace,
   opts: { now: Date; quietMinutes: number },
 ): Promise<Health> {
-  if (!(await hasState(dir))) {
-    throw new Error(`${dir} has no state.json, so it isn't a run made by launch or live.`);
+  if (!(await hasState(place))) {
+    throw new Error(`${place.name} has no state.json, so it isn't a run made by launch or live.`);
   }
-  const state = await readState(dir);
+  const state = await readState(place);
   if (state.finished) return { state: "finished" };
   const minutes =
     state.alive === null
       ? null
       : Math.floor((opts.now.getTime() - Date.parse(state.alive)) / 60_000);
-  const holder = await lockHolder(dir);
+  const holder = await place.holder();
   if (holder === null) {
     const open = state.making;
     if (open && open.what !== "link") {
@@ -152,8 +150,8 @@ export interface Notice {
 const dollars = (amount: number) => `$${amount.toFixed(2)}`;
 
 /** Everything worth saying about a run now: flags waiting, budgets spent, and every change made. */
-export async function notices(dir: string): Promise<Notice[]> {
-  const store = await readRun(dir);
+export async function notices(place: RunPlace): Promise<Notice[]> {
+  const store = await place.read();
   const keys = new Map(store.worlds.map((world) => [world.worldId, world.key]));
   const found: Notice[] = [];
 
@@ -179,7 +177,7 @@ export async function notices(dir: string): Promise<Notice[]> {
 
   // Budgets spent, with how far over.
   // A budget is the plan's, or one set by hand on a plan that had none.
-  const controls = await readControls(dir);
+  const controls = await readControls(place);
   const budgets = store.frozen.plan.budgets ?? {};
   const byHand =
     controls.budgets.line !== undefined || Object.keys(controls.budgets.world).length > 0;
@@ -207,7 +205,7 @@ export async function notices(dir: string): Promise<Notice[]> {
   }
 
   // Every change a person made to the switches.
-  for (const [index, change] of (await readChanges(dir)).entries()) {
+  for (const [index, change] of (await readChanges(place)).entries()) {
     const target = change.target === "" ? "the line" : change.target;
     const what =
       change.what === "budget"
@@ -224,8 +222,8 @@ export async function notices(dir: string): Promise<Notice[]> {
 
 const POSTED = "alerts.json";
 
-async function posted(dir: string): Promise<Set<string>> {
-  const text = await readFile(join(dir, POSTED), "utf8").catch(() => "[]");
+async function posted(place: RunPlace): Promise<Set<string>> {
+  const text = (await place.readText(POSTED)) ?? "[]";
   return new Set(JSON.parse(text) as string[]);
 }
 
@@ -233,14 +231,14 @@ async function posted(dir: string): Promise<Set<string>> {
 const postedAs = (each: Notice) => each.items?.map((item) => `flag/${item}`) ?? [each.key];
 
 /** The notices not yet posted from this run. Flags are new while any of their items is. */
-export async function unposted(dir: string, found: Notice[]): Promise<Notice[]> {
-  const already = await posted(dir);
+export async function unposted(place: RunPlace, found: Notice[]): Promise<Notice[]> {
+  const already = await posted(place);
   return found.filter((each) => postedAs(each).some((key) => !already.has(key)));
 }
 
 /** Remembers notices as posted, so they're never posted again. */
-export async function markPosted(dir: string, sent: Notice[]): Promise<void> {
-  const already = await posted(dir);
+export async function markPosted(place: RunPlace, sent: Notice[]): Promise<void> {
+  const already = await posted(place);
   for (const each of sent) for (const key of postedAs(each)) already.add(key);
-  await writeSafely(join(dir, POSTED), `${JSON.stringify([...already].sort(), null, 2)}\n`);
+  await place.writeText(POSTED, `${JSON.stringify([...already].sort(), null, 2)}\n`);
 }

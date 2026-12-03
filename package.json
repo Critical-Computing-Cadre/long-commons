@@ -14,7 +14,8 @@
     "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
-    "commons": "node packages/commons/src/cli.ts"
+    "commons": "node packages/commons/src/cli.ts",
+    "test:db": "vitest run --config vitest.db.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",

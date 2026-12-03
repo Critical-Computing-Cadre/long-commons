@@ -97,12 +97,24 @@ by arm. With a codebook, the norm and response measures count by its codes inste
 | `export <dir>... --out <dir>`       | Writes one set of tables for a line from its run folders, with `codebook.md`. People's words go out only as the plan's `export.words` allows.                                                                                                                                      |
 | `sync <dir> [--platform-url <url>]` | Reads a finished run's record again, so a later withdrawal, or something removed on the platform, reaches every copy the run kept. Measure files are counts, and are kept as they were. Run it before an export of a run with people. A run on the in-memory fake can't be synced. |
 
+## Runs in a database
+
+With `DATABASE_URL` set, a run named without a slash (`who-1`) is kept in the database, and one
+with a slash (`./who-1`, `runs/who-1`) is a folder. Without it, every run is a folder, as before.
+See [Running the Long Commons yourself](../guides/self-hosting.md).
+
+- **`db migrate`** brings the database up to date as its owner (`DATABASE_OWNER_URL`), and sets out
+  what the app's login, `commons_app`, can do. `COMMONS_APP_PASSWORD` makes that login.
+- **`import <dir> [--as <name>]`** copies a run folder into the database.
+- **`export <run> --folder <dir>`** writes a run, from the database or a folder, as a run folder.
+
 ## Seeing runs
 
 **`admin [--runs <dir>] [--port 5190]`** opens the admin app on this computer only: the runs under
 the folder (`runs/` by default), a line view, each resident's mandate history, the review queue,
 and a plan's table. Build the app first with `pnpm --filter @long-commons/admin build`. Ctrl-c
-stops it.
+stops it. With `DATABASE_URL` set, it shows the database's runs instead. `--listen 0.0.0.0` and
+`--allow-host <host:port>` are for running it in a container.
 
 ## Checks for contributors
 

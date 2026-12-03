@@ -2,7 +2,9 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
+import { applyAppRole, createDb, runMigrations } from "@long-commons/db";
 import { createFakePlatform } from "@long-commons/fake-platform";
+import { writeReviewCsv } from "./admin/review.ts";
 import { startAdmin } from "./admin/serve.ts";
 import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
@@ -26,18 +28,21 @@ import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
 import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
+import { folderPlace } from "./place/folder.ts";
+import { closePlaces, openPlace, openShelf, PlaceProblem } from "./place/open.ts";
+import type { RunPlace } from "./place/place.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import type { ModelRef } from "./plan/schema.ts";
 import { formatTable, table } from "./plan/table.ts";
 import { warnings } from "./plan/warnings.ts";
-import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
+import { type RunStore, RunStore as Store } from "./store.ts";
 import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
 import { controlProblem, pricesMissing } from "./worlds/checks.ts";
 import { type ControlChange, changeControls } from "./worlds/controls.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 import { prepareRun, resumeRun, startRun, Unsure } from "./worlds/runner.ts";
-import { hasState, lockHolder, readState } from "./worlds/state.ts";
+import { hasState, readState } from "./worlds/state.ts";
 import {
   alert,
   describe,
@@ -60,7 +65,10 @@ interface Io {
   fetch?: typeof globalThis.fetch;
 }
 
-const USAGE = `Commands:
+const USAGE = `With DATABASE_URL set, a run named without a slash (who-1) is kept in the database,
+and one with a slash (./who-1, runs/who-1) is a folder. Without it, every run is a folder.
+
+Commands:
   validate <plan>                 Check a plan and the files it points to
   table <plan>                    Print every world of a plan
   simulate <plan> --out <dir>     Run the plan's simulated worlds and write the run to a folder
@@ -92,8 +100,13 @@ const USAGE = `Commands:
   budget <dir> (--line | --world <key>) <dollars>
                                   Set a budget by hand, in dollars, in place of the plan's
   admin [--runs <dir>] [--port 5190]
-                                  Open the admin app on this computer: the runs, a line view,
-                                  mandates, the review queue, and a plan's table
+      [--listen 127.0.0.1]
+      [--allow-host <host:port>]  Open the admin app on this computer: the runs, a line view,
+                                  mandates, the review queue, and a plan's table. With
+                                  DATABASE_URL set, it shows the database's runs
+  import <dir> [--as <name>]      Copy a run folder into the database DATABASE_URL names
+  db migrate                      Bring the database up to date, as DATABASE_OWNER_URL, and set
+                                  out what commons_app can do (COMMONS_APP_PASSWORD makes it)
   measure <dir>                   Print a run's measures again from its folder. With
       [--codebook <file>]...      a codebook, its codes count in place of known lines
   code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
@@ -108,6 +121,7 @@ const USAGE = `Commands:
                                   every copy it kept. Do it before an export
   export <dir>... --out <dir>     One set of tables for a line, from its run folders, with a
                                   codebook. People's words go out only as the plan allows
+  export <run> --folder <dir>     Write a run, from the database or a folder, as a run folder
   check <dir> --model <model>     Judge residents' acts against their soft limits, with a model
       [--yes] [--base-url <url>]  of another family. Writes checks.jsonl and review.csv
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
@@ -121,7 +135,7 @@ class Stop extends Error {}
 /** Computes a run's measures, writes them into its folder, and prints the comparison by arm. */
 async function measure(
   store: RunStore,
-  dir: string,
+  place: RunPlace,
   io: Io,
   codebooks: CodebookFile[] = [],
 ): Promise<void> {
@@ -169,8 +183,7 @@ async function measure(
   const rows = store.worlds.flatMap((world) =>
     participation(world, store.members, store.events(world.worldId)),
   );
-  await mkdir(join(dir, "measures"), { recursive: true });
-  await writeFile(join(dir, "measures", "participation.csv"), toCsv(rows));
+  await place.writeText("measures/participation.csv", toCsv(rows));
 
   const print = (title: string, kind: "stand-in" | "resident" | "participant") =>
     grid(title, [
@@ -215,7 +228,7 @@ async function measure(
     const votes = store.worlds.flatMap((world) => steeringRows(world, store.votes));
     const owned = (store.frozen.plan.residents.delegates ?? 0) > 0;
     const amended = store.frozen.plan.steering?.amendments !== undefined;
-    await writeFile(join(dir, "measures", "steering.csv"), steeringCsv(votes));
+    await place.writeText("measures/steering.csv", steeringCsv(votes));
     io.out("");
     grid("Steering, by arm:", [
       [
@@ -248,7 +261,7 @@ async function measure(
     const rows = store.worlds.flatMap((world) =>
       responses(world, store.violations, store.events(world.worldId), responseCodes?.byEvent),
     );
-    await writeFile(join(dir, "measures", "responses.csv"), responsesCsv(rows));
+    await place.writeText("measures/responses.csv", responsesCsv(rows));
     io.out("");
     grid("Scheduled violations, and whether anyone replied to or reported them in a day:", [
       ["arm", "under", "worlds", "scheduled", "written", "answered", "share"],
@@ -276,7 +289,7 @@ async function measure(
       )
     : [];
   if (asked.includes("norms") && lines) {
-    await writeFile(join(dir, "measures", "norms.csv"), normsCsv(normRowsOf));
+    await place.writeText("measures/norms.csv", normsCsv(normRowsOf));
     const rate = (value: number | null) => (value === null ? "-" : value.toFixed(2));
     io.out("");
     grid("Offenses and objections on the last day, by arm (people only, counted by known lines):", [
@@ -293,7 +306,7 @@ async function measure(
   const { removal } = store.frozen.plan;
   if (asked.includes("persistence") && lines && removal) {
     const rows = persistence(normRowsOf, store.worlds, removal);
-    await writeFile(join(dir, "measures", "persistence.csv"), persistenceCsv(rows));
+    await place.writeText("measures/persistence.csv", persistenceCsv(rows));
     const rate = (value: number | null) => (value === null ? "-" : value.toFixed(2));
     io.out("");
     grid(`Before and after the residents were paused on day ${removal.atDay}:`, [
@@ -310,7 +323,7 @@ async function measure(
   }
   if (asked.includes("refusals")) {
     const refused = store.worlds.flatMap((world) => refusals(world, store.members, store.gate));
-    await writeFile(join(dir, "measures", "refusals.csv"), refusalsCsv(refused));
+    await place.writeText("measures/refusals.csv", refusalsCsv(refused));
     const arms = compareRefusals(store.worlds, refused);
     const clauses = [...new Set(arms.flatMap((arm) => Object.keys(arm.clauses)))].sort();
     io.out("");
@@ -403,9 +416,15 @@ async function simulate(
   }
   const out = flags.out;
   // Before the run, not after it: a run with models is paid for.
-  await mkdir(out, { recursive: true }).catch(() => {
-    throw new Stop(`--out ${out} can't be made into a folder.`);
-  });
+  const place = await placeFor(out, io);
+  if (place.kind === "database" && (await place.exists())) {
+    throw new Stop(`${out} already holds a run. Give another name.`);
+  }
+  if (place.kind === "folder") {
+    await mkdir(out, { recursive: true }).catch(() => {
+      throw new Stop(`--out ${out} can't be made into a folder.`);
+    });
+  }
 
   const client = connect(frozen, flags, io, "simulate");
   const content = contentFrom(frozen, flags, io, store, "simulate");
@@ -461,13 +480,13 @@ async function simulate(
     io.err(`What was collected before that is in ${out}.`);
     code = 1;
   }
-  await writeRun(store, out);
+  await place.save(store);
   io.out(`Run written to ${out}`);
   io.out("");
   if (code !== 0) {
     io.out("This run stopped early. The numbers below include a world that didn't finish.");
   }
-  await measure(store, out, io);
+  await measure(store, place, io);
   return code;
 }
 
@@ -494,9 +513,12 @@ async function live(
   }
   const store = new Store(frozen);
   const out = flags.out;
-  await mkdir(out, { recursive: true }).catch(() => {
-    throw new Stop(`--out ${out} can't be made into a folder.`);
-  });
+  const place = await placeFor(out, io);
+  if (place.kind === "folder") {
+    await mkdir(out, { recursive: true }).catch(() => {
+      throw new Stop(`--out ${out} can't be made into a folder.`);
+    });
+  }
   const client = connect(frozen, flags, io, "live");
   const content = contentFrom(frozen, flags, io, store, "live");
   const guarded = safety(frozen, flags, io);
@@ -518,7 +540,7 @@ async function live(
       frozen,
       client,
       store,
-      dir: out,
+      place,
       flags: carried(flags),
       minds: { resident },
       ...guarded,
@@ -537,13 +559,13 @@ async function live(
       throw new Stop(`The run couldn't start on ${frozen.plan.community.platform}${where}: ${why}`);
     }
     // Some worlds were made before it failed. They're still on the platform.
-    await writeRun(store, out);
+    await place.save(store);
     const made = store.worlds.map((world) => `${world.key} (${world.worldId})`).join(", ");
     throw new Stop(
       `The run stopped while setting up: ${why}\nThese worlds were made and are still on the platform: ${made}\nWhat was collected is in ${out}.`,
     );
   }
-  await writeRun(store, out);
+  await place.save(store);
   io.out(`Run written to ${out}`);
   io.out("");
   if (result.lost.length > 0) {
@@ -557,7 +579,7 @@ async function live(
     );
     io.out(carryOn(frozen, out));
   }
-  await measure(store, out, io);
+  await measure(store, place, io);
   return result.stillOpen.length > 0 || result.lost.length > 0 ? 1 : 0;
 }
 
@@ -612,11 +634,11 @@ function carried(flags: Record<string, string | boolean | undefined>): Record<st
 }
 
 /** Refuses to write into a run that a process is still running. */
-async function notRunning(dir: string, command: string): Promise<void> {
-  const pid = await lockHolder(dir);
-  if (pid !== null) {
+async function notRunning(place: RunPlace, command: string): Promise<void> {
+  const who = await place.holder();
+  if (who !== null) {
     throw new Stop(
-      `${dir} is still running (process ${pid}). Wait for it to finish, or stop it, before ${command}.`,
+      `${place.name} is still running (${who}). Wait for it to finish, or stop it, before ${command}.`,
     );
   }
 }
@@ -645,7 +667,7 @@ function reporting(io: Io) {
 /** Says how a real-time run ended, measures it if it finished, and gives the exit code. */
 async function ended(
   done: { stillOpen: string[]; lost: string[]; skipped: number[] },
-  dir: string,
+  place: RunPlace,
   io: Io,
   frozen: FrozenPlan,
 ): Promise<number> {
@@ -663,11 +685,11 @@ async function ended(
     io.out(
       `Stopped early. These worlds are still open on the platform, and nothing is giving their residents turns: ${done.stillOpen.join(", ")}`,
     );
-    io.out(carryOn(frozen, dir));
+    io.out(carryOn(frozen, place.name));
     return 1;
   }
-  io.out(`Run written to ${dir}`);
-  await measure(await readRun(dir), dir, io);
+  io.out(`Run written to ${place.name}`);
+  await measure(await place.read(), place, io);
   return done.lost.length > 0 ? 1 : 0;
 }
 
@@ -746,9 +768,10 @@ async function launch(
   const content = contentFrom(frozen, flags, io, store, "launch");
   const resident = residentMind(frozen, flags, io, store);
   const guarded = safety(frozen, flags, io);
-  const out = resolve(flags.out);
+  const place = await placeFor(flags.out, io);
+  const out = place.kind === "folder" ? resolve(flags.out) : flags.out;
   if (flags.service) {
-    await prepareRun({ frozen, store, dir: out, mode: "human", flags: carried(flags) }).catch(
+    await prepareRun({ frozen, store, place, mode: "human", flags: carried(flags) }).catch(
       (error: Error) => {
         throw new Stop(error.message);
       },
@@ -768,7 +791,9 @@ async function launch(
         user: io.env.SUDO_USER ?? io.env.USER ?? "commons",
       }),
     );
-    io.out("Put COMMONS_GRANT and the model keys in /etc/long-commons/commons.env, then:");
+    // A run in the database is found by its name only with DATABASE_URL.
+    const keys = place.kind === "database" ? "DATABASE_URL, COMMONS_GRANT" : "COMMONS_GRANT";
+    io.out(`Put ${keys} and the model keys in /etc/long-commons/commons.env, then:`);
     io.out(`  sudo systemctl daemon-reload && sudo systemctl enable --now ${name}`);
     io.out(`Follow it with: journalctl -u ${name} -f`);
     io.out(`Check it with: pnpm commons status ${out} --alert <webhook-url>, from cron.`);
@@ -781,7 +806,7 @@ async function launch(
       frozen,
       client,
       store,
-      dir: out,
+      place,
       mode: "human",
       flags: carried(flags),
       minds: { resident },
@@ -793,7 +818,7 @@ async function launch(
     const why = error instanceof Error ? error.message : String(error);
     throw new Stop(`${why}\nWhat was made is in ${out}. ${carryOn(frozen, out)}`);
   }
-  return ended(done, out, io, frozen);
+  return ended(done, place, io, frozen);
 }
 
 async function resume(
@@ -812,12 +837,13 @@ async function resume(
   if (flags.made !== undefined && flags["made-nothing"]) {
     throw new Stop("Say --made or --made-nothing, not both.");
   }
-  if (!(await hasState(dir))) {
+  const place = await placeFor(dir, io);
+  if (!(await hasState(place))) {
     throw new Stop(`${dir} has no state.json, so it isn't a run made by launch or live.`);
   }
-  const { frozen } = await runAt(dir);
+  const { frozen } = await runAt(place);
   // The run carries on as it was started: a flag left out is the one it was given then.
-  const saved = (await readState(dir)).flags ?? {};
+  const saved = (await readState(place)).flags ?? {};
   const given = carried(flags);
   for (const name of CARRIED) {
     const was = saved[name];
@@ -848,7 +874,7 @@ async function resume(
   try {
     const done = await resumeRun({
       client,
-      dir,
+      place,
       withStore: (store) => {
         const content = contentFrom(frozen, same, io, store, "resume");
         return {
@@ -867,7 +893,7 @@ async function resume(
       io.out(`  commons resume ${dir}`);
       return 0;
     }
-    return await ended(done, dir, io, frozen);
+    return await ended(done, place, io, frozen);
   } catch (error) {
     if (error instanceof Unsure) {
       io.err(error.message);
@@ -886,7 +912,8 @@ async function status(
 ): Promise<number> {
   const quiet = flags["quiet-minutes"] ?? "30";
   if (!/^\d+$/.test(quiet)) throw new Stop("--quiet-minutes is a whole number of minutes.");
-  const found = await health(dir, { now: new Date(), quietMinutes: Number(quiet) }).catch(
+  const place = await placeFor(dir, io);
+  const found = await health(place, { now: new Date(), quietMinutes: Number(quiet) }).catch(
     (error: Error) => {
       throw new Stop(error.message);
     },
@@ -895,15 +922,15 @@ async function status(
   const line = `${name}: ${describe(found)}`;
   io.out(line);
   // A run whose folder holds only its state (a service not started) has nothing more to say.
-  const said = await notices(dir).catch(() => []);
+  const said = await notices(place).catch(() => []);
   for (const each of said) io.out(`${name}: ${each.text}`);
   const healthy = found.state === "running" || found.state === "finished";
   if (flags.alert) {
-    const fresh = await unposted(dir, said);
+    const fresh = await unposted(place, said);
     const lines = [...(healthy ? [] : [line]), ...fresh.map((each) => `${name}: ${each.text}`)];
     if (lines.length > 0) {
       await alert(flags.alert, lines.join("\n"), io.fetch ?? globalThis.fetch);
-      await markPosted(dir, fresh);
+      await markPosted(place, fresh);
     }
   }
   return healthy ? 0 : 1;
@@ -917,11 +944,12 @@ async function switches(
   flags: { line?: boolean; world?: string; resident?: string; why?: string; by?: string },
   io: Io,
 ): Promise<number> {
-  if (!(await hasState(dir))) {
+  const place = await placeFor(dir, io);
+  if (!(await hasState(place))) {
     throw new Stop(`${dir} has no state.json, so it isn't a run made by launch or live.`);
   }
-  const { frozen } = await runAt(dir);
-  const state = await readState(dir);
+  const { frozen } = await runAt(place);
+  const state = await readState(place);
   const given = [flags.line ? "line" : undefined, flags.world, flags.resident].filter(
     (each) => each !== undefined,
   );
@@ -951,7 +979,7 @@ async function switches(
     ...(dollars !== undefined ? { dollars } : {}),
   });
   if (problem !== null) throw new Stop(problem);
-  await changeControls(dir, {
+  await changeControls(place, {
     at: new Date().toISOString(),
     by: flags.by ?? io.env.USER ?? "someone",
     why: flags.why ?? "",
@@ -1051,10 +1079,25 @@ function contentFrom(
   return modelContentCheck({ model: modelFor(asked.model, io.env), policy, calls: store.calls });
 }
 
-/** Reads a run folder, or says it isn't one. */
-async function runAt(dir: string): Promise<RunStore> {
-  return readRun(dir).catch(() => {
-    throw new Stop(`${dir} isn't a run folder.`);
+/**
+ * Where a run named on the command line is kept: with DATABASE_URL set, a bare name is a run in
+ * the database, and anything with a slash is a folder (ADR 28).
+ */
+async function placeFor(name: string, io: Io): Promise<RunPlace> {
+  return openPlace(name, io.env).catch((error: unknown) => {
+    if (error instanceof PlaceProblem) throw new Stop(error.message);
+    throw error;
+  });
+}
+
+/** Reads a run, or says it isn't one. */
+async function runAt(place: RunPlace): Promise<RunStore> {
+  return place.read().catch(() => {
+    throw new Stop(
+      place.kind === "folder"
+        ? `${place.name} isn't a run folder.`
+        : `There's no run ${place.name}.`,
+    );
   });
 }
 
@@ -1079,9 +1122,10 @@ async function code(
   flags: { codebook?: string[]; model?: string; "base-url"?: string; yes?: boolean },
   io: Io,
 ): Promise<number> {
-  await notRunning(dir, "coding it");
+  const place = await placeFor(dir, io);
+  await notRunning(place, "coding it");
   const codebook = await oneCodebook(flags.codebook, "code");
-  const store = await runAt(dir);
+  const store = await runAt(place);
   // The plan's own codebook is coded by the plan's coder, the one its objectors acted on, so
   // worlds in one measure aren't coded by different models.
   const planned = store.frozen.plan.norms?.coder;
@@ -1116,7 +1160,7 @@ async function code(
     return 0;
   }
   // What was coded is written even if a call fails partway, so a run again only fills in.
-  const made = await codeRun({ store, codebook, model }).finally(() => writeRun(store, dir));
+  const made = await codeRun({ store, codebook, model }).finally(() => place.save(store));
   const unclear = made.filter((each) => each.unclear).length;
   io.out(`${dir}: coded ${made.length} items with ${codebookId(codebook)}, ${unclear} unclear.`);
   return 0;
@@ -1131,7 +1175,7 @@ async function drawSample(
   const n = Number(flags.n ?? "100");
   if (!Number.isInteger(n) || n < 1) throw new Stop("--n is how many items, a whole number.");
   const codebook = await oneCodebook(flags.codebook, "sample");
-  const store = await runAt(dir);
+  const store = await runAt(await placeFor(dir, io));
   const seed = flags.seed === undefined ? store.frozen.plan.seed : Number(flags.seed);
   const { rows, note } = sample({ store, codebook, n, seed });
   await writeFile(flags.out, sampleCsv(rows));
@@ -1147,7 +1191,7 @@ async function agree(
 ): Promise<number> {
   if (!flags.sample) throw new Stop("agreement needs --sample <file>, the filled CSV.");
   const codebook = await oneCodebook(flags.codebook, "agreement");
-  const store = await runAt(dir);
+  const store = await runAt(await placeFor(dir, io));
   const text = await readFile(flags.sample, "utf8").catch(() => {
     throw new Stop(`There's no sample at ${flags.sample}.`);
   });
@@ -1184,8 +1228,9 @@ async function check(
   flags: { model?: string; "base-url"?: string; yes?: boolean },
   io: Io,
 ): Promise<number> {
-  await notRunning(dir, "checking it");
-  const store = await runAt(dir);
+  const place = await placeFor(dir, io);
+  await notRunning(place, "checking it");
+  const store = await runAt(place);
   const picked = modelFrom(flags, io, "check");
   const { ref } = picked;
   // The free check sends every act to a person, so the review queue can be tried for nothing. A
@@ -1206,12 +1251,10 @@ async function check(
   }
   // What was checked is written even if a call fails partway, so a run again only fills in.
   const { checks, noneToCheck } = await checkRun({ store, model, modelRef: ref }).finally(() =>
-    writeRun(store, dir),
+    place.save(store),
   );
-  const review = join(dir, "review.csv");
   // A person may have started deciding: what they decided is kept.
-  const existing = await readFile(review, "utf8").catch(() => "");
-  await writeFile(review, reviewCsv(store.checks, store.decisions, existing));
+  await writeReviewCsv(place, store);
   const score = scoreChecker(checks, noneToCheck);
   const share = (value: number | null) => (value === null ? "-" : value.toFixed(2));
   io.out(
@@ -1220,23 +1263,43 @@ async function check(
   io.out(
     `seeded breaches: ${score.seeded}, caught ${score.caught} (recall ${share(score.recall)}). Of ${score.flagged} flagged, ${score.flaggedSeeded} were seeded.`,
   );
-  io.out(`For a person to decide: ${join(dir, "review.csv")}`);
+  io.out(
+    place.handEdits
+      ? `For a person to decide: ${join(dir, "review.csv")}`
+      : "For a person to decide: the review queue in the admin app.",
+  );
   return 0;
 }
 
-async function admin(flags: { runs?: string; port?: string }, io: Io): Promise<number> {
-  const root = flags.runs ?? "runs";
-  const folder = await stat(root).catch(() => null);
-  if (!folder?.isDirectory()) {
-    throw new Stop(`${root} isn't a folder. Give --runs the folder your run folders are in.`);
+async function admin(
+  flags: { runs?: string; port?: string; listen?: string; "allow-host"?: string[] },
+  io: Io,
+): Promise<number> {
+  const database = io.env.DATABASE_URL !== undefined;
+  const root = database ? "." : (flags.runs ?? "runs");
+  if (!database) {
+    const folder = await stat(root).catch(() => null);
+    if (!folder?.isDirectory()) {
+      throw new Stop(`${root} isn't a folder. Give --runs the folder your run folders are in.`);
+    }
   }
+  const shelf = await openShelf(flags.runs, io.env).catch((error: unknown) => {
+    if (error instanceof PlaceProblem) throw new Stop(error.message);
+    throw error;
+  });
   const given = flags.port ?? "5190";
   const port = Number(given);
   if (!/^\d+$/.test(given) || port > 65535) throw new Stop("--port is a number up to 65535.");
-  const server = await startAdmin({ root, port }).catch((error: Error) => {
+  const host = flags.listen ?? "127.0.0.1";
+  const allowHosts = flags["allow-host"] ?? [];
+  const server = await startAdmin({ shelf, root, port, host, allowHosts }).catch((error: Error) => {
     throw new Stop(error.message);
   });
-  io.out(`The admin app is at ${server.url} (on this computer only). Ctrl-c stops it.`);
+  io.out(
+    host === "127.0.0.1"
+      ? `The admin app is at ${server.url} (on this computer only). Ctrl-c stops it.`
+      : `The admin app is listening on ${host}, port ${port}: open it as http://localhost:${port}/ through a tunnel or a private network. Ctrl-c stops it.`,
+  );
   if (!server.built) {
     io.out("It isn't built yet: run pnpm --filter @long-commons/admin build, then reload.");
   }
@@ -1254,16 +1317,94 @@ async function admin(flags: { runs?: string; port?: string }, io: Io): Promise<n
   return 0;
 }
 
+/** Copies a run folder into the database, under its own name or `--as`. */
+async function importRun(folder: string, flags: { as?: string }, io: Io): Promise<number> {
+  if (!io.env.DATABASE_URL)
+    throw new Stop("import needs DATABASE_URL: it copies a run folder into the database.");
+  const from = folderPlace(folder);
+  if (!(await from.exists())) throw new Stop(`${folder} isn't a run folder.`);
+  const name = flags.as ?? basename(resolve(folder));
+  const to = await placeFor(name, io);
+  if (to.kind !== "database") throw new Stop("--as is a name in the database, with no slash.");
+  if (await to.exists())
+    throw new Stop(`${name} is in the database already. Give --as another name.`);
+  // The folder's decisions typed into review.csv come in as decisions, as reading the folder counts them.
+  const store = await from.read();
+  await to.save(store);
+  for (const path of await from.listFiles("")) {
+    if (!carriedFile(path)) continue;
+    await to.writeText(path, (await from.readText(path)) ?? "");
+  }
+  io.out(`Imported ${folder} as ${name}.`);
+  return 0;
+}
+
+/**
+ * A file of a run that isn't one of its rows, which an import or a folder export carries as it is:
+ * its state, switches, alerts and measures. Rows, the lock and review.csv aren't.
+ */
+function carriedFile(path: string): boolean {
+  if (path.startsWith("record/") || path.endsWith(".tmp") || path.includes(".stale")) return false;
+  if (["plan.json", "cursors.json", "run.lock", "review.csv"].includes(path)) return false;
+  if (!path.includes("/") && path.endsWith(".jsonl")) return path === "controls.jsonl";
+  return true;
+}
+
+/** Writes a run, from either place, as a run folder: everything it holds, so nothing is locked in. */
+async function exportFolder(name: string, folder: string, io: Io): Promise<number> {
+  const from = await placeFor(name, io);
+  const store = await runAt(from);
+  const to = folderPlace(folder);
+  if (await to.exists()) throw new Stop(`${folder} holds a run already. Give --folder a new one.`);
+  await to.save(store);
+  for (const path of await from.listFiles("")) {
+    if (!carriedFile(path)) continue;
+    await to.writeText(path, (await from.readText(path)) ?? "");
+  }
+  if (store.checks.length > 0)
+    await to.writeText("review.csv", reviewCsv(store.checks, store.decisions, ""));
+  io.out(`Wrote ${name} as the run folder ${folder}.`);
+  return 0;
+}
+
+/** Brings the database up to date as its owner, and sets out what the app's login can do. */
+async function migrateDatabase(io: Io): Promise<number> {
+  const url = io.env.DATABASE_OWNER_URL;
+  if (!url)
+    throw new Stop(
+      "db migrate needs DATABASE_OWNER_URL: the database's owner, who can change tables.",
+    );
+  const database = createDb(url);
+  try {
+    await runMigrations(database.db);
+    const set = await applyAppRole(database.db, { password: io.env.COMMONS_APP_PASSWORD });
+    io.out("The database is up to date.");
+    io.out(
+      set
+        ? "Set out what the login commons_app can do."
+        : "There's no login commons_app yet: give COMMONS_APP_PASSWORD to make it.",
+    );
+  } catch (error) {
+    throw new Stop(
+      `The database couldn't be updated: ${error instanceof Error ? error.message : error}`,
+    );
+  } finally {
+    await database.close();
+  }
+  return 0;
+}
+
 async function sync(dir: string, flags: { "platform-url"?: string }, io: Io): Promise<number> {
-  await notRunning(dir, "syncing it");
-  const store = await runAt(dir);
+  const place = await placeFor(dir, io);
+  await notRunning(place, "syncing it");
+  const store = await runAt(place);
   if (store.frozen.plan.community.platform === "fake") {
     throw new Stop(
       "This run was on the in-memory fake platform, which is gone, so there's nothing to read again.",
     );
   }
   const client = connect(store.frozen, flags, io, "sync");
-  const { worlds, withdrawn, wiped, samples } = await syncRun({ store, client, dir });
+  const { worlds, withdrawn, wiped, samples } = await syncRun({ store, client, place });
   io.out(
     `${dir}: read ${worlds} worlds again. ${withdrawn.length} withdrew since, and ${wiped} items were removed.`,
   );
@@ -1282,17 +1423,31 @@ async function sync(dir: string, flags: { "platform-url"?: string }, io: Io): Pr
   return 0;
 }
 
-async function exportRuns(runs: string[], flags: { out?: string }, io: Io): Promise<number> {
+async function exportRuns(
+  runs: string[],
+  flags: { out?: string; folder?: string },
+  io: Io,
+): Promise<number> {
+  if (flags.folder !== undefined) {
+    const [only, ...others] = runs;
+    if (!only || others.length > 0 || flags.out) {
+      throw new Stop("export --folder <dir> writes one run as a run folder, without --out.");
+    }
+    return exportFolder(only, flags.folder, io);
+  }
   if (!flags.out) throw new Stop("export needs --out <dir>, a folder to write the tables to.");
+  const places: RunPlace[] = [];
   for (const dir of runs) {
-    const store = await runAt(dir);
+    const place = await placeFor(dir, io);
+    places.push(place);
+    const store = await runAt(place);
     if (store.worlds.some((world) => (world.mode ?? "simulated") !== "simulated")) {
       io.out(
         `note: ${dir} had people in it. If anyone may have withdrawn since, sync it before exporting.`,
       );
     }
   }
-  const { tables, withheld } = await exportLine({ runs, out: flags.out });
+  const { tables, withheld } = await exportLine({ runs: places, out: flags.out });
   const width = Math.max(...tables.map((each) => each.name.length));
   for (const each of tables) io.out(`${each.name.padEnd(width)}  ${each.rows} rows`);
   if (withheld > 0) {
@@ -1304,6 +1459,14 @@ async function exportRuns(runs: string[], flags: { out?: string }, io: Io): Prom
 
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
+  try {
+    return await command(argv, io);
+  } finally {
+    await closePlaces();
+  }
+}
+
+async function command(argv: string[], io: Io): Promise<number> {
   try {
     const { positionals, values } = parseArgs({
       args: argv,
@@ -1319,6 +1482,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
         "content-check": { type: "string" },
         runs: { type: "string" },
         port: { type: "string" },
+        listen: { type: "string" },
+        "allow-host": { type: "string", multiple: true },
+        as: { type: "string" },
+        folder: { type: "string" },
         yes: { type: "boolean" },
         service: { type: "boolean" },
         made: { type: "string" },
@@ -1338,6 +1505,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
     });
     const [command, target] = positionals;
     if (command === "admin") return await admin(values, io);
+    if (command === "db" && target === "migrate") return await migrateDatabase(io);
+    if (command === "import" && target) return await importRun(target, values, io);
     if (!command || !target) throw new Stop(USAGE);
 
     switch (command) {
@@ -1382,11 +1551,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
       case "export":
         return await exportRuns(positionals.slice(1), values, io);
       case "measure": {
-        const store = await readRun(target).catch(() => {
-          throw new Stop(`${target} isn't a run folder.`);
-        });
+        const place = await placeFor(target, io);
+        const store = await runAt(place);
         const codebooks = await Promise.all((values.codebook ?? []).map(readCodebook));
-        await measure(store, target, io, codebooks);
+        await measure(store, place, io, codebooks);
         return 0;
       }
       default:

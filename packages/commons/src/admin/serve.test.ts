@@ -104,3 +104,32 @@ test("a port already in use is a plain error, not a crash", async () => {
   await first.close();
   await rm(root, { recursive: true });
 });
+
+/** A GET with a Host of our choosing, which fetch won't send. */
+async function getAs(url: string, host: string): Promise<number> {
+  const { request } = await import("node:http");
+  return new Promise((done, fail) => {
+    const asked = request(url, { headers: { host } }, (response) => {
+      response.resume();
+      done(response.statusCode ?? 0);
+    });
+    asked.on("error", fail);
+    asked.end();
+  });
+}
+
+test("a host allowed as well is answered, as a container's published port is, and others still aren't", async () => {
+  const root = await mkdtemp(join(tmpdir(), "admin-serve-"));
+  const server = await startAdmin({
+    root,
+    port: 0,
+    dist: join(root, "no-dist"),
+    allowHosts: ["127.0.0.1:5291"],
+  });
+  const url = `${server.url}api/runs`;
+  expect(await getAs(url, "127.0.0.1:5291")).toBe(200);
+  expect(await getAs(url, new URL(server.url).host)).toBe(200);
+  expect(await getAs(url, "evil.example:5291")).toBe(403);
+  await server.close();
+  await rm(root, { recursive: true });
+});

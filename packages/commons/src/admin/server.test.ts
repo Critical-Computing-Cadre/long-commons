@@ -173,3 +173,17 @@ test("one run folder that can't be read is listed as such, and the others still 
   const { rm: remove } = await import("node:fs/promises");
   await remove(join(root, "broken"), { recursive: true });
 });
+
+test("the health check answers without reading any run", async () => {
+  const shelf = {
+    list: async () => {
+      throw new Error("read every run");
+    },
+    open: async () => {
+      throw new Error("read a run");
+    },
+  };
+  const response = await createAdminApp({ shelf, root: "." }).request("/api/health");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ok: true });
+});

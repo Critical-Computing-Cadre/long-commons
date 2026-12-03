@@ -7,6 +7,7 @@ import { expect, test, vi } from "vitest";
 import { participation } from "../measures/participation.ts";
 import type { Mind } from "../minds/mind.ts";
 import { plainScript } from "../minds/plain-script.ts";
+import { folderPlace } from "../place/folder.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
 import { copyOfExample, EXAMPLE_PLAN, edit, fakeClient, STEERING_PLAN } from "../testing.ts";
@@ -53,7 +54,7 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send) {
   const dir = await mkdtemp(join(tmpdir(), "live-run-"));
   const run = (resident: Mind = plainScript(), onReady?: (ready: { joinLink: string }) => void) =>
     runLive({
-      dir,
+      place: folderPlace(dir),
       ...(onReady ? { onReady } : {}),
       log: (line) => logged.push(line),
       frozen,
@@ -301,7 +302,7 @@ test("a plan with no live worlds can't be run live", async () => {
       client,
       store: new RunStore(frozen),
       minds: { resident: plainScript() },
-      dir: await mkdtemp(join(tmpdir(), "live-run-")),
+      place: folderPlace(await mkdtemp(join(tmpdir(), "live-run-"))),
       wait: async () => {},
     }),
   ).rejects.toThrow(/no live worlds/);
@@ -405,7 +406,7 @@ test("a plan with a clause menu can't run live yet, and says so before making an
       client: fakeClient().client,
       minds: { resident: plainScript() },
       store,
-      dir: await mkdtemp(join(tmpdir(), "live-run-")),
+      place: folderPlace(await mkdtemp(join(tmpdir(), "live-run-"))),
     }),
   ).rejects.toThrow(/clause menu.*simulated/);
   expect(store.worlds).toEqual([]);
@@ -418,16 +419,16 @@ test("a live run resumes too", async () => {
   });
   const first = await run();
   expect(first.stillOpen).toHaveLength(3);
-  const before = await readState(dir);
+  const before = await readState(folderPlace(dir));
   hooks.length = 0;
   await resumeRun({
     client,
-    dir,
+    place: folderPlace(dir),
     minds: { resident: plainScript() },
     now: () => new Date(now()),
     wait: async (ms) => advance(ms),
   });
-  const after = await readState(dir);
+  const after = await readState(folderPlace(dir));
   expect(after.worlds).toEqual(before.worlds);
   expect(after.finished).toBe(true);
   for (const { worldId } of Object.values(after.worlds)) {

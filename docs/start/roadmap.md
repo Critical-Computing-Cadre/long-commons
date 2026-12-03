@@ -14,7 +14,7 @@ what's next, and what waits on whom. The approved implementation plan for each s
 | 2     | Mandates with versions, steering, the checker. Truman 3 gets doors 4 and 5                                      | A simulated world votes on limits, the mandate changes, and a recall pauses a resident | Done on the fake, with owners, scheduled violations, the coder, amendments and the content check. Truman 3's doors 4 and 5 are designed, not built     |
 | 3     | An admin app (the table, a line view, the review queue), the export and codebook, batches                       | A second person runs a line without help                                               | Done: the export, its codebook, sync, and the admin app. Batches moved to Phase 4                                                                      |
 | 4     | Real participants: Prolific links for a batch, withdrawal, budgets, the safety checks, a small human pilot      | Three human worlds run for three days                                                  | Parts 1 to 3b done: human worlds for days, safety while it runs, the norms study ready for people, and the admin app live. The pilot waits on Truman 3 |
-| 5     | Hosted, visiting residents, AgentCore, the steering study as a reference line                                   | The ARA design can be written as a plan and run simulated end to end                   | The steering study already runs simulated. The rest isn't started                                                                                      |
+| 5     | Hosted, visiting residents, AgentCore, the steering study as a reference line                                   | The ARA design can be written as a plan and run simulated end to end                   | Part 1 done: a run in Postgres and one container a lab can run. The steering study already runs simulated. The rest isn't started                      |
 | 6     | Moshi as a second platform                                                                                      | The same plan runs on a Moshi community by changing one line                           | Not started                                                                                                                                            |
 
 ## Phase 4, real participants
@@ -66,7 +66,22 @@ when". It waits on Truman 3's shared reactions and folding, and on seats reading
 **Moved out of Phase 4:** a person accepting each translated amendment during a run. That needs
 steering in real time, which needs Truman 3's civic door.
 
-**Later, with hosting (Phase 5):** a database in place of run folders.
+## Phase 5, hosting
+
+The Long Commons as a Seahaven service for other labs, which a lab can also run on its own
+machines. In four parts:
+
+1. **A run in Postgres, and one container (done).** Every reader and writer of a run goes through
+   one interface, with folders and Postgres behind it. A save writes only new and changed rows.
+   `import` and `export --folder` move runs between the two. `docker compose` runs the database,
+   its migrations and the admin app, on a laptop or a server. See ADR 28 and
+   [Running the Long Commons yourself](../guides/self-hosting.md).
+2. **Labs and accounts:** a sign-in for the admin app, and each lab's runs kept apart, with
+   Postgres row-level security, since this is when other labs' participant data first goes into
+   the same tables.
+3. **Plans by upload, starting runs, and a worker:** a plan uploaded in the app or sent from the
+   command line with a lab's token, and runs started from the app.
+4. **AWS:** the Seahaven service itself.
 
 ## What waits on others
 
@@ -87,8 +102,8 @@ steering in real time, which needs Truman 3's civic door.
 
 Each review left small things that weren't worth fixing at the time. The ones a user might meet:
 
-- A run is saved whole after every turn. That's fine for a pilot, and slows down as a run grows.
-  The database comes with hosting.
+- A run in a folder is saved whole after every turn, which slows down as a run grows. A run in
+  the database writes only what changed, but still reads every row to see what did.
 - Removal pauses more worlds than its share asks for when the share is small (0.3 of 4 copies
   pauses 2).
 - `measure` uses the first of two codebooks of the same kind, silently.

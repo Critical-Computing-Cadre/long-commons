@@ -2,7 +2,7 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import type { Seat } from "@long-commons/contract";
-import { writeSafely } from "../store.ts";
+import type { RunPlace } from "../place/place.ts";
 
 /** One batch of a run's worlds: when it opens, and the link people arrive through. */
 export interface BatchState {
@@ -56,20 +56,21 @@ export interface RunState {
 const STATE = "state.json";
 const LOCK = "run.lock";
 
-export async function readState(dir: string): Promise<RunState> {
-  return JSON.parse(await readFile(join(dir, STATE), "utf8")) as RunState;
+export async function readState(place: RunPlace): Promise<RunState> {
+  const text = await place.readText(STATE);
+  if (text === null) {
+    throw new Error(`${place.name} has no state.json, so it isn't a run made by launch or live.`);
+  }
+  return JSON.parse(text) as RunState;
 }
 
-/** Whether a folder holds a run's state, which only a live or launched run has. */
-export async function hasState(dir: string): Promise<boolean> {
-  return readFile(join(dir, STATE), "utf8").then(
-    () => true,
-    () => false,
-  );
+/** Whether a run has state, which only a live or launched run has. */
+export async function hasState(place: RunPlace): Promise<boolean> {
+  return (await place.readText(STATE)) !== null;
 }
 
-export async function saveState(dir: string, state: RunState): Promise<void> {
-  await writeSafely(join(dir, STATE), `${JSON.stringify(state, null, 2)}\n`);
+export async function saveState(place: RunPlace, state: RunState): Promise<void> {
+  await place.writeText(STATE, `${JSON.stringify(state, null, 2)}\n`);
 }
 
 /** Whether a process with this id is running. One we may not signal is running too. */

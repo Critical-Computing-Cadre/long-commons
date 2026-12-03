@@ -13,9 +13,10 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
     "@cedar-policy/cedar-wasm": "4.15.0",
-    "@long-commons/contract": "workspace:*",
-    "@long-commons/fake-platform": "workspace:*",
     "@hono/node-server": "2.1.8",
+    "@long-commons/contract": "workspace:*",
+    "@long-commons/db": "workspace:*",
+    "@long-commons/fake-platform": "workspace:*",
     "@long-commons/norms": "workspace:*",
     "hono": "4.13.18",
     "yaml": "2.9.1",

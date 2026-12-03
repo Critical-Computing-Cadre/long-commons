@@ -1,0 +1,115 @@
+import { assertAppLogin, type Connection, createDb } from "@long-commons/db";
+import { databasePlace, databaseRuns } from "./database.ts";
+import { folderPlace } from "./folder.ts";
+import type { RunPlace } from "./place.ts";
+import { folderShelf, type RunShelf } from "./shelf.ts";
+
+/** The only lab until labs come (Phase 5, part 2). */
+export const LOCAL_LAB = "local";
+
+/** What a database run may be called: safe in a URL, a path, and a shell. */
+const RUN_NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+
+/** A problem with where runs are kept, said in one line. */
+export class PlaceProblem extends Error {}
+
+let shared: { url: string; ready: Promise<Connection> } | null = null;
+
+/** Why a connection failed, in a few words. */
+const why = (error: unknown) =>
+  error instanceof Error ? ((error as { code?: string }).code ?? error.message) : String(error);
+
+/**
+ * The connection DATABASE_URL names, opened once for the process. It's checked on the way: the
+ * server answers, the tables are there, and the login is the app's own, never the owner.
+ */
+async function connection(url: string): Promise<Connection> {
+  if (shared?.url !== url) {
+    if (shared) await closePlaces();
+    const ready = (async () => {
+      const conn = createDb(url);
+      try {
+        await conn.sql`select 1`;
+      } catch (error) {
+        await conn.sql.end({ timeout: 0 });
+        throw new PlaceProblem(`The database at DATABASE_URL can't be reached: ${why(error)}.`);
+      }
+      const [found] = await conn.sql<{ runs: string | null }[]>`
+        select to_regclass('public.runs')::text as runs`;
+      if (!found?.runs) {
+        await conn.sql.end({ timeout: 0 });
+        throw new PlaceProblem("The database has no tables yet. Run commons db migrate.");
+      }
+      try {
+        await assertAppLogin(conn.db);
+      } catch (error) {
+        await conn.sql.end({ timeout: 0 });
+        throw new PlaceProblem((error as Error).message);
+      }
+      return conn;
+    })();
+    shared = { url, ready };
+    ready.catch(() => {
+      if (shared?.ready === ready) shared = null;
+    });
+  }
+  return (shared as { ready: Promise<Connection> }).ready;
+}
+
+/** Refuses a database run's name that isn't safe, before anything is stored under it. */
+function checkName(name: string): void {
+  if (!RUN_NAME.test(name)) {
+    throw new PlaceProblem(
+      `${JSON.stringify(name)} isn't a run name: use lower-case letters, digits, '.', '_' and '-', up to 100 characters.`,
+    );
+  }
+}
+
+/**
+ * Where a run named on the command line is kept (ADR 28). With DATABASE_URL set, a bare name such
+ * as `who-1` is a run in the database. A name with a slash, such as `./try`, is always a folder,
+ * and so is every name without DATABASE_URL.
+ */
+export async function openPlace(
+  name: string,
+  env: Record<string, string | undefined>,
+): Promise<RunPlace> {
+  const url = env.DATABASE_URL;
+  if (!url || name.includes("/") || name.includes("\\")) return folderPlace(name);
+  checkName(name);
+  return databasePlace(await connection(url), { lab: LOCAL_LAB, name });
+}
+
+/**
+ * Where the admin app finds runs: the database's, with DATABASE_URL set, or the run folders under
+ * `--runs`.
+ */
+export async function openShelf(
+  runs: string | undefined,
+  env: Record<string, string | undefined>,
+): Promise<RunShelf> {
+  const url = env.DATABASE_URL;
+  if (!url) return folderShelf(runs ?? "runs");
+  if (runs !== undefined) {
+    throw new PlaceProblem(
+      "--runs is for run folders. With DATABASE_URL set, the admin app shows the database's runs.",
+    );
+  }
+  const conn = await connection(url);
+  return {
+    list: () => databaseRuns(conn, LOCAL_LAB),
+    async open(name) {
+      return RUN_NAME.test(name) ? databasePlace(conn, { lab: LOCAL_LAB, name }) : null;
+    },
+  };
+}
+
+/** Ends the process's connection, if it opened one. */
+export async function closePlaces(): Promise<void> {
+  const was = shared;
+  shared = null;
+  if (!was) return;
+  const conn = await was.ready.catch(() => null);
+  // A lock still held is let go with its connection.
+  await conn?.sql.end({ timeout: 5 });
+}

@@ -1,8 +1,9 @@
-import { cp, mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { RecordEvent } from "@long-commons/contract";
+import type { RunPlace } from "../place/place.ts";
 import { PlanProblems } from "../plan/load.ts";
-import { type RunStore, readRun, type WorldRecord } from "../store.ts";
+import type { RunStore, WorldRecord } from "../store.ts";
 import { type Column, codebook, type Table, tableCsv } from "./columns.ts";
 
 type Row = Record<string, unknown>;
@@ -506,30 +507,35 @@ function rowsOf(store: RunStore): Map<string, Row[]> {
  * runs must be one line. Nothing is written until every run has been read and checked.
  */
 export async function exportLine(opts: {
-  runs: string[];
+  runs: RunPlace[];
   out: string;
 }): Promise<{ tables: { name: string; rows: number }[]; withheld: number }> {
   const problems: string[] = [];
   const seen = new Set<string>();
   const names = new Set<string>();
-  for (const dir of opts.runs) {
-    const where = resolve(dir);
-    if (seen.has(where)) problems.push(`${dir} is given twice, which would count every row twice.`);
-    else if (names.has(basename(where))) {
+  for (const place of opts.runs) {
+    const where = place.kind === "folder" ? resolve(place.name) : `database:${place.name}`;
+    const name = place.kind === "folder" ? basename(where) : place.name;
+    if (seen.has(where)) {
+      problems.push(`${place.name} is given twice, which would count every row twice.`);
+    } else if (names.has(name)) {
       problems.push(
-        `Two run folders have the same name, ${basename(where)}, and their measures would overwrite each other. Rename one.`,
+        `Two runs have the same name, ${name}, and their measures would overwrite each other. Rename one.`,
       );
     }
     seen.add(where);
-    names.add(basename(where));
+    names.add(name);
   }
   if (problems.length > 0) throw new PlanProblems(problems);
-  const stores: { dir: string; store: RunStore }[] = [];
-  for (const dir of opts.runs) stores.push({ dir, store: await readRun(dir) });
+  const stores: { place: RunPlace; name: string; store: RunStore }[] = [];
+  for (const place of opts.runs) {
+    const name = place.kind === "folder" ? basename(resolve(place.name)) : place.name;
+    stores.push({ place, name, store: await place.read() });
+  }
   const lines = [...new Set(stores.map(({ store }) => store.frozen.plan.line))];
   if (lines.length > 1) {
     throw new PlanProblems([
-      `These runs are of different lines: ${stores.map(({ dir, store }) => `${store.frozen.plan.line} (${dir})`).join(", ")}. An export is one line.`,
+      `These runs are of different lines: ${stores.map(({ place, store }) => `${store.frozen.plan.line} (${place.name})`).join(", ")}. An export is one line.`,
     ]);
   }
   const all = new Map<string, Row[]>(TABLES.map((each) => [each.name, []]));
@@ -542,11 +548,16 @@ export async function exportLine(opts: {
   }
   await writeFile(join(opts.out, "codebook.md"), codebook(TABLES as Table<unknown>[]));
   // Each run's measures, as it wrote them.
-  for (const { dir } of stores) {
-    const files = await readdir(join(dir, "measures")).catch(() => [] as string[]);
-    for (const file of files.filter((each) => each.endsWith(".csv"))) {
-      await mkdir(join(opts.out, "measures", basename(dir)), { recursive: true });
-      await cp(join(dir, "measures", file), join(opts.out, "measures", basename(dir), file));
+  for (const { place, name } of stores) {
+    const files = (await place.listFiles("measures/")).filter(
+      (path) => path.endsWith(".csv") && !path.slice("measures/".length).includes("/"),
+    );
+    for (const path of files) {
+      await mkdir(join(opts.out, "measures", name), { recursive: true });
+      await writeFile(
+        join(opts.out, "measures", name, path.slice("measures/".length)),
+        (await place.readText(path)) ?? "",
+      );
     }
   }
   const actions = all.get("actions") ?? [];

@@ -1,9 +1,9 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CommonsClient } from "@long-commons/contract";
-import { reviewCsv } from "../judge/check.ts";
+import { writeReviewCsv } from "../admin/review.ts";
 import { parseCsv } from "../measures/csv.ts";
-import { type RunStore, writeRun } from "../store.ts";
+import type { RunPlace } from "../place/place.ts";
+import type { RunStore } from "../store.ts";
 
 /**
  * Reads a finished run's record from its platform again, from the start, and writes the run
@@ -15,9 +15,9 @@ import { type RunStore, writeRun } from "../store.ts";
 export async function syncRun(opts: {
   store: RunStore;
   client: CommonsClient;
-  dir: string;
+  place: RunPlace;
 }): Promise<{ worlds: number; withdrawn: string[]; wiped: number; samples: string[] }> {
-  const { store, client, dir } = opts;
+  const { store, client, place } = opts;
   const all = () => store.worldIds().flatMap((id) => store.events(id));
   // Only a person withdraws: a seat or the cast with the same pseudonym is someone else.
   const gone = () =>
@@ -46,12 +46,8 @@ export async function syncRun(opts: {
     }
   }
 
-  await writeRun(store, dir);
-  const review = join(dir, "review.csv");
-  const existing = await readFile(review, "utf8").catch(() => "");
-  if (existing !== "" || store.checks.length > 0) {
-    await writeFile(review, reviewCsv(store.checks, store.decisions, existing));
-  }
+  await place.save(store);
+  await writeReviewCsv(place, store);
 
   // A sample holds the words of its items and of what each answers. One whose item, or what the
   // item answers, is gone from the record or was removed held words that had to go. This is
@@ -71,12 +67,16 @@ export async function syncRun(opts: {
     return above === undefined || above.wiped;
   };
   const samples: string[] = [];
-  for (const file of (await readdir(dir)).filter((each) => each.endsWith(".csv"))) {
-    const rows = parseCsv(await readFile(join(dir, file), "utf8"));
+  // A sample is a CSV at the top of the run, beside review.csv.
+  const files = (await place.listFiles("")).filter(
+    (each) => !each.includes("/") && each.endsWith(".csv"),
+  );
+  for (const file of files) {
+    const rows = parseCsv((await place.readText(file)) ?? "");
     if (rows.length === 0 || !("eventId" in (rows[0] ?? {})) || !("coderA" in (rows[0] ?? {}))) {
       continue;
     }
-    if (rows.some(lost)) samples.push(join(dir, file));
+    if (rows.some(lost)) samples.push(place.kind === "folder" ? join(place.name, file) : file);
   }
   return {
     worlds: store.worlds.length,

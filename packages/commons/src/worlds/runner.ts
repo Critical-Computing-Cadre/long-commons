@@ -1,18 +1,18 @@
-import { mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { type CommonsClient, CommonsRefusal } from "@long-commons/contract";
+import { writeReviewCsv } from "../admin/review.ts";
 import type { ContentCheck } from "../gate/content.ts";
 import { createGate } from "../gate/gate.ts";
 import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
-import { checkRun, reviewCsv } from "../judge/check.ts";
+import { checkRun } from "../judge/check.ts";
 import { codeRun, itemsToCode } from "../judge/code.ts";
 import { type CodebookFile, codebookId } from "../judge/codebook.ts";
 import { type Mind, rng } from "../minds/mind.ts";
 import type { Model } from "../minds/model.ts";
+import type { RunPlace } from "../place/place.ts";
 import type { FrozenPlan } from "../plan/load.ts";
 import type { ModelRef } from "../plan/schema.ts";
 import { table, type WorldRow } from "../plan/table.ts";
-import { type RunStore, readRun, type WorldRecord, writeRun, writeSafely } from "../store.ts";
+import type { RunStore, WorldRecord } from "../store.ts";
 import { type Controls, quietBecause, readControls } from "./controls.ts";
 import {
   checkPlatform,
@@ -22,14 +22,7 @@ import {
   residentMember,
 } from "./manager.ts";
 import { type Spend, spendOf } from "./spend.ts";
-import {
-  type BatchState,
-  hasState,
-  type RunState,
-  readState,
-  saveState,
-  takeLock,
-} from "./state.ts";
+import { type BatchState, hasState, type RunState, readState, saveState } from "./state.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -61,8 +54,8 @@ export interface RunnerOptions {
   client: CommonsClient;
   store: RunStore;
   minds: { resident: Mind };
-  /** The run's folder. It's saved after every turn and every reading of the record. */
-  dir: string;
+  /** Where the run is kept. It's saved after every turn and every reading of the record. */
+  place: RunPlace;
   state: RunState;
   policy?: PolicyEngine;
   /** Checks every line a resident writes before people see it. */
@@ -167,7 +160,7 @@ export function newState(frozen: FrozenPlan, mode: RunState["mode"], now: Date):
  * worlds, and the run doesn't give up on them. Stopping the run leaves the worlds as they are.
  */
 export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
-  const { frozen, minds, store, signal, state, dir } = opts;
+  const { frozen, minds, store, signal, state, place } = opts;
   const log = opts.log ?? (() => {});
   const wait = opts.wait ?? sleep;
   const machineNow = opts.now ?? (() => new Date());
@@ -247,18 +240,18 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
   });
 
   const save = async () => {
-    await writeRun(store, dir);
-    await saveState(dir, state);
+    await place.save(store);
+    await saveState(place, state);
   };
 
   // The switches a person sets, and what's been spent, read again before every turn.
   const prices = frozen.plan.prices ?? {};
   const budgets = frozen.plan.budgets ?? {};
-  let controls: Controls = await readControls(dir);
+  let controls: Controls = await readControls(place);
   let spent: Spend = spendOf(store, prices);
   const refresh = async () => {
     // A switch that can't be read keeps the last ones read: the run never leaves a world for it.
-    controls = await readControls(dir).catch((error: unknown) => {
+    controls = await readControls(place).catch((error: unknown) => {
       log(`The switches couldn't be read (${error instanceof Error ? error.message : error}).`);
       return controls;
     });
@@ -279,21 +272,7 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
    */
   const writeReview = async () => {
     if (store.checks.length === 0) return;
-    const path = join(dir, "review.csv");
-    const existing = await readFile(path, "utf8").catch(() => "");
-    const onDisk = await readFile(join(dir, "decisions.jsonl"), "utf8")
-      .then((text) =>
-        text
-          .split("\n")
-          .filter((line) => line.trim() !== "")
-          .map((line) => JSON.parse(line) as RunStore["decisions"][number]),
-      )
-      .catch(() => []);
-    const key = (each: RunStore["decisions"][number]) =>
-      JSON.stringify([each.item, each.by, each.at, each.decision]);
-    const ours = new Set(store.decisions.map(key));
-    const decisions = [...store.decisions, ...onDisk.filter((each) => !ours.has(key(each)))];
-    await writeSafely(path, reviewCsv(store.checks, decisions, existing));
+    await writeReviewCsv(place, store);
   };
 
   interface Running {
@@ -346,7 +325,7 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
       if (signal?.aborted) return;
       if (!state.worlds[row.key]) {
         state.making = { what: "world", key: row.key };
-        await saveState(dir, state);
+        await saveState(place, state);
         const made = await patient.makeWorld({
           studyVersion: frozen.plan.community.version,
           arm: row.arm,
@@ -370,11 +349,11 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
         if (seats[index]) continue;
         if (signal?.aborted) return;
         state.making = { what: "seat", key: row.key, index };
-        await saveState(dir, state);
+        await saveState(place, state);
         const again = state.remade?.[`${row.key}/${index}`] ?? 0;
         seats[index] = await makeResidentSeat(patient, worldId, frozen, index, undefined, again);
         state.making = null;
-        await saveState(dir, state);
+        await saveState(place, state);
       }
       const seen = running.get(row.key);
       if (!seen) {
@@ -385,7 +364,7 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
     if (signal?.aborted) return;
     if (batch.joinLink === null) {
       state.making = { what: "link", key: `batch-${batch.batch}` };
-      await saveState(dir, state);
+      await saveState(place, state);
       const link = await patient.makeJoinLink({
         worldIds: rows
           .filter((each) => batchOf(each) === batch.batch)
@@ -449,7 +428,7 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
             ? `Batch ${batch.batch} was due to open at ${batch.opensAt} and wasn't made, so it's skipped.`
             : `Batch ${batch.batch} was due to open at ${batch.opensAt} and wasn't finished, so it's skipped. Its worlds made so far are closed: ${made.map((row) => row.key).join(", ")}.`,
         );
-        await saveState(dir, state);
+        await saveState(place, state);
       } else if (state.mode === "live" || at >= opens - MADE_AHEAD_MS) {
         await makeBatch(batch);
       } else {
@@ -566,7 +545,7 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
             // A slot missed because an earlier turn ran long, or the run was down, is skipped.
             taken[index] = slot;
             // Saved before the turn: a crash during it loses the turn rather than repeat it.
-            await saveState(dir, state);
+            await saveState(place, state);
             const { record } = member;
             // A resident paused, or out of budget, takes no turn: no model is called for it.
             await refresh();
@@ -664,12 +643,12 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
     }
 
     state.alive = machineNow().toISOString();
-    await saveState(dir, state);
+    await saveState(place, state);
     const waiting = state.batches.some((each) => each.status === "waiting");
     if (signal?.aborted) break;
     if (!waiting && [...running.values()].every((each) => each.closed)) {
       state.finished = true;
-      await saveState(dir, state);
+      await saveState(place, state);
       break;
     }
     await wait(Math.min(longest, Math.max(1000, nextDue)), signal);
@@ -696,17 +675,16 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
 export async function prepareRun(opts: {
   frozen: FrozenPlan;
   store: RunStore;
-  dir: string;
+  place: RunPlace;
   mode: RunState["mode"];
   now?: () => Date;
   /** The command-line flags it was started with, kept for `resume`. */
   flags?: Record<string, string>;
 }): Promise<RunState> {
-  const { dir, mode } = opts;
+  const { place, mode } = opts;
   const now = (opts.now ?? (() => new Date()))();
-  await mkdir(dir, { recursive: true });
-  if (await hasState(dir)) {
-    throw new Error(`${dir} already holds a run. Resume it, or give another folder.`);
+  if (await hasState(place)) {
+    throw new Error(`${place.name} already holds a run. Resume it, or give another name.`);
   }
   if (rowsFor(opts.frozen, mode).length === 0) {
     throw new Error(`This plan has no ${mode} worlds to run.`);
@@ -719,8 +697,8 @@ export async function prepareRun(opts: {
       `The first batch was due to open at ${first.opensAt}, which has passed. Give the plan a later start.`,
     );
   }
-  await saveState(dir, state);
-  await writeRun(opts.store, dir);
+  await saveState(place, state);
+  await place.save(opts.store);
   return state;
 }
 
@@ -728,8 +706,7 @@ export async function prepareRun(opts: {
 export async function startRun(
   opts: Omit<RunnerOptions, "state"> & { mode: RunState["mode"]; flags?: Record<string, string> },
 ): Promise<RunnerResult & { state: RunState }> {
-  await mkdir(opts.dir, { recursive: true });
-  const release = await takeLock(opts.dir);
+  const release = await opts.place.lock();
   try {
     const state = await prepareRun(opts);
     return { ...(await runWorlds({ ...opts, state })), state };
@@ -772,20 +749,20 @@ export async function resumeRun(
     answerOnly?: boolean;
   },
 ): Promise<RunnerResult & { state: RunState }> {
-  const { dir, making, withStore, answerOnly, ...rest } = opts;
-  if (!(await hasState(dir))) {
-    throw new Error(`${dir} has no state.json, so it isn't a run made by launch or live.`);
+  const { place, making, withStore, answerOnly, ...rest } = opts;
+  if (!(await hasState(place))) {
+    throw new Error(`${place.name} has no state.json, so it isn't a run made by launch or live.`);
   }
-  const release = await takeLock(dir);
+  const release = await place.lock();
   try {
-    const store = await readRun(dir);
-    const state = await readState(dir);
+    const store = await place.read();
+    const state = await readState(place);
     const open = state.making;
     // A link that may have been made is made again: a spare one that nobody is given does no harm.
     if (open && !making && open.what !== "link") {
       const what = `${open.what} ${open.key}${open.index !== undefined ? ` resident ${open.index + 1}` : ""}`;
       throw new Unsure(
-        `The run stopped while making ${what}, before the platform's answer was saved. Look in the platform's admin. If it isn't there: commons resume ${dir} --made-nothing. If it is: commons resume ${dir} --made <id>, and the run removes it and makes it again. Under a service, add --answer-only, then restart the service.`,
+        `The run stopped while making ${what}, before the platform's answer was saved. Look in the platform's admin. If it isn't there: commons resume ${place.name} --made-nothing. If it is: commons resume ${place.name} --made <id>, and the run removes it and makes it again. Under a service, add --answer-only, then restart the service.`,
       );
     }
     if (making && !open) {
@@ -817,11 +794,11 @@ export async function resumeRun(
     }
     state.making = null;
     if (answerOnly) {
-      await saveState(dir, state);
+      await saveState(place, state);
       return { stillOpen: [], lost: [], skipped: [], state };
     }
     state.life += 1;
-    await saveState(dir, state);
+    await saveState(place, state);
     const built = withStore?.(store) ?? {};
     const minds = built.minds ?? rest.minds;
     if (!minds) throw new Error("resume needs the residents' minds.");
@@ -831,7 +808,7 @@ export async function resumeRun(
         ...rest,
         minds,
         ...(content ? { content } : {}),
-        dir,
+        place,
         store,
         frozen: store.frozen,
         state,

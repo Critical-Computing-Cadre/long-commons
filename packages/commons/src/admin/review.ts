@@ -1,8 +1,8 @@
-import { appendFile, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { RecordEvent } from "@long-commons/contract";
 import { wordsRule } from "../export/export.ts";
 import { reviewCsv } from "../judge/check.ts";
+import type { RunPlace } from "../place/place.ts";
 import { type DecisionRecord, handDecisions, type RunStore } from "../store.ts";
 import type { Decision, ReviewItem } from "./types.ts";
 
@@ -60,14 +60,14 @@ const pending = new Map<string, Promise<unknown>>();
  */
 export async function decide(
   store: RunStore,
-  dir: string,
+  place: RunPlace,
   decision: Omit<Decision, "at">,
   now: Date,
 ): Promise<void> {
-  const key = resolve(dir);
+  const key = place.kind === "folder" ? resolve(place.name) : `database:${place.name}`;
   const done = (pending.get(key) ?? Promise.resolve())
     .catch(() => undefined)
-    .then(() => decideNow(store, dir, decision, now));
+    .then(() => decideNow(store, place, decision, now));
   pending.set(key, done);
   try {
     await done;
@@ -78,7 +78,7 @@ export async function decide(
 
 async function decideNow(
   store: RunStore,
-  dir: string,
+  place: RunPlace,
   decision: Omit<Decision, "at">,
   now: Date,
 ): Promise<void> {
@@ -87,16 +87,34 @@ async function decideNow(
   }
   // Added to the end, never written over: what's there, from this app or another, is kept.
   const record: DecisionRecord = { ...decision, at: now.toISOString() };
-  await appendFile(join(dir, "decisions.jsonl"), `${JSON.stringify(record)}\n`);
-  const onDisk = (await readFile(join(dir, "decisions.jsonl"), "utf8"))
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line) as DecisionRecord);
-  const csvPath = join(dir, "review.csv");
-  const existing = await readFile(csvPath, "utf8").catch(() => "");
+  await place.appendDecision(record);
+  const onDisk = await place.readDecisions();
+  const existing = place.handEdits ? ((await place.readText("review.csv")) ?? "") : "";
   // Decisions typed into review.csv count where nothing was decided here, so they're read against
   // what's on disk.
   store.decisions = onDisk;
   store.decisions = [...handDecisions(existing, store), ...onDisk];
-  await writeFile(csvPath, reviewCsv(store.checks, store.decisions, existing));
+  if (place.handEdits) {
+    await place.writeText("review.csv", reviewCsv(store.checks, store.decisions, existing));
+  }
+}
+
+/**
+ * Writes the review queue from the run's checks, with every decision made so far (another
+ * process's included), keeping what a person typed into it. Only where people's typed decisions
+ * count: a database run's review.csv is written by `export` alone. Nothing is written for a run
+ * with no checks and no review.csv yet.
+ */
+export async function writeReviewCsv(place: RunPlace, store: RunStore): Promise<void> {
+  if (!place.handEdits) return;
+  const existing = (await place.readText("review.csv")) ?? "";
+  if (existing === "" && store.checks.length === 0) return;
+  const key = (each: DecisionRecord) =>
+    JSON.stringify([each.item, each.by, each.at, each.decision]);
+  const ours = new Set(store.decisions.map(key));
+  const theirs = (await place.readDecisions()).filter((each) => !ours.has(key(each)));
+  await place.writeText(
+    "review.csv",
+    reviewCsv(store.checks, [...store.decisions, ...theirs], existing),
+  );
 }
