@@ -496,7 +496,23 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
           }
         }
 
-        if (coded && (seen.state === "running" || seen.state === "open")) {
+        // The plan's removal: from its time, by the world's clock, its residents are quiet for good.
+        const removedAt = each.world.pauseResidentsAt;
+        const removed = removedAt !== undefined && now.getTime() >= Date.parse(removedAt);
+        if (removed) {
+          let marked = false;
+          for (const member of each.members) {
+            if (member.record.pausedAt === undefined) {
+              member.record.pausedAt = removedAt;
+              gate.pause(member.record.seatId);
+              log(`${key}/${member.record.username} is quiet: removed by the plan`);
+              marked = true;
+            }
+          }
+          if (marked) await save();
+        }
+
+        if (coded && !removed && (seen.state === "running" || seen.state === "open")) {
           for (const [index, member] of each.members.entries()) {
             if (signal?.aborted) break;
             // Residents are spread over the gap between turns, so they don't all write at once.

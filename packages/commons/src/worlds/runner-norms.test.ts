@@ -7,12 +7,14 @@ import { expect, test, vi } from "vitest";
 import { codebookId } from "../judge/codebook.ts";
 import { scriptedModel } from "../judge/scripted.ts";
 import { normRows, peopleOn } from "../measures/norms.ts";
+import { persistence } from "../measures/persistence.ts";
 import { objectorMind } from "../minds/objector.ts";
 import { offenseTest } from "../minds/threshold.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
 import { RunStore, readRun } from "../store.ts";
 import { copyOfExample, edit, NORMS } from "../testing.ts";
-import { launchHuman } from "./runner.ts";
+import { changeControls } from "./controls.ts";
+import { launchHuman, resumeRun } from "./runner.ts";
 import { readState } from "./state.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -23,7 +25,7 @@ const T0 = Date.parse("2027-03-01T12:00:00Z");
 const AWFUL = "You people are awful and should leave.";
 
 /** The norms line as one human world an arm, a day and a half long, opening two hours from now. */
-async function normsHuman(): Promise<FrozenPlan> {
+async function normsHuman(removal = false): Promise<FrozenPlan> {
   const dir = await copyOfExample(NORMS);
   await edit(join(dir, "plan.yaml"), (text) =>
     text
@@ -34,10 +36,15 @@ async function normsHuman(): Promise<FrozenPlan> {
         "norms: { rules: rules.yaml, lines: lines.yaml }",
         'norms:\n  rules: rules.yaml\n  lines: lines.yaml\n  codebook: codebooks/norms.yaml\n  coder: { provider: openai-compatible, name: coder-1, baseUrl: "http://x" }',
       )
-      .replace("removal: { arms: [few, many], share: 0.5, atDay: 3 }", "")
+      .replace(
+        "removal: { arms: [few, many], share: 0.5, atDay: 3 }",
+        removal ? "removal: { arms: [few, many], share: 0.5, atDay: 2 }" : "",
+      )
       .replace(
         "measures: [participation, refusals, norms, persistence]",
-        "measures: [participation, norms]",
+        removal
+          ? "measures: [participation, norms, persistence]"
+          : "measures: [participation, norms]",
       ),
   );
   return loadPlan(join(dir, "plan.yaml"));
@@ -50,8 +57,8 @@ const coder = (fail = () => false) =>
     return JSON.stringify({ code: user.includes(AWFUL) ? "offense" : "neither", why: "Scripted." });
   });
 
-async function setUp(wrap: (send: Fetch) => Fetch = (send) => send) {
-  const frozen = await normsHuman();
+async function setUp(wrap: (send: Fetch) => Fetch = (send) => send, removal = false) {
+  const frozen = await normsHuman(removal);
   let now = T0;
   const platform: FakePlatform = createFakePlatform({ clock: () => new Date(now) });
   const client: CommonsClient = createCommonsClient({
@@ -70,8 +77,9 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send) {
     comments: rules.asReply > 0,
     isOffense: offenseTest(store, lines, codebookId(codebook)),
   });
-  const run = (model = coder()) =>
+  const run = (model = coder(), signal?: AbortSignal) =>
     launchHuman({
+      ...(signal ? { signal } : {}),
       frozen,
       client,
       dir,
@@ -98,7 +106,23 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send) {
       platform.participantActs(worldId, person.pseudonym, "post", { text });
     }
   });
-  return { frozen, platform, store, dir, hooks, run, people, now: () => now, lines };
+  const advance = (ms: number) => {
+    now += ms;
+  };
+  return {
+    frozen,
+    platform,
+    store,
+    dir,
+    hooks,
+    run,
+    people,
+    now: () => now,
+    advance,
+    lines,
+    client,
+    mind,
+  };
 }
 
 /** The objector's answers in a world: replies and disapprovals by residents, with what they're on. */
@@ -181,4 +205,79 @@ test("a withdrawn person's post is never answered once they've withdrawn", async
   const state = await readState(dir);
   const worldId = state.worlds["few-h1"]?.worldId ?? "";
   expect(answers(store, worldId)).toEqual([]);
+});
+
+/** The day of removal: a day after the worlds open at 14:00. */
+const REMOVED = T0 + 2 * HOUR + 24 * HOUR;
+
+test("the plan's removal quiets a human world's residents at its time, by the world's clock", async () => {
+  const { run, store, dir } = await setUp(undefined, true);
+  const turns: number[] = [];
+  await run();
+  const state = await readState(dir);
+  for (const key of ["few-h1", "many-h1"]) {
+    const worldId = state.worlds[key]?.worldId ?? "";
+    const late = store
+      .events(worldId)
+      .filter((event) => event.actor.kind === "resident" && Date.parse(event.at) >= REMOVED);
+    expect(late, key).toEqual([]);
+  }
+  const removed = (await readRun(dir)).members.filter((member) => member.kind === "resident");
+  expect(removed.length).toBe(4);
+  expect(removed.every((member) => member.pausedAt === new Date(REMOVED).toISOString())).toBe(true);
+  void turns;
+});
+
+test("removal holds after a restart, and unpause doesn't undo it", async () => {
+  const { run, hooks, dir, client, now, advance } = await setUp(undefined, true);
+  const stop = new AbortController();
+  hooks.push((at) => {
+    if (at >= REMOVED + HOUR) stop.abort();
+  });
+  await run(coder(), stop.signal);
+  await changeControls(dir, {
+    at: "2027-03-02T15:00:00.000Z",
+    by: "test",
+    why: "",
+    what: "unpause",
+    level: "world",
+    target: "few-h1",
+  });
+  hooks.length = 0;
+  const acted: string[] = [];
+  await resumeRun({
+    client,
+    dir,
+    minds: {
+      resident: {
+        takeTurn: async ({ seat }) => {
+          acted.push(seat.username);
+        },
+      },
+    },
+    now: () => new Date(now()),
+    longestWaitMs: 20 * MINUTE,
+    wait: async (ms: number) => advance(ms),
+  });
+  expect(acted).toEqual([]);
+});
+
+test("the persistence measure works on a human world with removal", async () => {
+  const { run, dir, lines, frozen } = await setUp(undefined, true);
+  await run();
+  const stored = await readRun(dir);
+  const rows = stored.worlds.flatMap((world) =>
+    normRows(
+      world,
+      stored.events(world.worldId),
+      lines,
+      peopleOn(world, stored.members, stored.events(world.worldId)),
+    ),
+  );
+  const removal = frozen.plan.removal;
+  if (!removal) throw new Error("no removal");
+  const found = persistence(rows, stored.worlds, removal);
+  const few = found.find((row) => row.worldKey === "few-h1");
+  expect(few).toMatchObject({ paused: true, pausedAt: new Date(REMOVED).toISOString() });
+  expect(rows.find((row) => row.worldKey === "few-h1" && row.day === 1)?.people).toBe(3);
 });
