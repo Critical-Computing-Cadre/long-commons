@@ -71,8 +71,14 @@ export function createGate(opts: {
   now: (worldId: string) => Date;
   /** Checks every line a resident writes before it's delivered. */
   content?: ContentCheck;
+  /**
+   * How many times this run has been started. It's in every act's id, so a run started again never
+   * sends an id it sent before, which the platform would take for the same act. 1 unless resumed.
+   */
+  life?: number;
 }): Gate {
   const { client, policy, store, content } = opts;
+  const life = opts.life ?? 1;
   const byKey = new Map<string, Admitted>();
   const paused = new Set<string>();
 
@@ -168,7 +174,7 @@ export function createGate(opts: {
       const request = {
         action: name,
         input,
-        clientId: `${seat.id}-${String(admitted.calls).padStart(6, "0")}`,
+        clientId: `${seat.id}-${life}-${String(admitted.calls).padStart(6, "0")}`,
       };
       // The same client id happens once, so an act whose answer was lost can be asked for again.
       let answer: Awaited<ReturnType<CommonsClient["act"]>> | undefined;
@@ -206,7 +212,11 @@ export function createGate(opts: {
     async admit(seat, mandate) {
       const key = `sk_${randomBytes(24).toString("hex")}`;
       const catalog = await client.readCatalog(seat.id);
-      byKey.set(key, { seat, mandate: forGate(mandate), catalog, acts: [], calls: 0 });
+      // A seat let in again, after a restart, counts the acts it made before toward its rate.
+      const acts = store.gate
+        .filter((row) => row.seatId === seat.id && row.kind === "act" && row.allowed)
+        .map((row) => Date.parse(row.at));
+      byKey.set(key, { seat, mandate: forGate(mandate), catalog, acts, calls: 0 });
       return key;
     },
     setMandate(seatId, mandate) {
