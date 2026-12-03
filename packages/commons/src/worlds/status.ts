@@ -145,6 +145,8 @@ export interface Notice {
   key: string;
   /** One line. It names worlds, residents, counts and dollars, never words or pseudonyms. */
   text: string;
+  /** For flags: the items waiting. The notice is new while any of them hasn't been posted. */
+  items?: string[];
 }
 
 const dollars = (amount: number) => `$${amount.toFixed(2)}`;
@@ -157,31 +159,37 @@ export async function notices(dir: string): Promise<Notice[]> {
 
   // Flags no person has decided yet, by world.
   const decided = new Set(store.decisions.map((decision) => decision.item));
-  const waiting = new Map<string, number>();
+  const waiting = new Map<string, string[]>();
   for (const check of store.checks) {
     if (check.verdict !== "breach" && check.verdict !== "borderline") continue;
-    if (decided.has(`${check.eventId}/${check.model}`)) continue;
+    const item = `${check.eventId}/${check.model}`;
+    if (decided.has(item)) continue;
     const key = keys.get(check.worldId) ?? check.worldId;
-    waiting.set(key, (waiting.get(key) ?? 0) + 1);
+    waiting.set(key, [...(waiting.get(key) ?? []), item]);
   }
-  for (const [world, count] of [...waiting].sort()) {
+  for (const [world, items] of [...waiting].sort()) {
+    const count = items.length;
     found.push({
       kind: "flags",
-      key: `flags/${world}/${count}`,
+      key: `flags/${world}`,
       text: `${world}: ${count} flag${count === 1 ? "" : "s"} wait${count === 1 ? "s" : ""} for review`,
+      items,
     });
   }
 
   // Budgets spent, with how far over.
-  const { prices, budgets } = store.frozen.plan;
-  if (prices && budgets) {
-    const controls = await readControls(dir);
-    const spent = spendOf(store, prices);
+  // A budget is the plan's, or one set by hand on a plan that had none.
+  const controls = await readControls(dir);
+  const budgets = store.frozen.plan.budgets ?? {};
+  const byHand =
+    controls.budgets.line !== undefined || Object.keys(controls.budgets.world).length > 0;
+  if (store.frozen.plan.budgets || byHand) {
+    const spent = spendOf(store, store.frozen.plan.prices ?? {});
     const line = controls.budgets.line ?? budgets.line;
     if (line !== undefined && spent.line >= line) {
       found.push({
         kind: "spent",
-        key: "spent/line",
+        key: `spent/line/${line}`,
         text: `the line's budget of ${dollars(line)} is spent: ${dollars(spent.line)} so far`,
       });
     }
@@ -221,15 +229,18 @@ async function posted(dir: string): Promise<Set<string>> {
   return new Set(JSON.parse(text) as string[]);
 }
 
-/** The notices not yet posted from this run. */
+/** What a notice was posted as: its key, or for flags each item it told of. */
+const postedAs = (each: Notice) => each.items?.map((item) => `flag/${item}`) ?? [each.key];
+
+/** The notices not yet posted from this run. Flags are new while any of their items is. */
 export async function unposted(dir: string, found: Notice[]): Promise<Notice[]> {
   const already = await posted(dir);
-  return found.filter((each) => !already.has(each.key));
+  return found.filter((each) => postedAs(each).some((key) => !already.has(key)));
 }
 
 /** Remembers notices as posted, so they're never posted again. */
 export async function markPosted(dir: string, sent: Notice[]): Promise<void> {
   const already = await posted(dir);
-  for (const each of sent) already.add(each.key);
+  for (const each of sent) for (const key of postedAs(each)) already.add(key);
   await writeSafely(join(dir, POSTED), `${JSON.stringify([...already].sort(), null, 2)}\n`);
 }

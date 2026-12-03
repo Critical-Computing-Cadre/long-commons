@@ -181,11 +181,12 @@ you set it higher:
 pnpm commons budget runs/pilot-1 --world few-h1 30
 ```
 
-That sets it to $30; it doesn't add $30. A run won't start if a model it would call has no price.
+That sets it to $30; it doesn't add $30. A run won't start if a model it would call has no price,
+and `budget` refuses a run whose plan has no prices for its models.
 
 **Flags.** The checker runs every `everyMinutes` of each world's clock, and once more when it
 closes. A flag waits in `review.csv` and the admin app's queue for one of the reviewers. The
-resident keeps going.
+resident keeps going. If the checker's endpoint fails, the run says so and tries again next pass.
 
 **Being told.** `status` lists the flags waiting, budgets spent (with how much), and every pause.
 With `--alert`, the same cron line posts each of these once, as well as a run that's stuck.

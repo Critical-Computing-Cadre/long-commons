@@ -1318,3 +1318,15 @@ test("status prints notices, and posts only new ones", async () => {
   expect(posts[1] ?? "").not.toContain("Ana paused the line");
   await rm(out, { recursive: true });
 });
+
+test("budget is refused on a run whose models have no price", async () => {
+  const out = await stoppedWhileMaking();
+  // The example's plan names a resident model, and has no prices.
+  const state = JSON.parse(await readFile(join(out, "state.json"), "utf8"));
+  state.flags = { minds: "model" };
+  await writeFile(join(out, "state.json"), JSON.stringify(state));
+  const result = await run(["budget", out, "--world", "few-h1", "30"]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("claude-opus-5-5 has no price in the plan");
+  await rm(out, { recursive: true });
+});

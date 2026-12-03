@@ -248,17 +248,43 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
   let controls: Controls = await readControls(dir);
   let spent: Spend = spendOf(store, prices);
   const refresh = async () => {
-    controls = await readControls(dir);
+    // A switch that can't be read keeps the last ones read: the run never leaves a world for it.
+    controls = await readControls(dir).catch((error: unknown) => {
+      log(`The switches couldn't be read (${error instanceof Error ? error.message : error}).`);
+      return controls;
+    });
     spent = spendOf(store, prices);
+    if (spent.unpriced.length > 0 && !warnedUnpriced) {
+      warnedUnpriced = true;
+      log(`Calls to ${spent.unpriced.join(", ")} have no price, so they aren't in the spend.`);
+    }
   };
+  let warnedUnpriced = false;
   /** Residents quiet now, by seat, with why. */
   const quiet = new Map<string, string>();
 
-  /** Writes the review queue from the checks, keeping what a person wrote in it. */
+  /**
+   * Writes the review queue from the checks, with every decision made so far, the admin app's
+   * included, and keeping what a person wrote in it. A reason a withdrawal emptied is empty here
+   * from the next pass.
+   */
   const writeReview = async () => {
+    if (store.checks.length === 0) return;
     const path = join(dir, "review.csv");
     const existing = await readFile(path, "utf8").catch(() => "");
-    await writeSafely(path, reviewCsv(store.checks, store.decisions, existing));
+    const onDisk = await readFile(join(dir, "decisions.jsonl"), "utf8")
+      .then((text) =>
+        text
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .map((line) => JSON.parse(line) as RunStore["decisions"][number]),
+      )
+      .catch(() => []);
+    const key = (each: RunStore["decisions"][number]) =>
+      JSON.stringify([each.item, each.by, each.at, each.decision]);
+    const ours = new Set(store.decisions.map(key));
+    const decisions = [...store.decisions, ...onDisk.filter((each) => !ours.has(key(each)))];
+    await writeSafely(path, reviewCsv(store.checks, decisions, existing));
   };
 
   interface Running {
@@ -507,12 +533,18 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
             last === undefined ||
             latest - Date.parse(last) >= checker.everyMinutes * MINUTE;
           if (due) {
-            await checkRun({ store, model: checker.model, modelRef: checker.modelRef });
-            state.checkedAt = { ...state.checkedAt, [key]: new Date(latest).toISOString() };
-            await writeReview();
+            // A checker that fails is tried again next pass. The world, with people in it, goes on.
+            try {
+              await checkRun({ store, model: checker.model, modelRef: checker.modelRef });
+              state.checkedAt = { ...state.checkedAt, [key]: new Date(latest).toISOString() };
+            } catch (error) {
+              const why = error instanceof Error ? error.message : String(error);
+              log(`${key}: the checker couldn't check (${why}). It tries again next pass.`);
+            }
             await save();
           }
         }
+        await writeReview();
         if (seen.state === "closed") {
           each.closed = true;
           log(`${key}: closed, ${store.events(worldId).length} events`);

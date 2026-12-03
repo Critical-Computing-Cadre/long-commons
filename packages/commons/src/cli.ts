@@ -643,19 +643,7 @@ function safety(
 ): { checker?: { model: Model; modelRef: ModelRef; everyMinutes: number } } {
   const { plan } = frozen;
   if (plan.budgets) {
-    const names: string[] = [];
-    if ((flags.minds ?? "script") === "model" && frozen.residents.model) {
-      names.push(frozen.residents.model.name);
-    }
-    const flag = flags["content-check"];
-    if (flag !== undefined && flag !== "script") {
-      const found = judgeModel(flag, flags["base-url"], io.env);
-      if (found?.ref) names.push(found.ref.name);
-    } else if (flag === undefined && plan.residents.contentCheck?.model) {
-      names.push(plan.residents.contentCheck.model.name);
-    }
-    if (plan.checker) names.push(plan.checker.model.name);
-    const [missing] = unpriced(names, plan.prices);
+    const [missing] = pricesMissing(frozen, flags, io);
     if (missing !== undefined) {
       throw new Stop(`${missing} has no price in the plan, and budgets are in dollars.`);
     }
@@ -668,6 +656,30 @@ function safety(
       everyMinutes: plan.checker.everyMinutes,
     },
   };
+}
+
+/** The models a run would call, with these flags, that the plan gives no price. */
+function pricesMissing(
+  frozen: FrozenPlan,
+  flags: { minds?: string; "content-check"?: string; "base-url"?: string },
+  io: Io,
+): string[] {
+  const { plan } = frozen;
+  {
+    const names: string[] = [];
+    if ((flags.minds ?? "script") === "model" && frozen.residents.model) {
+      names.push(frozen.residents.model.name);
+    }
+    const flag = flags["content-check"];
+    if (flag !== undefined && flag !== "script") {
+      const found = judgeModel(flag, flags["base-url"], io.env);
+      if (found?.ref) names.push(found.ref.name);
+    } else if (flag === undefined && plan.residents.contentCheck?.model) {
+      names.push(plan.residents.contentCheck.model.name);
+    }
+    if (plan.checker) names.push(plan.checker.model.name);
+    return unpriced(names, plan.prices);
+  }
 }
 
 /** How to carry a stopped run on: `resume`, except on the fake platform, whose worlds are gone. */
@@ -926,6 +938,13 @@ async function switches(
     dollars = Number(amount);
     if (amount === undefined || !Number.isFinite(dollars) || dollars < 0) {
       throw new Stop("A budget is a number of dollars, such as 30.");
+    }
+    // A budget the run can't count would never stop anyone.
+    const [missing] = pricesMissing(frozen, state.flags ?? {}, io);
+    if (missing !== undefined) {
+      throw new Stop(
+        `${missing} has no price in the plan, so a budget couldn't count its calls. Give the plan prices, and launch it again.`,
+      );
     }
   }
   await changeControls(dir, {

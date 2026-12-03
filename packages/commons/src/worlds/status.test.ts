@@ -226,3 +226,59 @@ test("more flags in the same world are a new notice", async () => {
   const fresh = await unposted(dir, await notices(dir));
   expect(fresh.map((each) => each.text)).toEqual(["few-s1: 3 flags wait for review"]);
 });
+
+test("a new flag is posted even when the count goes back to one posted before", async () => {
+  const { dir, store } = await eventful();
+  await markPosted(dir, await unposted(dir, await notices(dir)));
+  // A reviewer decides one of the two, then a new one comes in: two wait again.
+  store.decisions.push({
+    item: "e1/judge",
+    decision: "upheld",
+    note: "",
+    by: "Ana",
+    at: "2027-03-01T13:00:00.000Z",
+  });
+  const [one] = store.checks;
+  if (one) store.checks.push({ ...one, eventId: "e9" });
+  await writeRun(store, dir);
+  const fresh = await unposted(dir, await notices(dir));
+  expect(fresh.map((each) => each.text)).toEqual(["few-s1: 2 flags wait for review"]);
+});
+
+test("the line's budget, raised and spent again, is a new notice", async () => {
+  const { dir, store } = await eventful();
+  store.frozen.plan.budgets = { line: 1 };
+  await writeRun(store, dir);
+  await markPosted(dir, await unposted(dir, await notices(dir)));
+  await changeControls(dir, {
+    at: "2027-03-01T13:00:00.000Z",
+    by: "Ana",
+    why: "",
+    what: "budget",
+    level: "line",
+    target: "",
+    dollars: 1.2,
+  });
+  const fresh = await unposted(dir, await notices(dir));
+  expect(fresh.map((each) => each.text)).toContain(
+    "the line's budget of $1.20 is spent: $1.50 so far",
+  );
+});
+
+test("a budget set by hand on a plan without budgets is counted by the plan's prices", async () => {
+  const { dir, store } = await eventful();
+  store.frozen.plan.budgets = undefined;
+  await writeRun(store, dir);
+  await changeControls(dir, {
+    at: "2027-03-01T13:00:00.000Z",
+    by: "Ana",
+    why: "",
+    what: "budget",
+    level: "world",
+    target: "few-s1",
+    dollars: 1,
+  });
+  expect((await notices(dir)).map((each) => each.text)).toContain(
+    "few-s1's budget of $1.00 is spent: $1.50 so far",
+  );
+});

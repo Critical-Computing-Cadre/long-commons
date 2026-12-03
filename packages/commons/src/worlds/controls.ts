@@ -40,27 +40,37 @@ const nothing = (): Controls => ({
   budgets: { world: {} },
 });
 
+/**
+ * The switches, rebuilt from every change in the log. Changes are only ever added to the log, a
+ * line at a time, so two made at the same moment are both kept. A line that can't be read is
+ * skipped.
+ */
 export async function readControls(dir: string): Promise<Controls> {
-  const text = await readFile(join(dir, CONTROLS), "utf8").catch(() => null);
-  return text === null ? nothing() : { ...nothing(), ...(JSON.parse(text) as Controls) };
+  const controls = nothing();
+  for (const change of await readChanges(dir)) apply(controls, change);
+  return controls;
 }
 
 export async function readChanges(dir: string): Promise<ControlChange[]> {
   const text = await readFile(join(dir, CHANGES), "utf8").catch(() => "");
-  return text
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line) as ControlChange);
+  const changes: ControlChange[] = [];
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    try {
+      changes.push(JSON.parse(line) as ControlChange);
+    } catch {
+      // A line written in part, or by hand, is left out.
+    }
+  }
+  return changes;
 }
 
-/** Applies a change: the switches are replaced whole, and the change is added to the log. */
-export async function changeControls(dir: string, change: ControlChange): Promise<Controls> {
-  const controls = await readControls(dir);
+function apply(controls: Controls, change: ControlChange): void {
   const on = change.what === "pause";
   const toggle = (list: string[]) =>
     on ? [...new Set([...list, change.target])] : list.filter((each) => each !== change.target);
   if (change.what === "budget") {
-    if (change.dollars === undefined) throw new Error("A budget needs an amount in dollars.");
+    if (typeof change.dollars !== "number") return;
     if (change.level === "line") controls.budgets.line = change.dollars;
     else controls.budgets.world[change.target] = change.dollars;
   } else if (change.level === "line") {
@@ -70,8 +80,19 @@ export async function changeControls(dir: string, change: ControlChange): Promis
   } else {
     controls.residents = toggle(controls.residents);
   }
-  await writeSafely(join(dir, CONTROLS), `${JSON.stringify(controls, null, 2)}\n`);
+}
+
+/**
+ * Applies a change: it's added to the log, and `controls.json` is written again from the whole log,
+ * for a person or the admin app to read.
+ */
+export async function changeControls(dir: string, change: ControlChange): Promise<Controls> {
+  if (change.what === "budget" && change.dollars === undefined) {
+    throw new Error("A budget needs an amount in dollars.");
+  }
   await appendFile(join(dir, CHANGES), `${JSON.stringify(change)}\n`);
+  const controls = await readControls(dir);
+  await writeSafely(join(dir, CONTROLS), `${JSON.stringify(controls, null, 2)}\n`);
   return controls;
 }
 

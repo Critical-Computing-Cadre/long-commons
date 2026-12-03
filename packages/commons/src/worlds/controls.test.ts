@@ -103,3 +103,21 @@ test("a resident is quiet while any switch over it is on, and unpausing one leve
     }),
   ).toBe("the line's budget of $100.00 is spent");
 });
+
+test("two changes at the same moment are both kept", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "controls-"));
+  await Promise.all([
+    changeControls(dir, change({ level: "world", target: "few-h1" })),
+    changeControls(dir, change({ level: "world", target: "many-h1" })),
+  ]);
+  expect((await readControls(dir)).worlds.sort()).toEqual(["few-h1", "many-h1"]);
+});
+
+test("a line of the log that can't be read is skipped", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "controls-"));
+  const { appendFile } = await import("node:fs/promises");
+  await changeControls(dir, change({ level: "world", target: "few-h1" }));
+  await appendFile(join(dir, "controls.jsonl"), "{ not json\n");
+  await changeControls(dir, change({ what: "budget", level: "line", target: "", dollars: 5 }));
+  expect(await readControls(dir)).toMatchObject({ worlds: ["few-h1"], budgets: { line: 5 } });
+});

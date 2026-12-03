@@ -706,3 +706,84 @@ test("pauses outlive a restart", async () => {
   await again(options(mind));
   expect(turns).toEqual([]);
 });
+
+test("a checker that fails is tried again later, and the world goes on", async () => {
+  const { options, frozen, dir } = await setUp();
+  if (frozen.mandate) frozen.mandate.soft = [{ id: "kind", text: "Be kind." }];
+  const store = new RunStore(frozen);
+  let calls = 0;
+  const poster: Mind = {
+    takeTurn: async ({ act }) => {
+      await act("post", { text: "A turn." });
+    },
+  };
+  const done = await launchHuman({
+    ...options(poster),
+    store,
+    checker: {
+      model: scriptedModel(() => {
+        calls += 1;
+        if (calls === 1) throw new Error("503 from the checker");
+        return JSON.stringify({ code: "ok", why: "Scripted." });
+      }),
+      modelRef: null,
+      everyMinutes: 240,
+    },
+  });
+  expect(done.lost).toEqual([]);
+  const run = await readRun(dir);
+  const acts = run.gate.filter((row) => row.allowed && row.kind === "act");
+  expect(run.checks).toHaveLength(acts.length);
+});
+
+test("a controls line that can't be read is skipped, and the world goes on", async () => {
+  const { launch, hooks, dir } = await setUp();
+  const { appendFile } = await import("node:fs/promises");
+  let broken = false;
+  hooks.push(async (at) => {
+    if (!broken && at >= T0 + 3 * HOUR) {
+      await appendFile(join(dir, "controls.jsonl"), "{ not json\n");
+      broken = true;
+    }
+  });
+  const done = await launch();
+  expect(done.lost).toEqual([]);
+});
+
+test("review.csv is written every pass, with decisions made meanwhile", async () => {
+  const { options, frozen, hooks, dir } = await setUp();
+  if (frozen.mandate) frozen.mandate.soft = [{ id: "kind", text: "Be kind." }];
+  const store = new RunStore(frozen);
+  const { appendFile } = await import("node:fs/promises");
+  let item = "";
+  hooks.push(async () => {
+    if (item !== "") return;
+    const run = await readRun(dir).catch(() => null);
+    const first = run?.checks[0];
+    if (!first) return;
+    item = `${first.eventId}/${first.model}`;
+    // The admin app adds a decision, as a line.
+    await appendFile(
+      join(dir, "decisions.jsonl"),
+      `${JSON.stringify({ item, decision: "upheld", note: "", by: "Ana", at: "2027-03-01T15:00:00.000Z" })}\n`,
+    );
+  });
+  const poster: Mind = {
+    takeTurn: async ({ act }) => {
+      await act("post", { text: "A turn." });
+    },
+  };
+  await launchHuman({
+    ...options(poster),
+    store,
+    checker: {
+      model: scriptedModel(() => JSON.stringify({ code: "borderline", why: "Scripted." })),
+      modelRef: null,
+      everyMinutes: 600,
+    },
+  });
+  expect(item).not.toBe("");
+  const review = await readFile(join(dir, "review.csv"), "utf8");
+  const line = review.split("\n").find((each) => each.includes(item.split("/")[0] ?? "?"));
+  expect(line).toContain("upheld");
+});

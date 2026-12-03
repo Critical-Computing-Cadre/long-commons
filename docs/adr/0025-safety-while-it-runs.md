@@ -22,10 +22,13 @@ checker in the pilot would have had nothing to check.
   - `commons pause` and `commons unpause` take `--line`, `--world <key>` or
     `--resident <key>/<username>`, with a reason and a name. `commons budget` sets a world's or
     the line's budget in dollars, in place of the plan's.
-  - They write `controls.json` and add a line to `controls.jsonl`. The runner only reads them.
+  - They add a line to `controls.jsonl`, and the switches are rebuilt from that log, so two
+    changes made at once are both kept. `controls.json` is the latest state, written for people
+    and the admin app to read. A log line that can't be read is skipped.
   - Each switch is its own. A resident is quiet while any one over it is on: the line, its world,
     itself, or a spent budget. Unpausing one never undoes another.
-  - A quiet resident takes no turn, so no model is called for it, and the gate refuses its acts.
+  - A quiet resident takes no turn, so no model is called for it. It's paused at the gate as well,
+    so nothing could act for it.
   - The runner reads the switches before every turn, so a pause holds from the next turn. Being in
     the folder, the switches outlive a restart.
   - A pause stops only residents. Batches still open, and the checker keeps checking.
@@ -34,8 +37,8 @@ checker in the pilot would have had nothing to check.
   - The plan gives each model's price per million tokens, by the name its calls record.
   - Spend is counted again from every call on every turn, so a restart can't get it wrong.
   - With budgets, `validate` refuses a plan that leaves out the price of a model it names. `launch`,
-    `live` and `resume` refuse to start if any model in use has no price, flags included. So spend
-    is never silently $0.
+    `live` and `resume` refuse to start if any model in use has no price, flags included, and
+    `budget` refuses to set one a run couldn't count. So spend is never silently $0.
   - The checker keeps checking after a budget is spent. Its calls still count, so spend can go
     over the budget, and `status` shows by how much.
 - **The checker runs during the run.**
@@ -43,11 +46,18 @@ checker in the pilot would have had nothing to check.
     of a world's clock between checks.
   - The runner checks what's new by then, and once more when a world closes, through the same
     `checkRun` as `check`. Reasons are emptied on withdrawal as they are now.
+  - A checker that fails, such as an endpoint that's down, is logged and tried again next pass.
+    The world goes on.
+  - The checker's address is its `baseUrl` in the plan.
   - A flag waits in `review.csv` and the admin app's queue for a person. The resident keeps going.
+    `review.csv` is written every pass, with the decisions made in the admin app, so a reason a
+    withdrawal emptied is empty there by the next pass.
 - **`status` says what's new, once.**
   - It lists flags waiting (by world), budgets spent (with dollars), and every change to the
     switches.
   - With `--alert`, it posts the ones not posted before, and remembers them in `alerts.json`.
+    Flags are remembered by item, so a new flag is always posted, and a raised budget spent again
+    is a new notice.
   - A notice names worlds, resident usernames, counts and dollars, never words or a participant's
     pseudonym.
 - **`validate` warns** when residents face people and the plan has no checker, no budget, or no
