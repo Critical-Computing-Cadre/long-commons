@@ -45,14 +45,15 @@ review queue:
 
 **Pause, Unpause and Set budget** buttons sit beside the line, each world and each resident.
 Pressing one changes nothing yet. It shows what will happen, asks for an optional reason and your
-name, and waits for Confirm. A confirmed change is the same as `commons pause`, `unpause` or
+name (signed in, it's your account's), and waits for Confirm. A confirmed change is the same as `commons pause`, `unpause` or
 `budget`, and goes in the same log, so the page and the command line always agree. Once a run has
 finished, the buttons go.
 
 ### On a server
 
 To run it as a service, with a database, see
-[Running the Long Commons yourself](self-hosting.md). With run folders:
+[Running the Long Commons yourself](self-hosting.md). There, people sign in (below). With run
+folders:
 
 The app listens only on the server's own 127.0.0.1. Reach it through an SSH tunnel, with **the same
 port on both ends**, because it answers only to its own address:
@@ -64,6 +65,32 @@ pnpm commons admin --runs /srv/runs
 ssh -L 5190:127.0.0.1:5190 <server>
 # Then open http://localhost:5190/
 ```
+
+## Signing in
+
+Over a database, the app asks you to sign in, and shows only your lab's runs, plans and review
+queue. Your account comes from your lab's owner, or from whoever runs the Long Commons (`commons lab
+setup`, `commons lab add`). If you're in more than one lab, you pick one, and can switch from the
+top bar.
+
+What you can do depends on your role in the lab:
+
+- a **viewer** reads its runs, plans and review queue;
+- an **editor** also decides on the review queue and changes a run's switches;
+- an **owner** also adds people, changes their roles and takes them out, on the **Your lab** page.
+  A new account's password is shown there once, to pass on.
+
+Every decision and change records the name of the person signed in. A lab's plans are read from
+its own folder, `plans/<lab>/`, beside the server.
+
+On a hosted Long Commons, a lab can apply from the sign-in page. It can sign in at once, and waits
+for an operator to approve it. The **Operator** page lists every lab, those waiting first, with
+what each said when it applied, its owners, and counts of its runs, worlds and model calls. It
+never shows a run. An operator approves, suspends and reinstates labs there. A suspended lab's runs
+stop at their next turn; its members can still read and export them.
+
+With run folders there's no sign-in: the app is on this computer only, and asks your name for
+decisions.
 
 ## The pages
 
