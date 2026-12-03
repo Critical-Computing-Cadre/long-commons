@@ -8,7 +8,8 @@ import {
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { expect, test } from "vitest";
-import type { LineRow, PlanAnswer, ReviewItem, RunSummary } from "./api.ts";
+import type { LineRow, LiveView, PlanAnswer, ReviewItem, RunSummary } from "./api.ts";
+import { ControlStep, LiveRun } from "./components/Live.tsx";
 import { LineTable } from "./pages/LinePage.tsx";
 import { PlanReport } from "./pages/PlanPage.tsx";
 import { ReviewList } from "./pages/ReviewPage.tsx";
@@ -193,4 +194,70 @@ test("a plan's problems, warnings and worlds", async () => {
     />,
   );
   expect(seen(broken)).toContain("What's wrong with it");
+});
+
+const LIVE: LiveView = {
+  health: { state: "running", text: "running, last sign of life at 2027-06-02T15:59:00.000Z." },
+  finished: false,
+  batches: [
+    {
+      batch: 1,
+      opensAt: "2027-06-01T15:00:00.000Z",
+      closesAt: "2027-06-04T15:00:00.000Z",
+      status: "made",
+      joinLink: "https://truman.example/join/abc",
+    },
+  ],
+  worlds: [
+    {
+      key: "few-h1",
+      state: "running",
+      seenAt: "2027-06-02T16:00:00.000Z",
+      spent: 2,
+      budget: 10,
+      paused: false,
+      removedFrom: "2027-06-02T15:00:00.000Z",
+    },
+  ],
+  residents: [{ world: "few-h1", username: "objector-1", quiet: "few-h1/objector-1 is paused" }],
+  notices: [{ kind: "control", text: "Ana paused few-h1/objector-1: Repeating itself." }],
+  prices: true,
+};
+
+test("the live section shows health, each batch with its link, each world's spend, and each quiet resident's reason", async () => {
+  const text = seen(await render(<LiveRun run="pilot-1" view={LIVE} onAct={() => {}} />));
+  expect(text).toContain("running, last sign of life");
+  expect(text).toContain("https://truman.example/join/abc");
+  expect(text).toContain("$2.00 of $10.00");
+  expect(text).toContain("few-h1/objector-1 is paused");
+  expect(text).toContain("Ana paused few-h1/objector-1: Repeating itself.");
+  expect(text).toContain("Pause the line");
+});
+
+test("an action shows what it will do and waits for confirmation", async () => {
+  const text = seen(
+    await render(
+      <ControlStep
+        change={{ what: "pause", level: "resident", target: "few-h1/objector-1" }}
+        name="Ana"
+        busy={false}
+        error={null}
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    ),
+  );
+  expect(text).toContain("Pause few-h1/objector-1");
+  expect(text).toContain("its next turn is skipped");
+  expect(text).toContain("Confirm");
+  expect(text).toContain("Cancel");
+});
+
+test("a finished run shows no actions", async () => {
+  const text = seen(
+    await render(<LiveRun run="pilot-1" view={{ ...LIVE, finished: true }} onAct={() => {}} />),
+  );
+  expect(text).not.toContain("Pause");
+  expect(text).not.toContain("Set budget");
+  expect(text).toContain("finished");
 });

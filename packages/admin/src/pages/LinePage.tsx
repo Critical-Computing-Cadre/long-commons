@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { api, type LineRow } from "../api.ts";
+import { EVERY_MS, LiveSection, useLive } from "../components/Live.tsx";
 import { Notice, Title } from "../components/Shell.tsx";
 
 /** One cell a day, darker for more writing, with the numbers on hover and for screen readers. */
@@ -105,7 +106,14 @@ export function LineTable({ run, rows }: { run: string; rows: LineRow[] }) {
 }
 
 export function LinePage({ run }: { run: string }) {
-  const rows = useQuery({ queryKey: ["line", run], queryFn: () => api.line(run) });
+  const live = useLive(run);
+  // While a run is going, its line is read again with it.
+  const going = live.data !== undefined && !live.data.finished;
+  const rows = useQuery({
+    queryKey: ["line", run],
+    queryFn: () => api.line(run),
+    refetchInterval: going ? EVERY_MS : false,
+  });
   return (
     <>
       <Title
@@ -121,6 +129,7 @@ export function LinePage({ run }: { run: string }) {
       >
         {run}
       </Title>
+      <LiveSection run={run} />
       {rows.isPending && <Notice>Reading the run...</Notice>}
       {rows.isError && <Notice>The run couldn't be read: {rows.error.message}</Notice>}
       {rows.data && <LineTable run={run} rows={rows.data} />}
