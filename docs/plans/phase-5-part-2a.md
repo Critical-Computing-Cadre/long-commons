@@ -87,11 +87,13 @@ Biome.
 ### Task 1: The tables, row-level security, and the operator's counts
 
 **Files:**
+
 - Modify: `packages/db/src/schema.ts`, `packages/db/src/app-role.ts`, `packages/db/src/index.ts`
 - Create: `packages/db/migrations/0001_*.sql` (generated), `packages/db/migrations/0002_labs_apart.sql` (custom)
 - Test: `packages/db/src/labs-apart.itest.ts`, the existing `migration-safety.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - Drizzle tables `labs`, `accounts`, `labMembers`, `sessions`.
   - The SQL setting `app.lab`, read by every policy.
@@ -155,10 +157,12 @@ git commit -s -m "Labs, accounts and sessions tables, each lab's rows kept apart
 ### Task 2: The database place works inside its lab
 
 **Files:**
+
 - Modify: `packages/commons/src/place/database.ts`
 - Test: `packages/commons/src/place/database.itest.ts`
 
 **Interfaces:**
+
 - Consumes: `app.lab` and the `labs` table (Task 1).
 - Produces:
   - `inLab<T>(conn: Connection, lab: string, work: (tx: TransactionSql) => Promise<T>): Promise<T>`, exported from `database.ts`;
@@ -197,10 +201,12 @@ git commit -s -m "The database place reads and saves inside its lab, and refuses
 ### Task 3: Accounts, labs, members and sessions
 
 **Files:**
+
 - Create: `packages/commons/src/accounts/passwords.ts`, `accounts.ts`, `sessions.ts`, `rate-limit.ts`, `index.ts`
 - Test: `packages/commons/src/accounts/passwords.test.ts`, `rate-limit.test.ts`, `accounts.itest.ts`
 
 **Interfaces:**
+
 - Consumes: the Task 1 tables, and `Connection` from `@long-commons/db`.
 - Produces (all from `accounts/index.ts`):
   - `hashPassword(p): Promise<string>`, `verifyPassword(p, hash): Promise<boolean>`, `generatePassword(): string` (as Truman 3's `packages/accounts/src/passwords.ts`).
@@ -250,10 +256,12 @@ git commit -s -m "Accounts, labs, members and sessions, with Truman's password f
 ### Task 4: The command line: `lab`, `account`, and `--lab`
 
 **Files:**
+
 - Modify: `packages/commons/src/place/open.ts`, `packages/commons/src/cli.ts` (options, `USAGE`, `command`, `placeFor`, new `labCommand`, `accountCommand`)
 - Test: `packages/commons/src/place/open.test.ts`, `packages/commons/src/place/commands.itest.ts`
 
 **Interfaces:**
+
 - Consumes: Task 3's functions, and `inLab` (Task 2).
 - Produces:
   - `openConnection(env): Promise<Connection>`, the shared, checked connection, exported from `open.ts`.
@@ -307,11 +315,13 @@ git commit -s -m "commons lab and commons account on the server, and --lab for a
 ### Task 5: The admin API: sign-in, a lab in the path, roles, and the operator
 
 **Files:**
+
 - Modify: `packages/commons/src/admin/server.ts`, `serve.ts`, `types.ts`, `cli.ts` (`admin`)
 - Create: `packages/commons/src/admin/signin.ts` (routes for signing in and out, applying, `me`, members and the operator)
 - Test: `packages/commons/src/admin/server.test.ts` (folders, unchanged), `packages/commons/src/admin/signed-in.itest.ts`
 
 **Interfaces:**
+
 - Consumes: Tasks 2 to 4.
 - Produces:
   - `runRoutes(): Hono`: the run and plan routes, relative (`/runs`, `/runs/:run/...`, `/plans`). They read `c.get("scope")`.
@@ -374,11 +384,13 @@ git commit -s -m "The admin API signs people in, serves each lab under its own p
 ### Task 6: The admin app: sign-in, applying, a lab picker, Your lab, and Operator
 
 **Files:**
+
 - Modify: `packages/admin/src/api.ts`, `main.tsx`, `components/Shell.tsx`, `pages/ReviewPage.tsx`, `components/Live.tsx` (drop the name box when signed in)
 - Create: `packages/admin/src/pages/SignInPage.tsx`, `ApplyPage.tsx`, `LabsPage.tsx`, `YourLabPage.tsx`, `OperatorPage.tsx`, `components/Session.tsx`
 - Test: `packages/admin/src/pages.test.tsx`
 
 **Interfaces:**
+
 - Consumes: the Task 5 routes and the `me` shape (re-exported from `admin-types`).
 - Produces:
   - `setLab(slug: string | null)` in `api.ts`. Every run call's prefix becomes `/api/labs/<slug>` when set, else `/api`.
@@ -422,6 +434,7 @@ git commit -s -m "The admin app signs in, picks a lab, manages its members, and 
 ### Task 7: ADR 29, the guides, compose, and a check from a fresh clone
 
 **Files:**
+
 - Create: `docs/adr/0029-labs-accounts-and-sign-in.md`
 - Modify:
   - docs: `docs/guides/self-hosting.md`, `docs/guides/the-admin-app.md`, `docs/start/commands.md` (or wherever commands are listed; follow part 1), the roadmap's Phase 5 section, `README.md` if it mentions the tunnel as the only way in;
