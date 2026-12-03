@@ -421,6 +421,7 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
                 worldId,
                 persona: member.persona,
                 goals: member.goals,
+                instructions: member.instructions,
                 now,
                 acts: member.acts,
                 // Its first turn ever, counted from the state, so a restart isn't a first.

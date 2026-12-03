@@ -531,3 +531,16 @@ test("an answer can be recorded without running, for a service to carry on", asy
   expect(state.making).toBeNull();
   expect(state.finished).toBe(false);
 });
+
+test("residents in a real-time run are told their mandate's soft clauses", async () => {
+  const { launch, frozen } = await setUp();
+  if (frozen.mandate) frozen.mandate.soft = [{ id: "kind", text: "Be kind to newcomers." }];
+  const told: string[][] = [];
+  await launch({
+    takeTurn: async ({ instructions }) => {
+      told.push(instructions ?? []);
+    },
+  });
+  expect(told.length).toBeGreaterThan(0);
+  expect(told.every((each) => each.join() === "Be kind to newcomers.")).toBe(true);
+});
