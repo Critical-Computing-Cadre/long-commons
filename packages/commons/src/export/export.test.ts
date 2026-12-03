@@ -135,11 +135,25 @@ test("every row starts with the line, version, world, arm, copy, batch and mode"
       worldKey: "community-s1",
       arm: "community",
       copy: "1",
-      batch: "1",
+      batch: "",
       mode: "simulated",
     });
     expect(first?.planVersion).toMatch(/^[0-9a-f]{12}$/);
   }
+  await done();
+});
+
+test("the export's batch is the world's, blank for a world in none", async () => {
+  const store = await run();
+  const [world] = store.worlds;
+  if (world) {
+    world.mode = "human";
+    world.simulated = false;
+    world.batch = 2;
+  }
+  const { table, done } = await exported([store]);
+  const [first] = await table("worlds");
+  expect(first).toMatchObject({ batch: "2", mode: "human" });
   await done();
 });
 

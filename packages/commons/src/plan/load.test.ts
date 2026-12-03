@@ -517,3 +517,43 @@ test("an owner's amendments can't start before the inherited limits take effect"
   expect(problems.some((each) => each.startsWith("plan: steering.owners.stopFromDay:"))).toBe(true);
   await rm(dir, { recursive: true });
 });
+
+test("more than one batch needs batchEveryHours", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace("copies: { simulated: 2 }", "copies: { simulated: 0, human: 2 }\nbatches: 2"),
+  );
+  expect(await problemsOf(join(dir, "plan.yaml"))).toContain(
+    "plan: batchEveryHours: a plan with more than one batch needs the hours between them.",
+  );
+});
+
+test("more batches than human copies is refused", async () => {
+  const dir = await copyOfExample();
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace(
+      "copies: { simulated: 2 }",
+      "copies: { simulated: 0, human: 2 }\nbatches: 3\nbatchEveryHours: 24",
+    ),
+  );
+  expect(await problemsOf(join(dir, "plan.yaml"))).toContain(
+    "plan: batches: there are more batches than human copies of an arm, so some batch would be empty.",
+  );
+});
+
+test("human copies are refused for what only runs simulated", async () => {
+  const dir = await copyOfExample(WHO_STEERS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace("copies: { simulated: 2 }", "copies: { simulated: 2, human: 1 }"),
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems).toContain(
+    "plan: residents.menu: mandates from a clause menu are voted on by the hour in simulated worlds only, and this plan has human copies.",
+  );
+  expect(problems).toContain(
+    "plan: residents.delegates: a delegate acts for a stand-in, so delegates are for simulated worlds only, and this plan has human copies.",
+  );
+  expect(problems).toContain(
+    "plan: arms.owner: a world its owners steer is for simulated worlds only, and this plan has human copies.",
+  );
+});
