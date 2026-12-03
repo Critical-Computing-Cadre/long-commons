@@ -5,6 +5,8 @@ import type { ContentCheck } from "../gate/content.ts";
 import { createGate } from "../gate/gate.ts";
 import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
 import { checkRun, reviewCsv } from "../judge/check.ts";
+import { codeRun } from "../judge/code.ts";
+import type { CodebookFile } from "../judge/codebook.ts";
 import { type Mind, rng } from "../minds/mind.ts";
 import type { Model } from "../minds/model.ts";
 import type { FrozenPlan } from "../plan/load.ts";
@@ -81,6 +83,11 @@ export interface RunnerOptions {
    * so many minutes of each world's clock, and once more when it closes.
    */
   checker?: { model: Model; modelRef: ModelRef | null; everyMinutes: number };
+  /**
+   * For a norms line's human worlds: the coder and codebook that code people's words as the run
+   * goes, before residents take their turns, so the objectors answer by the codes.
+   */
+  coder?: { model: Model; codebook: CodebookFile };
 }
 
 export interface RunnerResult {
@@ -458,7 +465,38 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
         const opens = Date.parse(each.world.opensAt);
         const taken = state.taken[key] ?? [];
 
-        if (seen.state === "running" || seen.state === "open") {
+        // People's words are coded before residents act on them. A coder that fails leaves the
+        // residents waiting this pass: nothing is answered that wasn't coded.
+        let coded = true;
+        const { coder } = opts;
+        if (
+          coder &&
+          each.members.length > 0 &&
+          (seen.state === "running" || seen.state === "open")
+        ) {
+          const people = new Set(
+            store
+              .events(worldId)
+              .filter((event) => event.actor.kind === "participant")
+              .map((event) => event.id),
+          );
+          try {
+            const made = await codeRun({
+              store,
+              codebook: coder.codebook,
+              model: coder.model,
+              only: (item) => item.worldId === worldId && people.has(item.eventId),
+            });
+            if (made.length > 0) await save();
+          } catch (error) {
+            coded = false;
+            const why = error instanceof Error ? error.message : String(error);
+            log(`${key}: people's words couldn't be coded (${why}). Its residents wait this pass.`);
+            await save();
+          }
+        }
+
+        if (coded && (seen.state === "running" || seen.state === "open")) {
           for (const [index, member] of each.members.entries()) {
             if (signal?.aborted) break;
             // Residents are spread over the gap between turns, so they don't all write at once.

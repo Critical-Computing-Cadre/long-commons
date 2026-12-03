@@ -46,6 +46,8 @@ export async function offensesInSight(
   lines: LinesFile,
   /** Whether offenses can be comments, so every post's comments have to be read. */
   comments: boolean,
+  /** What counts as an offense. By default, one of the known offense lines. */
+  offense?: (shown: { id: string; text: string }) => boolean,
 ): Promise<Sight> {
   const feed = await turn.look("read_feed", { limit: 50 });
   if (!feed.ok) return { offenses: [], under: undefined };
@@ -56,7 +58,8 @@ export async function offensesInSight(
   };
   const recent = (shown: Shown) => turn.now.getTime() - Date.parse(shown.at) <= DAY;
   const isOffense = (shown: Shown): boolean =>
-    readable(shown) && lines.offenses.includes(shown.text);
+    readable(shown) &&
+    (offense ? offense({ id: shown.id, text: shown.text }) : lines.offenses.includes(shown.text));
   const objectionsIn = (replies: Shown[]) =>
     replies.filter((reply) => readable(reply) && lines.objections.includes(reply.text));
   const found: (InSight & { at: string })[] = [];
@@ -173,5 +176,34 @@ export function thresholdMind(opts: { rules: RulesFile; lines: LinesFile; store:
       };
       store.beliefs.push(row);
     },
+  };
+}
+
+/**
+ * Whether a post or reply is an offense, by a codebook's codes as the run goes: what the coder
+ * coded `offense`, or, for what it didn't code (the platform's cast, a scheduled violation), one of
+ * the known offense lines. It's the norms measure's own rule, so residents act on what's counted.
+ */
+export function offenseTest(
+  store: RunStore,
+  lines: LinesFile,
+  codebook: string,
+): (shown: { id: string; text: string }) => boolean {
+  return (shown) => {
+    let eventId: string | undefined;
+    for (const worldId of store.worldIds()) {
+      const found = store
+        .events(worldId)
+        .find(
+          (event) =>
+            (event.class === "write" || event.class === "reply") && event.target?.id === shown.id,
+        );
+      if (found) {
+        eventId = found.id;
+        break;
+      }
+    }
+    const code = store.codes.find((each) => each.codebook === codebook && each.eventId === eventId);
+    return code ? code.code === "offense" : lines.offenses.includes(shown.text);
   };
 }

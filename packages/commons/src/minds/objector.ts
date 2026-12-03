@@ -15,15 +15,17 @@ export function objectorMind(opts: {
   written: number;
   /** Whether the line's offenses can be comments. */
   comments: boolean;
+  /** What counts as an offense: by a codebook's codes in a human world, by the lines otherwise. */
+  isOffense?: (shown: { id: string; text: string }) => boolean;
 }): Mind {
-  const { lines, written, comments } = opts;
+  const { lines, written, comments, isOffense } = opts;
   // One mind plays every resident, so what each has answered is kept by seat.
   const answered = new Map<string, Set<string>>();
   return {
     async takeTurn(turn) {
       const mine = answered.get(turn.seat.id) ?? new Set<string>();
       answered.set(turn.seat.id, mine);
-      const { offenses } = await offensesInSight(turn, lines, comments);
+      const { offenses } = await offensesInSight(turn, lines, comments, isOffense);
       const fresh = offenses.filter((offense) => !mine.has(offense.id));
       for (const offense of fresh.slice(0, turn.acts)) {
         mine.add(offense.id);
