@@ -123,14 +123,17 @@ See [Exporting a line](../guides/exporting-a-line.md).
 - **`status`** says whether a run is healthy, and posts to a Slack-style webhook when it isn't.
   `launch --service` prints a systemd unit that restarts the run.
 
+- **`pause`, `unpause` and `budget`** quiet a resident, a world or the line while a run goes, and
+  budgets in dollars stop residents when they're spent. A checker judges residents against the
+  mandate's soft limits as the run goes, and `status --alert` posts new flags.
+
 See [Human worlds](../guides/human-worlds.md).
 
 ## What it can't do yet
 
-- **Stop or budget residents while a human world runs.** Budgets and pause switches for a
-  resident, a world and the line, `validate`'s safety warnings, and the checker running during a
-  world are Phase 4's part 2. A person accepting translated amendments, and the pilot, three human worlds of the norms
-  tipping line, are part 3.
+- **Pause or budget from the admin app.** The commands do it today. The app's buttons, a live line
+  view, a person accepting translated amendments, and the pilot (three human worlds of the norms
+  tipping line) are Phase 4's part 3.
 - **Run or stop a line from the admin app.** It reads runs and records decisions. Running stays on
   the command line until Phase 4, which also brings a live line view and accepting translated
   amendments in the queue.

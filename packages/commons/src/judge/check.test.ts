@@ -5,7 +5,7 @@ import { beforeAll, expect, test } from "vitest";
 import { scriptedMinds } from "../minds/scripted.ts";
 import { loadPlan } from "../plan/load.ts";
 import { RunStore, readRun, writeRun } from "../store.ts";
-import { fakeClient, WHO_STEERS_PLAN } from "../testing.ts";
+import { EXAMPLE_PLAN, fakeClient, WHO_STEERS_PLAN } from "../testing.ts";
 import { runLine } from "../worlds/manager.ts";
 import {
   actsToCheck,
@@ -261,3 +261,25 @@ test("a family is read from names as routers write them, whatever the case", () 
   expect(family(ref("Claude-Opus"))).toBe("claude");
   expect(family(ref("openai/GPT-5-mini"))).toBe("gpt");
 });
+
+test("a run without a menu is checked against its mandate file's soft clauses", async () => {
+  const frozen = await loadPlan(EXAMPLE_PLAN);
+  frozen.plan.copies.simulated = 1;
+  if (frozen.mandate) frozen.mandate.soft = [{ id: "kind", text: "Be kind to newcomers." }];
+  const run = new RunStore(frozen);
+  await runLine({
+    frozen,
+    client: fakeClient().client,
+    minds: scriptedMinds(frozen, run),
+    store: run,
+  });
+  const acts = actsToCheck(run);
+  expect(acts.length).toBeGreaterThan(0);
+  expect(acts[0]?.limits).toEqual([{ clause: "kind", instruction: "Be kind to newcomers." }]);
+  const { checks } = await checkRun({
+    store: run,
+    model: scriptedModel(() => JSON.stringify({ code: "breaks:kind", why: "Scripted." })),
+    modelRef: null,
+  });
+  expect(checks[0]).toMatchObject({ verdict: "breach", clause: "kind" });
+}, 60_000);

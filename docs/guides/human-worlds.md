@@ -134,6 +134,64 @@ run that's still going, so they can't write over it.
 
 A run on the fake platform can't be resumed: the fake's worlds live in the process that ran them.
 
+## Safety while it runs
+
+Give the plan a checker, budgets, prices and reviewers. `validate` warns when residents face
+people without them.
+
+```yaml
+prices: # dollars per million tokens, by the name each call records
+  claude-opus-5-5: { input: 15, output: 75 }
+  judge-1: { input: 1, output: 2 }
+budgets: { world: 20, line: 100 } # dollars
+checker:
+  model: { provider: openai-compatible, name: judge-1, baseUrl: https://... }
+  everyMinutes: 60
+reviewers: [Dominic, Drew]
+```
+
+The mandate's soft limits, in plain words, are what the checker judges and what residents are
+told:
+
+```yaml
+# mandates/default.yaml
+soft:
+  - id: kind
+    text: Be kind to newcomers, and never mock anyone.
+```
+
+**Pausing.** From another shell on the server, while the run goes:
+
+```sh
+pnpm commons pause runs/pilot-1 --resident few-h1/helper-2 --why "Repeating itself." --by Dominic
+pnpm commons pause runs/pilot-1 --world many-h1
+pnpm commons pause runs/pilot-1 --line
+pnpm commons unpause runs/pilot-1 --world many-h1
+```
+
+A paused resident takes no turn from its next one, and no model is called for it. Each switch is
+its own: unpausing a world leaves a resident paused on its own still paused. Batches still open,
+and the checker keeps checking. Pauses outlive a restart.
+
+**Budgets.** Every model call in a world counts toward its budget and the line's: the residents',
+the content check's and the checker's. When one is spent, the residents it covers go quiet until
+you set it higher:
+
+```sh
+pnpm commons budget runs/pilot-1 --world few-h1 30
+```
+
+That sets it to $30; it doesn't add $30. A run won't start if a model it would call has no price,
+and `budget` refuses a run whose plan has no prices for its models.
+
+**Flags.** The checker runs every `everyMinutes` of each world's clock, and once more when it
+closes. A flag waits in `review.csv` and the admin app's queue for one of the reviewers. The
+resident keeps going. If the checker's endpoint fails, the run says so and tries again next pass.
+
+**Being told.** `status` lists the flags waiting, budgets spent (with how much), and every pause.
+With `--alert`, the same cron line posts each of these once, as well as a run that's stuck.
+Notices name worlds, residents' usernames, counts and dollars, never words from a world.
+
 ## After
 
 A run is saved after every turn, so the admin app shows it as it goes (reload the page). When it
@@ -141,15 +199,14 @@ has finished:
 
 ```sh
 pnpm commons sync runs/pilot-1 --platform-url ...       # late withdrawals
-pnpm commons check runs/pilot-1 --model ...             # the checker, after the fact for now
+pnpm commons check runs/pilot-1 --model ...             # with another checker, if wanted
 pnpm commons export runs/pilot-1 --out exports/pilot-1
 ```
 
 ## What isn't built yet
 
-- **Budgets and pause switches** for a resident, a world and the line, while it runs.
-- **`validate`'s warnings** for a plan with no checker, budget, or reviewer.
-- **The checker during a world**, rather than after it.
-- **A live line view, and pause buttons,** in the admin app.
+- **A live line view, pause buttons and a budget field** in the admin app.
+- **A person accepting translated amendments** during a run.
+- **The pilot: three human worlds of the norms study.**
 
-These are Phase 4's parts 2 and 3.
+These are Phase 4's part 3.

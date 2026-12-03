@@ -4,7 +4,7 @@ import type { PolicyEngine } from "../gate/policy.ts";
 import type { Mind } from "../minds/mind.ts";
 import type { FrozenPlan } from "../plan/load.ts";
 import type { RunStore } from "../store.ts";
-import { startRun } from "./runner.ts";
+import { type RunnerOptions, startRun } from "./runner.ts";
 
 /**
  * Runs every live world of a plan together, in real time. Each is a short world that isn't
@@ -25,6 +25,8 @@ export async function runLive(opts: {
   dir: string;
   /** The command-line flags it was started with, kept for `resume`. */
   flags?: Record<string, string>;
+  /** A checker that judges residents' acts while the run goes. */
+  checker?: NonNullable<RunnerOptions["checker"]>;
   policy?: PolicyEngine;
   /** The present, for choosing when the worlds open. The machine's clock unless a test says. */
   now?: () => Date;

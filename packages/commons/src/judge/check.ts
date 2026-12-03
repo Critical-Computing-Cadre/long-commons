@@ -57,7 +57,11 @@ export function actsToCheck(store: RunStore): Act[] {
     const mandate = store.mandates.find(
       (each) => each.worldId === worldId && each.resident === resident && each.version === version,
     );
-    return menu && mandate ? softLimits(menu, mandate) : [];
+    if (menu) return mandate ? softLimits(menu, mandate) : [];
+    // A hand-written mandate: its soft clauses, for the version the gate named.
+    const file = store.frozen.mandate;
+    if (!file?.soft || label !== `${file.name}@${file.version}`) return [];
+    return file.soft.map(({ id, text }) => ({ clause: id, instruction: text }));
   };
   const acts: Act[] = [];
   for (const worldId of store.worldIds()) {

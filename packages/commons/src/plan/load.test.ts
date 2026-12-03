@@ -557,3 +557,48 @@ test("human copies are refused for what only runs simulated", async () => {
     "plan: arms.owner: a world its owners steer is for simulated worlds only, and this plan has human copies.",
   );
 });
+
+test("a mandate file may carry soft clauses, in plain words", async () => {
+  const dir = await copyOfExample();
+  const plain = await loadPlan(join(dir, "plan.yaml"));
+  await edit(
+    join(dir, "mandates/default.yaml"),
+    (text) => `${text}soft:\n  - id: kind\n    text: Be kind to newcomers.\n`,
+  );
+  const soft = await loadPlan(join(dir, "plan.yaml"));
+  expect(soft.mandate?.soft).toEqual([{ id: "kind", text: "Be kind to newcomers." }]);
+  expect(soft.version).not.toBe(plain.version);
+});
+
+test("a plan without the new safety fields keeps its version", async () => {
+  // The example's version before prices, budgets, a checker, reviewers and soft clauses.
+  expect((await loadPlan(join(EXAMPLE, "plan.yaml"))).version).toBe("4053f5fba8a7");
+});
+
+test("budgets need a price for every model the plan names", async () => {
+  const dir = await copyOfExample();
+  await edit(
+    join(dir, "plan.yaml"),
+    (text) =>
+      `${text}budgets: { world: 20, line: 100 }\nprices: { gpt-x: { input: 1, output: 2 } }\nchecker: { model: { provider: openai-compatible, name: judge-1, baseUrl: "http://x" }, everyMinutes: 60 }\n`,
+  );
+  const problems = await problemsOf(join(dir, "plan.yaml"));
+  expect(problems).toContain(
+    "plan: prices: budgets are in dollars, so every model needs a price. claude-opus-5-5 has none.",
+  );
+  expect(problems).toContain(
+    "plan: prices: budgets are in dollars, so every model needs a price. judge-1 has none.",
+  );
+});
+
+test("the checker must be of another family than the residents", async () => {
+  const dir = await copyOfExample();
+  await edit(
+    join(dir, "plan.yaml"),
+    (text) =>
+      `${text}checker: { model: { provider: anthropic, name: claude-haiku-5-5 }, everyMinutes: 60 }\n`,
+  );
+  expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(
+    /plan: checker: .*claude-haiku-5-5.* same family .*claude-opus-5-5/,
+  );
+});
