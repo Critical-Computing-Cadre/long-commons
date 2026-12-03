@@ -26,15 +26,27 @@ import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
 import { thresholdMind } from "./minds/threshold.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
+import type { ModelRef } from "./plan/schema.ts";
 import { formatTable, table } from "./plan/table.ts";
 import { warnings } from "./plan/warnings.ts";
 import { type RunStore, readRun, RunStore as Store, writeRun } from "./store.ts";
 import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
+import { type ControlChange, changeControls } from "./worlds/controls.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
 import { prepareRun, resumeRun, startRun, Unsure } from "./worlds/runner.ts";
+import { unpriced } from "./worlds/spend.ts";
 import { hasState, lockHolder, readState } from "./worlds/state.ts";
-import { alert, describe, health, NEEDS_A_PERSON, systemdUnit } from "./worlds/status.ts";
+import {
+  alert,
+  describe,
+  health,
+  markPosted,
+  NEEDS_A_PERSON,
+  notices,
+  systemdUnit,
+  unposted,
+} from "./worlds/status.ts";
 import { syncRun } from "./worlds/sync.ts";
 
 interface Io {
@@ -69,8 +81,15 @@ const USAGE = `Commands:
   resume <dir>                    Pick up a live or launched run that stopped. If it stopped
       [--made-nothing | --made <id>]  while making something, it asks first: say what you found
       [same flags as launch]
-  status <dir> [--alert <url>]    Whether a run is running, finished, waiting for you, or quiet.
-      [--quiet-minutes 30]        With --alert, posts to a webhook when it isn't healthy
+  status <dir> [--alert <url>]    Whether a run is running, finished, waiting for you, or quiet,
+      [--quiet-minutes 30]        and its flags, spent budgets and pauses. With --alert, posts
+                                  what's new to a webhook
+  pause <dir>                     Quiet residents while a run goes, from their next turn: the
+      (--line | --world <key> | --resident <key>/<username>)
+      [--why <text>] [--by <name>]
+  unpause <dir> (same)            Undo one pause. Any other switch still holds
+  budget <dir> (--line | --world <key>) <dollars>
+                                  Set a budget by hand, in dollars, in place of the plan's
   admin [--runs <dir>] [--port 5190]
                                   Open the admin app on this computer: the runs, a line view,
                                   mandates, the review queue, and a plan's table
@@ -463,6 +482,7 @@ async function live(
   });
   const client = connect(frozen, flags, io, "live");
   const content = contentFrom(frozen, flags, io, store, "live");
+  const guarded = safety(frozen, flags, io);
   let resident = plainScript();
   if (mindsFlag === "model") {
     if (!frozen.residents.model)
@@ -484,6 +504,7 @@ async function live(
       dir: out,
       flags: carried(flags),
       minds: { resident },
+      ...guarded,
       log: io.err,
       ...(content ? { content } : {}),
       ...(io.signal ? { signal: io.signal } : {}),
@@ -611,6 +632,44 @@ async function ended(
   return done.lost.length > 0 ? 1 : 0;
 }
 
+/**
+ * The checker the plan names, to run while the run goes, and the refusal of a run whose budgets
+ * can't be counted: every model it would call needs a price.
+ */
+function safety(
+  frozen: FrozenPlan,
+  flags: { minds?: string; "content-check"?: string; "base-url"?: string },
+  io: Io,
+): { checker?: { model: Model; modelRef: ModelRef; everyMinutes: number } } {
+  const { plan } = frozen;
+  if (plan.budgets) {
+    const names: string[] = [];
+    if ((flags.minds ?? "script") === "model" && frozen.residents.model) {
+      names.push(frozen.residents.model.name);
+    }
+    const flag = flags["content-check"];
+    if (flag !== undefined && flag !== "script") {
+      const found = judgeModel(flag, flags["base-url"], io.env);
+      if (found?.ref) names.push(found.ref.name);
+    } else if (flag === undefined && plan.residents.contentCheck?.model) {
+      names.push(plan.residents.contentCheck.model.name);
+    }
+    if (plan.checker) names.push(plan.checker.model.name);
+    const [missing] = unpriced(names, plan.prices);
+    if (missing !== undefined) {
+      throw new Stop(`${missing} has no price in the plan, and budgets are in dollars.`);
+    }
+  }
+  if (!plan.checker) return {};
+  return {
+    checker: {
+      model: modelFor(plan.checker.model, io.env),
+      modelRef: plan.checker.model,
+      everyMinutes: plan.checker.everyMinutes,
+    },
+  };
+}
+
 /** How to carry a stopped run on: `resume`, except on the fake platform, whose worlds are gone. */
 function carryOn(frozen: FrozenPlan, dir: string): string {
   return frozen.plan.community.platform === "fake"
@@ -648,6 +707,7 @@ async function launch(
   // Asked here, so a refusal comes before anything is written or made.
   const content = contentFrom(frozen, flags, io, store, "launch");
   const resident = residentMind(frozen, flags, io, store);
+  const guarded = safety(frozen, flags, io);
   const out = resolve(flags.out);
   if (flags.service) {
     await prepareRun({ frozen, store, dir: out, mode: "human", flags: carried(flags) }).catch(
@@ -687,6 +747,7 @@ async function launch(
       mode: "human",
       flags: carried(flags),
       minds: { resident },
+      ...guarded,
       ...(content ? { content } : {}),
       ...reporting(io),
     });
@@ -744,6 +805,7 @@ async function resume(
   const scratch = new Store(frozen);
   contentFrom(frozen, same, io, scratch, "resume");
   residentMind(frozen, same, io, scratch);
+  const guarded = safety(frozen, same, io);
   const client = connect(frozen, same, io, "resume");
   try {
     const done = await resumeRun({
@@ -757,6 +819,7 @@ async function resume(
         };
       },
       ...answer,
+      ...guarded,
       ...(flags["answer-only"] ? { answerOnly: true } : {}),
       ...reporting(io),
     });
@@ -790,11 +853,99 @@ async function status(
       throw new Stop(error.message);
     },
   );
-  const line = `${basename(resolve(dir))}: ${describe(found)}`;
+  const name = basename(resolve(dir));
+  const line = `${name}: ${describe(found)}`;
   io.out(line);
+  // A run whose folder holds only its state (a service not started) has nothing more to say.
+  const said = await notices(dir).catch(() => []);
+  for (const each of said) io.out(`${name}: ${each.text}`);
   const healthy = found.state === "running" || found.state === "finished";
-  if (!healthy && flags.alert) await alert(flags.alert, line, io.fetch ?? globalThis.fetch);
+  if (flags.alert) {
+    const fresh = await unposted(dir, said);
+    const lines = [...(healthy ? [] : [line]), ...fresh.map((each) => `${name}: ${each.text}`)];
+    if (lines.length > 0) {
+      await alert(flags.alert, lines.join("\n"), io.fetch ?? globalThis.fetch);
+      await markPosted(dir, fresh);
+    }
+  }
   return healthy ? 0 : 1;
+}
+
+/** `pause`, `unpause` and `budget`: a person's change to a running run's switches. */
+async function switches(
+  command: "pause" | "unpause" | "budget",
+  dir: string,
+  amount: string | undefined,
+  flags: { line?: boolean; world?: string; resident?: string; why?: string; by?: string },
+  io: Io,
+): Promise<number> {
+  if (!(await hasState(dir))) {
+    throw new Stop(`${dir} has no state.json, so it isn't a run made by launch or live.`);
+  }
+  const { frozen } = await runAt(dir);
+  const state = await readState(dir);
+  const given = [flags.line ? "line" : undefined, flags.world, flags.resident].filter(
+    (each) => each !== undefined,
+  );
+  const levels =
+    command === "budget"
+      ? "--line or --world <key>"
+      : "--line, --world <key> or --resident <key>/<username>";
+  if (given.length === 0) throw new Stop(`${command} needs ${levels}.`);
+  if (given.length > 1) throw new Stop(`${command} takes only one of ${levels}.`);
+  if (command === "budget" && flags.resident !== undefined) {
+    throw new Stop("A budget is for a world or the line, not a resident.");
+  }
+  const rows = table(frozen).filter((row) => row.mode === state.mode);
+  const worldOf = (key: string) => {
+    const row = rows.find((each) => each.key === key);
+    if (!row) throw new Stop(`This run has no world ${key}.`);
+    return row;
+  };
+  let level: ControlChange["level"] = "line";
+  let target = "";
+  if (flags.world !== undefined) {
+    level = "world";
+    target = worldOf(flags.world).key;
+  } else if (flags.resident !== undefined) {
+    level = "resident";
+    const [key = "", username = ""] = flags.resident.split("/");
+    const row = worldOf(key);
+    const names = new Set([
+      ...Array.from(
+        { length: row.residents },
+        (_, index) => `${frozen.residents.name}-${index + 1}`,
+      ),
+      ...Object.values(state.seats[key] ?? {}).map((seat) => seat.username),
+    ]);
+    if (!names.has(username)) throw new Stop(`${key} has no resident ${username}.`);
+    target = `${key}/${username}`;
+  }
+  let dollars: number | undefined;
+  if (command === "budget") {
+    dollars = Number(amount);
+    if (amount === undefined || !Number.isFinite(dollars) || dollars < 0) {
+      throw new Stop("A budget is a number of dollars, such as 30.");
+    }
+  }
+  await changeControls(dir, {
+    at: new Date().toISOString(),
+    by: flags.by ?? io.env.USER ?? "someone",
+    why: flags.why ?? "",
+    what: command,
+    level,
+    target,
+    ...(dollars !== undefined ? { dollars } : {}),
+  });
+  const shown = target === "" ? "the line" : target;
+  if (command === "pause") {
+    io.out(`${shown} is paused. Its residents take no turns from their next one.`);
+  } else if (command === "unpause") {
+    io.out(`${shown} is no longer paused. Any other switch still holds.`);
+  } else {
+    io.out(`${shown}'s budget is $${(dollars ?? 0).toFixed(2)}.`);
+  }
+  return 0;
 }
 
 async function sweep(
@@ -1135,6 +1286,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
         "answer-only": { type: "boolean" },
         alert: { type: "string" },
         "quiet-minutes": { type: "string" },
+        line: { type: "boolean" },
+        world: { type: "string" },
+        resident: { type: "string" },
+        why: { type: "string" },
+        by: { type: "string" },
         n: { type: "string" },
         sample: { type: "string" },
         seed: { type: "string" },
@@ -1166,6 +1322,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await resume(target, values, io);
       case "status":
         return await status(target, values, io);
+      case "pause":
+      case "unpause":
+        return await switches(command, target, undefined, values, io);
+      case "budget":
+        return await switches("budget", target, positionals[2], values, io);
       case "sweep":
         return await sweep(target, values, io);
       case "code":
