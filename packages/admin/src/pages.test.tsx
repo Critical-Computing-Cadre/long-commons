@@ -18,7 +18,7 @@ import { LineTable } from "./pages/LinePage.tsx";
 import { OperatorTable } from "./pages/OperatorPage.tsx";
 import { PlanReport } from "./pages/PlanPage.tsx";
 import { ReviewList } from "./pages/ReviewPage.tsx";
-import { RunsTable } from "./pages/RunsPage.tsx";
+import { RunsTable, runsAbout } from "./pages/RunsPage.tsx";
 import { SignInForm } from "./pages/SignInPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
 import { MemberTable } from "./pages/YourLabPage.tsx";
@@ -452,4 +452,11 @@ test("the Shell shows the signed-in name, the lab, Sign out, and Operator only f
   const folders = seen(await shell({ me: { mode: "folders" }, lab: null }));
   expect(folders).toContain("On this computer only");
   expect(folders).not.toContain("Sign out");
+});
+
+test("the runs page says where its runs are: a lab's, or the run folders here", () => {
+  expect(runsAbout({ me: SIGNED_IN, lab: "a" })).toBe("Lab A's runs.");
+  expect(runsAbout({ me: { mode: "folders" }, lab: null })).toBe(
+    "Every run folder under the folder this app was opened on.",
+  );
 });

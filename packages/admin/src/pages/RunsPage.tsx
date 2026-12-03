@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { api, type RunSummary } from "../api.ts";
+import { type Session, useSession } from "../components/Session.tsx";
 import { Notice, Title } from "../components/Shell.tsx";
 
 /** Every run under the root. */
@@ -71,11 +72,21 @@ export function RunsTable({ runs }: { runs: RunSummary[] }) {
   );
 }
 
+/** Where the runs page's runs are. */
+export function runsAbout({ me, lab }: Session): string {
+  if (me.mode === "signed-in") {
+    const here = me.labs.find((each) => each.slug === lab);
+    return `${here?.name ?? lab ?? "This lab"}'s runs.`;
+  }
+  return "Every run folder under the folder this app was opened on.";
+}
+
 export function RunsPage() {
+  const session = useSession();
   const runs = useQuery({ queryKey: ["runs"], queryFn: api.runs });
   return (
     <>
-      <Title about="Every run folder under the folder this app was opened on.">Runs</Title>
+      <Title about={runsAbout(session)}>Runs</Title>
       {runs.isPending && <Notice>Reading the runs...</Notice>}
       {runs.isError && <Notice>The runs couldn't be read: {runs.error.message}</Notice>}
       {runs.data && <RunsTable runs={runs.data} />}
