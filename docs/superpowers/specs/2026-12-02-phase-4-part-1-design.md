@@ -145,3 +145,17 @@ Dominic picked A, and opening times from the plan's start date.
   own.
 - **Batches are only for human copies.** Simulated and live worlds are in no batch. Their `batch`
   is empty in the table and the export.
+
+## Added after approval: restarting by itself, and an alert
+
+Dominic agreed (2026-12-02) that a run with people lives on a server, such as an EC2 instance, and
+asked for an automatic restart and an alert by a Slack-style webhook.
+
+- **Restarting.** A systemd unit restarts `commons resume` whenever it stops. `resume` exits with
+  code 3 when it needs a person (an unanswered make), and the unit doesn't restart on that code.
+- **An alert.** After every pass, the run records the machine's time as its last sign of life.
+  `commons status <dir> --alert <webhook-url>`, run from cron, posts the run folder's name and
+  what's wrong to the webhook. It posts when the run is waiting for a person, when its process is
+  gone, or when there has been no sign of life for too long. Nothing from a world goes in an alert.
+- **An instance that dies outright** is covered by AWS, not by code: EC2's automatic recovery, and
+  a CloudWatch alarm on the instance's status check sent to the same channel. The guide says how.

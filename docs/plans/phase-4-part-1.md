@@ -37,10 +37,13 @@ there is binding.
 ## Global Constraints
 
 - No test calls a model or needs Truman 3. Every runner test uses the fake platform on a clock the
-  test moves, as `live.test.ts` does now.
+  test moves, as `live.test.ts` does now. No test posts to a real webhook.
 - A live or human world's time is the platform's `world.now`. The machine's clock, through the
-  runner's injected `now()`, may only decide three things: when to wait, when a batch's worlds are
-  made, and whether a batch or launch is late.
+  runner's injected `now()`, may only decide four things: when to wait, when a batch's worlds are
+  made, whether a batch or launch is late, and the run's last sign of life (`state.alive`), which
+  only `status` reads.
+- An alert carries the run folder's name and what's wrong. It never carries words, usernames or
+  pseudonyms from a world.
 - A stand-in is never seated in a human or live world.
 - Pseudonyms only. `state.json` holds seats as the platform returned them, and no credential.
 - `export` never reads `state.json` or the lock file.
@@ -236,6 +239,10 @@ export interface RunState {
   taken: Record<string, number[]>;
   /** What was being made when the run last stopped, if its answer wasn't saved. */
   making: { what: "world" | "seat" | "link"; key: string; index?: number } | null;
+  /** The machine's time at the end of the last pass. Only `status` reads it. */
+  alive: string | null;
+  /** Set when every world has closed or been skipped: the run is over. */
+  finished: boolean;
 }
 export async function readState(dir: string): Promise<RunState>;
 export async function saveState(dir: string, state: RunState): Promise<void>; // writeSafely
@@ -279,7 +286,8 @@ export function newState(frozen: FrozenPlan, mode: "live" | "human", now: Date):
   - **Saving.** After every turn and every `readRecord`, the runner does `writeRun(store, dir)`, then
     `saveState`.
   - **The end.** The run ends when every batch is skipped, or made with all its worlds closed or
-    lost. It also ends when stopped.
+    lost, and sets `finished`. It also ends when stopped, without setting it.
+  - **A sign of life.** Each pass ends by setting `alive` to `now()` and saving.
   - **Waiting.** It sleeps until the next due turn, the next batch to make, or a world's close,
     whichever comes first, capped at `LONGEST_WAIT_MS` as now.
   - **Unchanged from `live.ts`:** the retries (`steady`, `patient`) and the platform check.
@@ -384,7 +392,66 @@ export class Unsure extends Error {} // an unanswered make, with no word from th
 
 - [ ] **Step 5: Commit**: `A stopped run picks up where it was, and asks rather than guesses about an unanswered make`.
 
-### Task 6: The commands, an ADR and the docs
+### Task 6: Restarting by itself, and telling someone when it's stuck
+
+**Files:**
+- Create:
+  - `packages/commons/src/worlds/status.ts`
+  - `packages/commons/src/worlds/status.test.ts`
+  - `packages/commons/src/worlds/service.ts`, which writes a systemd unit
+- Modify: `packages/commons/src/worlds/runner.ts`, so `Unsure` carries an exit code.
+
+**Interfaces:**
+- Consumes Task 4's `RunState` (`alive`, `finished`, `making`) and the lock file.
+- Produces:
+
+```ts
+export type Health =
+  | { state: "running"; alive: string }
+  | { state: "finished" }
+  | { state: "waiting-for-you"; why: string } // an unanswered make, or a stop with no lock held
+  | { state: "quiet"; alive: string | null; minutes: number }; // no sign of life for too long
+export async function health(dir: string, opts: { now: Date; quietMinutes: number }): Promise<Health>;
+export async function alert(url: string, text: string, fetch?: typeof globalThis.fetch): Promise<void>;
+export function systemdUnit(opts: { dir: string; command: string; user: string }): string;
+export const NEEDS_A_PERSON = 3; // resume's exit code when it stops with Unsure
+```
+
+- How they behave:
+  - **`health`**
+    - The run is `waiting-for-you` when `making` is set and no live process holds the lock.
+    - It's `quiet` when the lock's process is dead and the run isn't finished. It's also `quiet`
+      when `alive` is older than `quietMinutes`, which catches a run that hangs.
+  - **`alert`** POSTs `{"text": "<run folder name>: <state and why>"}` as JSON. It's the shape a
+    Slack incoming webhook takes. A failed post throws, so `status` exits non-zero and cron mails
+    its owner.
+  - **`systemdUnit`** gives a unit with:
+    - `ExecStart` running `resume`;
+    - `Restart=always` and `RestartSec=30`;
+    - `RestartPreventExitStatus=3`, so a run waiting for a person isn't restarted in a loop;
+    - `WorkingDirectory` set to the repository.
+
+- [ ] **Step 1: Write the failing tests** in `status.test.ts`:
+  - `a run with a fresh sign of life and a live lock is running`;
+  - `a finished run is finished`;
+  - `an unanswered make with no process is waiting for you, and says what to look for`;
+  - `a dead process, or no sign of life for longer than quietMinutes, is quiet`;
+  - `an alert posts the folder name and the trouble, and nothing from a world`. Use an injected
+    `fetch`. The body has no pseudonym or username from the run.
+  - `the systemd unit restarts the run, except when it needs a person`.
+
+- [ ] **Step 2: Run them and watch them fail.**
+  Run: `pnpm vitest run packages/commons/src/worlds/status.test.ts`
+  Expected: fail (no module).
+
+- [ ] **Step 3: Implement.**
+
+- [ ] **Step 4: Run them and watch them pass, then `pnpm test`.**
+  Expected: PASS.
+
+- [ ] **Step 5: Commit**: `A run says whether it's healthy, alerts a webhook when it isn't, and comes with a service that restarts it`.
+
+### Task 7: The commands, an ADR and the docs
 
 **Files:**
 - Modify:
@@ -404,6 +471,8 @@ export class Unsure extends Error {} // an unanswered make, with no word from th
   - `launch <plan> --out <dir> [--yes] [--minds script|model] [--platform-url <url>]
     [--content-check <model>] [--base-url <url>]`
   - `resume <dir> [--made-nothing | --made <id>] [same flags]`
+  - `status <dir> [--alert <webhook-url>] [--quiet-minutes N]` (default 30)
+  - `launch … --service` prints the systemd unit for the run, and how to install it.
 - How they behave:
   - **`launch` without `--yes`** prints the warnings and the human rows of `formatTable`. It ends
     with `Read the table. To launch it, run this again with --yes.` and exits 0, making nothing.
@@ -413,7 +482,11 @@ export class Unsure extends Error {} // an unanswered make, with no word from th
       this link is a person in the study: <url>`.
     - On ctrl-c they stop after the turn in hand, as `live` does.
     - When stopped early, they say `To carry on: commons resume <dir>`.
-  - **`Unsure`** becomes a `Stop`, with its message.
+  - **`Unsure`** becomes a `Stop`, with its message, and exit code `NEEDS_A_PERSON` (3).
+  - **`status`** prints the health in one line.
+    - It exits 0 when the run is running or finished, and 1 otherwise.
+    - With `--alert`, it posts only when the run isn't healthy.
+    - It's meant to be run from cron every five minutes.
   - **`live`** now writes as it goes, and can be resumed.
   - **`--made-nothing` with `--made`** is refused.
 
@@ -424,6 +497,9 @@ export class Unsure extends Error {} // an unanswered make, with no word from th
     `days: 0.05` and `start` a minute ahead, with an injected clock if `Io` allows. Otherwise use
     the runner's tests and check only the messages here.
   - `resume with both --made and --made-nothing is refused`.
+  - `resume that needs a person exits 3`.
+  - `status of a finished run exits 0 and alerts nobody; of a quiet one, exits 1 and alerts`.
+    Inject `fetch` through `Io`.
   - `resume of a folder with no state.json says it isn't a run made by launch or live`.
 
 - [ ] **Step 2: Run them and watch them fail.**
@@ -448,6 +524,14 @@ export class Unsure extends Error {} // an unanswered make, with no word from th
     - leaving it running (a terminal multiplexer or a service);
     - `resume` after a crash, and how to answer an `Unsure`;
     - `sync` before `export`.
+  - The guide also covers running it on an EC2 instance:
+    - the run folder on the EBS volume, not instance storage;
+    - installing the unit from `launch --service`;
+    - cron for `commons status --alert`;
+    - EC2's automatic recovery, and a CloudWatch alarm on the instance's status check sent to the
+      same Slack channel, for an instance that dies outright;
+    - optionally, running `status` from a second place.
+  - ADR 24 also covers the restart and the alert.
   - The roadmap marks Phase 4 part 1 done and lists parts 2 and 3.
 
 - [ ] **Step 6: Run the full check.**
