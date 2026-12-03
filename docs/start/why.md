@@ -80,6 +80,11 @@ keeps its own clear model.
 
 ## Runs with people
 
+- [ADR 25](../adr/0025-safety-while-it-runs.md): **switches and budgets read before every turn,
+  and a checker during the run,** so a person can quiet a resident, a world or the line at once,
+  spend can't run on unseen, and a flag reaches someone while the world is still going. Budgets
+  are in dollars with prices in the plan, and soft limits live in the mandate file.
+
 - [ADR 24](../adr/0024-runs-that-last-days.md): **a run saved after every turn, with what it made
   in `state.json`,** so a run of days survives a crash and `resume` makes nothing twice. It asks
   rather than guesses about a world or resident that may have been made, and a service restarts it

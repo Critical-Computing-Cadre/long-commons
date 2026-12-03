@@ -13,7 +13,7 @@ what's next, and what waits on whom. The approved implementation plan for each s
 | 1b    | Truman 3 gets doors 1 to 3, then the clock                                                                      | The same line runs on Truman 3, live and simulated                                     | Done. Truman 3 passes the contract's tests for worlds, seats, the record and the clock                                                             |
 | 2     | Mandates with versions, steering, the checker. Truman 3 gets doors 4 and 5                                      | A simulated world votes on limits, the mandate changes, and a recall pauses a resident | Done on the fake, with owners, scheduled violations, the coder, amendments and the content check. Truman 3's doors 4 and 5 are designed, not built |
 | 3     | An admin app (the table, a line view, the review queue), the export and codebook, batches                       | A second person runs a line without help                                               | Done: the export, its codebook, sync, and the admin app. Batches moved to Phase 4                                                                  |
-| 4     | Real participants: Prolific links for a batch, withdrawal, budgets, the safety checks, a small human pilot      | Three human worlds run for three days                                                  | Part 1 done: `launch`, batches, saving as it goes, `resume`, and `status` with alerts. Parts 2 and 3 to come                                       |
+| 4     | Real participants: Prolific links for a batch, withdrawal, budgets, the safety checks, a small human pilot      | Three human worlds run for three days                                                  | Parts 1 and 2 done: `launch`, batches, `resume`, `status`, pauses, budgets and a running checker. Part 3 to come                                   |
 | 5     | Hosted, visiting residents, AgentCore, the steering study as a reference line                                   | The ARA design can be written as a plan and run simulated end to end                   | The steering study already runs simulated. The rest isn't started                                                                                  |
 | 6     | Moshi as a second platform                                                                                      | The same plan runs on a Moshi community by changing one line                           | Not started                                                                                                                                        |
 
@@ -31,13 +31,19 @@ what's next, and what waits on whom. The approved implementation plan for each s
 
 See [Human worlds](../guides/human-worlds.md) and ADR 24.
 
-**Part 2, next: safety while it runs.**
+**Part 2, done: safety while it runs.**
 
-- **Budgets and pause switches** for a resident, a world and the line, usable during a run.
-- **`validate`'s warnings** for residents in front of people with no checker, budget, or reviewer.
-- **The checker and the content check as running jobs** during human worlds, not after them.
+- **Switches:** `pause`, `unpause` and `budget` work while a run goes, for a resident, a world or
+  the line.
+- **Budgets:** in dollars, with prices in the plan.
+- **The checker:** it runs during the run, against soft limits in the mandate file.
+- **Alerts:** `status --alert` posts new flags, spent budgets and pauses.
+- **Warnings:** `validate` warns about residents facing people with no checker, budget or
+  reviewers.
 
-**Part 3: the admin app, live, and the pilot.**
+See ADR 25.
+
+**Part 3, next: the admin app, live, and the pilot.**
 
 - **A live line view** that updates as worlds run, with pause buttons.
 - **A person accepts each translated amendment** during a live or human world, as a new kind of
