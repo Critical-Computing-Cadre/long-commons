@@ -1,5 +1,56 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { api } from "../api.ts";
+import { rememberLab, useSession } from "./Session.tsx";
+
+/** Signs out, and starts the app again at the sign-in page. */
+async function signOut() {
+  await api.signOut().catch(() => {});
+  rememberLab(null);
+  window.location.assign("/");
+}
+
+/** Who's signed in, their lab, and the links only some of them have. */
+function SignedIn() {
+  const { me, lab } = useSession();
+  if (me.mode !== "signed-in") {
+    return <span className="ml-auto text-xs text-slate-500">On this computer only</span>;
+  }
+  const here = me.labs.find((each) => each.slug === lab);
+  return (
+    <>
+      {here?.role === "owner" && (
+        <Link to="/lab" className="text-sm hover:text-primary [&.active]:text-primary">
+          Your lab
+        </Link>
+      )}
+      {me.operator && (
+        <Link to="/operator" className="text-sm hover:text-primary [&.active]:text-primary">
+          Operator
+        </Link>
+      )}
+      <span className="ml-auto text-xs text-slate-600">
+        {me.name}
+        {here && <> · {here.name}</>}
+        {me.labs.length > 1 && (
+          <button
+            type="button"
+            className="ml-2 underline"
+            onClick={() => {
+              rememberLab(null);
+              window.location.assign("/");
+            }}
+          >
+            Switch lab
+          </button>
+        )}
+      </span>
+      <button type="button" className="text-xs underline" onClick={() => void signOut()}>
+        Sign out
+      </button>
+    </>
+  );
+}
 
 /** The frame every page sits in: where you are, and where else you can go. */
 export function Shell({ children }: { children: ReactNode }) {
@@ -14,7 +65,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Link to="/plan" className="text-sm hover:text-primary [&.active]:text-primary">
             A plan's table
           </Link>
-          <span className="ml-auto text-xs text-slate-500">On this computer only</span>
+          <SignedIn />
         </nav>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
