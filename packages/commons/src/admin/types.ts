@@ -105,3 +105,47 @@ export interface PlanAnswer {
   problems: string[];
   warnings: string[];
 }
+
+/** A live or launched run as it goes: what the runner last saw, its switches, spend and notices. */
+export interface LiveView {
+  /** Running, finished, waiting for you, or quiet, with what `status` says of it. */
+  health: { state: string; text: string };
+  finished: boolean;
+  batches: {
+    batch: number;
+    opensAt: string;
+    closesAt: string;
+    status: string;
+    joinLink: string | null;
+  }[];
+  worlds: {
+    key: string;
+    /** As the runner last saw it, with the world's own clock then. */
+    state: string | null;
+    seenAt: string | null;
+    /** In dollars. */
+    spent: number;
+    budget: number | null;
+    /** Paused by hand: the line, or this world. */
+    paused: boolean;
+    /** When the plan's removal quiets its residents, if it does. */
+    removedFrom: string | null;
+  }[];
+  /** Each resident by world and username, and why it's quiet, or null if it's taking turns. */
+  residents: { world: string; username: string; quiet: string | null }[];
+  /** Newest first. */
+  notices: { kind: string; text: string }[];
+  /** Whether every model the run calls has a price, so a budget can be set. */
+  prices: boolean;
+}
+
+/** A change to a run's switches, from the page. */
+export interface ControlRequest {
+  what: "pause" | "unpause" | "budget";
+  level: "line" | "world" | "resident";
+  /** A world key, `<world key>/<username>`, or "" for the line. */
+  target: string;
+  dollars?: number;
+  why: string;
+  by: string;
+}
