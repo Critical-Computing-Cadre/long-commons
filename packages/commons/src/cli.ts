@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
+import { applyAppRole, createDb, runMigrations } from "@long-commons/db";
 import { createFakePlatform } from "@long-commons/fake-platform";
 import { writeReviewCsv } from "./admin/review.ts";
 import { startAdmin } from "./admin/serve.ts";
@@ -28,6 +29,7 @@ import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
 import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
 import { folderPlace } from "./place/folder.ts";
+import { closePlaces, openPlace, openShelf, PlaceProblem } from "./place/open.ts";
 import type { RunPlace } from "./place/place.ts";
 import { folderShelf } from "./place/shelf.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
@@ -64,7 +66,10 @@ interface Io {
   fetch?: typeof globalThis.fetch;
 }
 
-const USAGE = `Commands:
+const USAGE = `With DATABASE_URL set, a run named without a slash (who-1) is kept in the database,
+and one with a slash (./who-1, runs/who-1) is a folder. Without it, every run is a folder.
+
+Commands:
   validate <plan>                 Check a plan and the files it points to
   table <plan>                    Print every world of a plan
   simulate <plan> --out <dir>     Run the plan's simulated worlds and write the run to a folder
@@ -96,8 +101,12 @@ const USAGE = `Commands:
   budget <dir> (--line | --world <key>) <dollars>
                                   Set a budget by hand, in dollars, in place of the plan's
   admin [--runs <dir>] [--port 5190]
-                                  Open the admin app on this computer: the runs, a line view,
-                                  mandates, the review queue, and a plan's table
+      [--listen 127.0.0.1]        Open the admin app on this computer: the runs, a line view,
+                                  mandates, the review queue, and a plan's table. With
+                                  DATABASE_URL set, it shows the database's runs
+  import <dir> [--as <name>]      Copy a run folder into the database DATABASE_URL names
+  db migrate                      Bring the database up to date, as DATABASE_OWNER_URL, and set
+                                  out what commons_app can do (COMMONS_APP_PASSWORD makes it)
   measure <dir>                   Print a run's measures again from its folder. With
       [--codebook <file>]...      a codebook, its codes count in place of known lines
   code <dir> --codebook <file>    Code a run's words with a model, into codes.jsonl
@@ -112,6 +121,7 @@ const USAGE = `Commands:
                                   every copy it kept. Do it before an export
   export <dir>... --out <dir>     One set of tables for a line, from its run folders, with a
                                   codebook. People's words go out only as the plan allows
+  export <run> --folder <dir>     Write a run, from the database or a folder, as a run folder
   check <dir> --model <model>     Judge residents' acts against their soft limits, with a model
       [--yes] [--base-url <url>]  of another family. Writes checks.jsonl and review.csv
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
@@ -407,6 +417,9 @@ async function simulate(
   const out = flags.out;
   // Before the run, not after it: a run with models is paid for.
   const place = await placeFor(out, io);
+  if (place.kind === "database" && (await place.exists())) {
+    throw new Stop(`${out} already holds a run. Give another name.`);
+  }
   if (place.kind === "folder") {
     await mkdir(out, { recursive: true }).catch(() => {
       throw new Stop(`--out ${out} can't be made into a folder.`);
@@ -1065,11 +1078,14 @@ function contentFrom(
 }
 
 /**
- * Where a run named on the command line is kept. Every run is a folder until the database place
- * is wired in.
+ * Where a run named on the command line is kept: with DATABASE_URL set, a bare name is a run in
+ * the database, and anything with a slash is a folder (ADR 28).
  */
-async function placeFor(name: string, _io: Io): Promise<RunPlace> {
-  return folderPlace(name);
+async function placeFor(name: string, io: Io): Promise<RunPlace> {
+  return openPlace(name, io.env).catch((error: unknown) => {
+    if (error instanceof PlaceProblem) throw new Stop(error.message);
+    throw error;
+  });
 }
 
 /** Reads a run, or says it isn't one. */
@@ -1253,21 +1269,34 @@ async function check(
   return 0;
 }
 
-async function admin(flags: { runs?: string; port?: string }, io: Io): Promise<number> {
-  const root = flags.runs ?? "runs";
-  const folder = await stat(root).catch(() => null);
-  if (!folder?.isDirectory()) {
-    throw new Stop(`${root} isn't a folder. Give --runs the folder your run folders are in.`);
+async function admin(
+  flags: { runs?: string; port?: string; listen?: string },
+  io: Io,
+): Promise<number> {
+  const database = io.env.DATABASE_URL !== undefined;
+  const root = database ? "." : (flags.runs ?? "runs");
+  if (!database) {
+    const folder = await stat(root).catch(() => null);
+    if (!folder?.isDirectory()) {
+      throw new Stop(`${root} isn't a folder. Give --runs the folder your run folders are in.`);
+    }
   }
+  const shelf = await openShelf(flags.runs, io.env).catch((error: unknown) => {
+    if (error instanceof PlaceProblem) throw new Stop(error.message);
+    throw error;
+  });
   const given = flags.port ?? "5190";
   const port = Number(given);
   if (!/^\d+$/.test(given) || port > 65535) throw new Stop("--port is a number up to 65535.");
-  const server = await startAdmin({ shelf: folderShelf(root), root, port }).catch(
-    (error: Error) => {
-      throw new Stop(error.message);
-    },
+  const host = flags.listen ?? "127.0.0.1";
+  const server = await startAdmin({ shelf, root, port, host }).catch((error: Error) => {
+    throw new Stop(error.message);
+  });
+  io.out(
+    host === "127.0.0.1"
+      ? `The admin app is at ${server.url} (on this computer only). Ctrl-c stops it.`
+      : `The admin app is listening on ${host}, port ${port}: open it as http://localhost:${port}/ through a tunnel or a private network. Ctrl-c stops it.`,
   );
-  io.out(`The admin app is at ${server.url} (on this computer only). Ctrl-c stops it.`);
   if (!server.built) {
     io.out("It isn't built yet: run pnpm --filter @long-commons/admin build, then reload.");
   }
@@ -1282,6 +1311,83 @@ async function admin(flags: { runs?: string; port?: string }, io: Io): Promise<n
     }
   });
   await server.close();
+  return 0;
+}
+
+/** Copies a run folder into the database, under its own name or `--as`. */
+async function importRun(folder: string, flags: { as?: string }, io: Io): Promise<number> {
+  if (!io.env.DATABASE_URL)
+    throw new Stop("import needs DATABASE_URL: it copies a run folder into the database.");
+  const from = folderPlace(folder);
+  if (!(await from.exists())) throw new Stop(`${folder} isn't a run folder.`);
+  const name = flags.as ?? basename(resolve(folder));
+  const to = await placeFor(name, io);
+  if (to.kind !== "database") throw new Stop("--as is a name in the database, with no slash.");
+  if (await to.exists())
+    throw new Stop(`${name} is in the database already. Give --as another name.`);
+  // The folder's decisions typed into review.csv come in as decisions, as reading the folder counts them.
+  const store = await from.read();
+  await to.save(store);
+  for (const path of await from.listFiles("")) {
+    if (!carriedFile(path)) continue;
+    await to.writeText(path, (await from.readText(path)) ?? "");
+  }
+  io.out(`Imported ${folder} as ${name}.`);
+  return 0;
+}
+
+/**
+ * A file of a run that isn't one of its rows, which an import or a folder export carries as it is:
+ * its state, switches, alerts and measures. Rows, the lock and review.csv aren't.
+ */
+function carriedFile(path: string): boolean {
+  if (path.startsWith("record/") || path.endsWith(".tmp") || path.includes(".stale")) return false;
+  if (["plan.json", "cursors.json", "run.lock", "review.csv"].includes(path)) return false;
+  if (!path.includes("/") && path.endsWith(".jsonl")) return path === "controls.jsonl";
+  return true;
+}
+
+/** Writes a run, from either place, as a run folder: everything it holds, so nothing is locked in. */
+async function exportFolder(name: string, folder: string, io: Io): Promise<number> {
+  const from = await placeFor(name, io);
+  const store = await runAt(from);
+  const to = folderPlace(folder);
+  if (await to.exists()) throw new Stop(`${folder} holds a run already. Give --folder a new one.`);
+  await to.save(store);
+  for (const path of await from.listFiles("")) {
+    if (!carriedFile(path)) continue;
+    await to.writeText(path, (await from.readText(path)) ?? "");
+  }
+  if (store.checks.length > 0)
+    await to.writeText("review.csv", reviewCsv(store.checks, store.decisions, ""));
+  io.out(`Wrote ${name} as the run folder ${folder}.`);
+  return 0;
+}
+
+/** Brings the database up to date as its owner, and sets out what the app's login can do. */
+async function migrateDatabase(io: Io): Promise<number> {
+  const url = io.env.DATABASE_OWNER_URL;
+  if (!url)
+    throw new Stop(
+      "db migrate needs DATABASE_OWNER_URL: the database's owner, who can change tables.",
+    );
+  const database = createDb(url);
+  try {
+    await runMigrations(database.db);
+    const set = await applyAppRole(database.db, { password: io.env.COMMONS_APP_PASSWORD });
+    io.out("The database is up to date.");
+    io.out(
+      set
+        ? "Set out what the login commons_app can do."
+        : "There's no login commons_app yet: give COMMONS_APP_PASSWORD to make it.",
+    );
+  } catch (error) {
+    throw new Stop(
+      `The database couldn't be updated: ${error instanceof Error ? error.message : error}`,
+    );
+  } finally {
+    await database.close();
+  }
   return 0;
 }
 
@@ -1314,7 +1420,18 @@ async function sync(dir: string, flags: { "platform-url"?: string }, io: Io): Pr
   return 0;
 }
 
-async function exportRuns(runs: string[], flags: { out?: string }, io: Io): Promise<number> {
+async function exportRuns(
+  runs: string[],
+  flags: { out?: string; folder?: string },
+  io: Io,
+): Promise<number> {
+  if (flags.folder !== undefined) {
+    const [only, ...others] = runs;
+    if (!only || others.length > 0 || flags.out) {
+      throw new Stop("export --folder <dir> writes one run as a run folder, without --out.");
+    }
+    return exportFolder(only, flags.folder, io);
+  }
   if (!flags.out) throw new Stop("export needs --out <dir>, a folder to write the tables to.");
   const places: RunPlace[] = [];
   for (const dir of runs) {
@@ -1340,6 +1457,14 @@ async function exportRuns(runs: string[], flags: { out?: string }, io: Io): Prom
 /** The command line. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
+    return await command(argv, io);
+  } finally {
+    await closePlaces();
+  }
+}
+
+async function command(argv: string[], io: Io): Promise<number> {
+  try {
     const { positionals, values } = parseArgs({
       args: argv,
       allowPositionals: true,
@@ -1354,6 +1479,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
         "content-check": { type: "string" },
         runs: { type: "string" },
         port: { type: "string" },
+        listen: { type: "string" },
+        as: { type: "string" },
+        folder: { type: "string" },
         yes: { type: "boolean" },
         service: { type: "boolean" },
         made: { type: "string" },
@@ -1373,6 +1501,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
     });
     const [command, target] = positionals;
     if (command === "admin") return await admin(values, io);
+    if (command === "db" && target === "migrate") return await migrateDatabase(io);
+    if (command === "import" && target) return await importRun(target, values, io);
     if (!command || !target) throw new Stop(USAGE);
 
     switch (command) {

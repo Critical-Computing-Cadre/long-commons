@@ -32,6 +32,8 @@ export async function startAdmin(opts: {
   /** The folder plans are read from. */
   root: string;
   port: number;
+  /** Where to listen: 127.0.0.1 unless said, such as 0.0.0.0 inside a container. */
+  host?: string;
   dist?: string;
 }): Promise<{ url: string; built: boolean; close: () => Promise<void> }> {
   const dist = opts.dist ?? ADMIN_DIST;
@@ -73,8 +75,9 @@ export async function startAdmin(opts: {
     return c.html(await readFile(join(dist, "index.html"), "utf8"));
   });
   const server = await new Promise<ReturnType<typeof serve>>((done, fail) => {
-    const started = serve({ fetch: app.fetch, port: opts.port, hostname: "127.0.0.1" }, () =>
-      done(started),
+    const started = serve(
+      { fetch: app.fetch, port: opts.port, hostname: opts.host ?? "127.0.0.1" },
+      () => done(started),
     );
     started.once("error", (error: NodeJS.ErrnoException) =>
       fail(
