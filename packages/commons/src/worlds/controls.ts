@@ -86,7 +86,7 @@ export function quietBecause(opts: {
   world: string;
   username: string;
   spent: Spend;
-  budgets: { world?: number; line?: number };
+  budgets: { world?: number | undefined; line?: number | undefined };
 }): string | null {
   const { controls, world, username, spent } = opts;
   if (controls.line) return "the line is paused";

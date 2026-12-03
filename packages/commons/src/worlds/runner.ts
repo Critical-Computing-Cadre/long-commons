@@ -1,12 +1,17 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { type CommonsClient, CommonsRefusal } from "@long-commons/contract";
 import type { ContentCheck } from "../gate/content.ts";
 import { createGate } from "../gate/gate.ts";
 import { cedarEngine, type PolicyEngine } from "../gate/policy.ts";
+import { checkRun, reviewCsv } from "../judge/check.ts";
 import { type Mind, rng } from "../minds/mind.ts";
+import type { Model } from "../minds/model.ts";
 import type { FrozenPlan } from "../plan/load.ts";
+import type { ModelRef } from "../plan/schema.ts";
 import { table, type WorldRow } from "../plan/table.ts";
-import { type RunStore, readRun, type WorldRecord, writeRun } from "../store.ts";
+import { type RunStore, readRun, type WorldRecord, writeRun, writeSafely } from "../store.ts";
+import { type Controls, quietBecause, readControls } from "./controls.ts";
 import {
   checkPlatform,
   type Member,
@@ -14,6 +19,7 @@ import {
   readRecord,
   residentMember,
 } from "./manager.ts";
+import { type Spend, spendOf } from "./spend.ts";
 import {
   type BatchState,
   hasState,
@@ -70,6 +76,11 @@ export interface RunnerOptions {
   onLink?: (batch: { batch: number; joinLink: string; opensAt: string; closesAt: string }) => void;
   /** The longest wait between readings of the record. 30 seconds unless a test says. */
   longestWaitMs?: number;
+  /**
+   * A checker that judges residents' acts against their soft limits while the run goes, every
+   * so many minutes of each world's clock, and once more when it closes.
+   */
+  checker?: { model: Model; modelRef: ModelRef | null; everyMinutes: number };
 }
 
 export interface RunnerResult {
@@ -229,6 +240,25 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
   const save = async () => {
     await writeRun(store, dir);
     await saveState(dir, state);
+  };
+
+  // The switches a person sets, and what's been spent, read again before every turn.
+  const prices = frozen.plan.prices ?? {};
+  const budgets = frozen.plan.budgets ?? {};
+  let controls: Controls = await readControls(dir);
+  let spent: Spend = spendOf(store, prices);
+  const refresh = async () => {
+    controls = await readControls(dir);
+    spent = spendOf(store, prices);
+  };
+  /** Residents quiet now, by seat, with why. */
+  const quiet = new Map<string, string>();
+
+  /** Writes the review queue from the checks, keeping what a person wrote in it. */
+  const writeReview = async () => {
+    const path = join(dir, "review.csv");
+    const existing = await readFile(path, "utf8").catch(() => "");
+    await writeSafely(path, reviewCsv(store.checks, store.decisions, existing));
   };
 
   interface Running {
@@ -415,6 +445,26 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
             // Saved before the turn: a crash during it loses the turn rather than repeat it.
             await saveState(dir, state);
             const { record } = member;
+            // A resident paused, or out of budget, takes no turn: no model is called for it.
+            await refresh();
+            const why = quietBecause({
+              controls,
+              world: key,
+              username: record.username,
+              spent,
+              budgets,
+            });
+            if (why !== null) {
+              if (quiet.get(record.seatId) !== why)
+                log(`${key}/${record.username} is quiet: ${why}`);
+              quiet.set(record.seatId, why);
+              gate.pause(record.seatId);
+              continue;
+            }
+            if (quiet.delete(record.seatId)) {
+              gate.resume(record.seatId);
+              log(`${key}/${record.username} takes turns again`);
+            }
             try {
               await minds.resident.takeTurn({
                 seat: { id: record.seatId, username: record.username, kind: record.kind },
@@ -449,6 +499,20 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
         await steady(key, () => readRecord(opts.client, store, worldId));
         await save();
         const latest = (nows.get(worldId) ?? now).getTime();
+        const { checker } = opts;
+        if (checker) {
+          const last = state.checkedAt?.[key];
+          const due =
+            seen.state === "closed" ||
+            last === undefined ||
+            latest - Date.parse(last) >= checker.everyMinutes * MINUTE;
+          if (due) {
+            await checkRun({ store, model: checker.model, modelRef: checker.modelRef });
+            state.checkedAt = { ...state.checkedAt, [key]: new Date(latest).toISOString() };
+            await writeReview();
+            await save();
+          }
+        }
         if (seen.state === "closed") {
           each.closed = true;
           log(`${key}: closed, ${store.events(worldId).length} events`);
