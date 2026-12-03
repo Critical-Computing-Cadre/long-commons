@@ -347,3 +347,45 @@ describe("folding", () => {
     expect(acts.map((act) => act.input.to ?? act.input.on)).toEqual(["o1"]);
   });
 });
+
+test("an unclear code isn't taken for a code: the known lines decide, as measure does", async () => {
+  const { loadPlan } = await import("../plan/load.ts");
+  const { RunStore } = await import("../store.ts");
+  const { NORMS_PLAN } = await import("../testing.ts");
+  const { offenseTest } = await import("./threshold.ts");
+  const frozen = await loadPlan(NORMS_PLAN);
+  const store = new RunStore(frozen);
+  const lines = frozen.lines;
+  if (!lines) throw new Error("no lines");
+  const line = lines.offenses[0] ?? "";
+  store.addEvents(
+    "w1",
+    [
+      {
+        id: "e1",
+        cursor: "1",
+        worldId: "w1",
+        at: "2027-01-04T01:00:00.000Z",
+        actor: { pseudonym: "p1", kind: "participant" },
+        action: "post",
+        class: "write",
+        target: { type: "post", id: "post_1" },
+        payload: { text: line },
+        wiped: false,
+      },
+    ],
+    "1",
+  );
+  store.codes.push({
+    worldId: "w1",
+    eventId: "e1",
+    codebook: "norms@1",
+    model: "m",
+    code: "neither",
+    why: "",
+    unclear: true,
+    quotes: ["e1"],
+  });
+  const test1 = offenseTest(store, lines, "norms@1");
+  expect(test1({ id: "post_1", text: line }, "w1")).toBe(true);
+});

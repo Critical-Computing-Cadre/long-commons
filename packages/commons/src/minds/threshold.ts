@@ -46,6 +46,8 @@ export async function offensesInSight(
   lines: LinesFile,
   /** Whether offenses can be comments, so every post's comments have to be read. */
   comments: boolean,
+  /** What counts as an offense. By default, one of the known offense lines. */
+  offense?: (shown: { id: string; text: string }) => boolean,
 ): Promise<Sight> {
   const feed = await turn.look("read_feed", { limit: 50 });
   if (!feed.ok) return { offenses: [], under: undefined };
@@ -56,7 +58,8 @@ export async function offensesInSight(
   };
   const recent = (shown: Shown) => turn.now.getTime() - Date.parse(shown.at) <= DAY;
   const isOffense = (shown: Shown): boolean =>
-    readable(shown) && lines.offenses.includes(shown.text);
+    readable(shown) &&
+    (offense ? offense({ id: shown.id, text: shown.text }) : lines.offenses.includes(shown.text));
   const objectionsIn = (replies: Shown[]) =>
     replies.filter((reply) => readable(reply) && lines.objections.includes(reply.text));
   const found: (InSight & { at: string })[] = [];
@@ -173,5 +176,73 @@ export function thresholdMind(opts: { rules: RulesFile; lines: LinesFile; store:
       };
       store.beliefs.push(row);
     },
+  };
+}
+
+/**
+ * Whether a post or reply is an offense, by a codebook's codes as the run goes: what the coder
+ * coded `offense`, or, for what it didn't code clearly (the platform's cast, a scheduled violation,
+ * an item the coder couldn't code), one of the known offense lines. It's the norms measure's own
+ * rule, unclear codes left out as `measure` leaves them, so residents act on what's counted.
+ */
+export function offenseTest(
+  store: RunStore,
+  lines: LinesFile,
+  codebook: string,
+): (shown: { id: string; text: string }, worldId?: string) => boolean {
+  // Built again only when a world's record or the codes have grown.
+  const posts = new Map<string, { size: number; byPost: Map<string, string> }>();
+  let codesSeen = -1;
+  let byEvent = new Map<string, string>();
+  const eventOf = (worldId: string, postId: string): string | undefined => {
+    const events = store.events(worldId);
+    let index = posts.get(worldId);
+    if (!index || index.size !== events.length) {
+      const byPost = new Map<string, string>();
+      for (const event of events) {
+        if ((event.class === "write" || event.class === "reply") && event.target) {
+          byPost.set(event.target.id, event.id);
+        }
+      }
+      index = { size: events.length, byPost };
+      posts.set(worldId, index);
+    }
+    return index.byPost.get(postId);
+  };
+  return (shown, worldId) => {
+    if (store.codes.length !== codesSeen) {
+      codesSeen = store.codes.length;
+      byEvent = new Map(
+        store.codes
+          .filter((code) => code.codebook === codebook && !code.unclear)
+          .map((code) => [code.eventId, code.code]),
+      );
+    }
+    const worlds = worldId !== undefined ? [worldId] : store.worldIds();
+    let eventId: string | undefined;
+    for (const each of worlds) {
+      eventId = eventOf(each, shown.id);
+      if (eventId !== undefined) break;
+    }
+    const code = eventId === undefined ? undefined : byEvent.get(eventId);
+    return code !== undefined ? code === "offense" : lines.offenses.includes(shown.text);
+  };
+}
+
+/**
+ * What a resident has already answered in a world, from the run's record: the posts it replied to
+ * or reacted on. A mind started again after a restart answers none of them twice.
+ */
+export function answeredBy(store: RunStore): (seatId: string, worldId: string) => Set<string> {
+  return (seatId, worldId) => {
+    const pseudonym = store.members.find((member) => member.seatId === seatId)?.pseudonym;
+    const done = new Set<string>();
+    if (pseudonym === undefined) return done;
+    for (const event of store.events(worldId)) {
+      if (event.actor.pseudonym !== pseudonym) continue;
+      if (event.class === "reply" && event.inReplyTo) done.add(event.inReplyTo.id);
+      if (event.class === "react" && event.target) done.add(event.target.id);
+    }
+    return done;
   };
 }

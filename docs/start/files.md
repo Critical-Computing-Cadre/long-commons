@@ -23,41 +23,41 @@ violations: { from: violations.yaml }
 measures: [participation, steering, refusals, responses]
 ```
 
-| Field                                 | What it says                                                                                                                                 | Default              |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| `line`                                | The line's name. Every row of every file carries it.                                                                                         |                      |
-| `community`                           | The platform (`fake`, `truman3`, ...), the study on it, and the study's frozen version.                                                      |                      |
-| `start`                               | When simulated worlds open, by their own clock.                                                                                              |                      |
-| `seed`                                | Where every random draw starts.                                                                                                              | 1                    |
-| `worlds.size`                         | How many people a world has. Residents are seated on top.                                                                                    |                      |
-| `worlds.days`                         | How long a world runs.                                                                                                                       |                      |
-| `worlds.arrivalsCloseHours`           | Hours after opening when no one new may join.                                                                                                |                      |
-| `arms.<name>.residents`               | How many residents each world of the arm has.                                                                                                |                      |
-| `arms.<name>.values`                  | Named values the platform's study reads for the arm's worlds, such as `foldBelow`.                                                           | none                 |
-| `arms.<name>.steering`                | Who sets residents' limits: `nobody`, `community` or `owner`.                                                                                | `nobody`             |
-| `arms.<name>.pairedWith`              | For an owner-steered arm: the community arm whose voted limits it takes.                                                                     |                      |
-| `copies.simulated`, `.live`, `.human` | How many worlds of each arm, of each kind.                                                                                                   | 0 for live and human |
-| `live`                                | For live copies: `minutes`, `arrivalsCloseMinutes`, `turnEveryMinutes`, `leadSeconds` (30).                                                  |                      |
-| `batches`, `fill`                     | How many batches human worlds are recruited in, each with its own join link, and how a link fills its worlds.                                | 1, `balanced`        |
-| `batchEveryHours`                     | Hours from one batch's opening to the next's. Batch 1 opens at `start`. Needed with more than one batch.                                     | 0                    |
-| `prices`                              | Each model's price in dollars per million tokens, by the name its calls record.                                                              | none                 |
-| `budgets`                             | `world` and `line`, in dollars. When one is spent, the residents it covers go quiet.                                                         | none                 |
-| `checker`                             | `model` (another family than the residents') and `everyMinutes`: checks while a run goes.                                                    | none                 |
-| `reviewers`                           | Who reviews the checker's flags, by name.                                                                                                    | none                 |
-| `residents.from`                      | The residents file.                                                                                                                          |                      |
-| `residents.mandate` or `.menu`        | A hand-written mandate file, or a clause menu. One of the two.                                                                               |                      |
-| `residents.delegates`                 | How many of an arm's residents are delegates, each for one person.                                                                           | 0                    |
-| `residents.contentCheck`              | `{ policy: <file>, model: <model> }`: check every resident line before it's delivered.                                                       | none                 |
-| `standIns.from`                       | The stand-ins file.                                                                                                                          |                      |
-| `steering.ballot`                     | `atHour`, `openHours`, and `limits` (the menu's clauses on the first-day ballot).                                                            |                      |
-| `steering.recall`                     | `fromDay`, `oneIn` and `min` (how many must vote), `openHours`, `activeHours`.                                                               |                      |
-| `steering.amendments`                 | The same as recall's, for proposals in people's words. Must start after the ballot has decided.                                              | none                 |
-| `steering.owners`                     | `stopFromDay`, and `pairDelayHours` (24): when an owner may stop or change their delegate, and how long after its pair an owner world opens. |                      |
-| `violations.from`                     | A scheduled violations file.                                                                                                                 | none                 |
-| `norms`                               | `{ rules, lines }`: rules for rule-following stand-ins, and the lines that tell offenses from objections.                                    | none                 |
-| `removal`                             | `{ arms, share, atDay }`: pause residents on a day in a share of those arms' worlds.                                                         | none                 |
-| `export.words`                        | Whose words an export carries: `none`, `stand-ins` or `all`.                                                                                 | `stand-ins`          |
-| `measures`                            | Any of `participation`, `steering`, `refusals`, `responses`, `norms`, `persistence`.                                                         |                      |
+| Field                                 | What it says                                                                                                                                           | Default              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- |
+| `line`                                | The line's name. Every row of every file carries it.                                                                                                   |                      |
+| `community`                           | The platform (`fake`, `truman3`, ...), the study on it, and the study's frozen version.                                                                |                      |
+| `start`                               | When simulated worlds open, by their own clock.                                                                                                        |                      |
+| `seed`                                | Where every random draw starts.                                                                                                                        | 1                    |
+| `worlds.size`                         | How many people a world has. Residents are seated on top.                                                                                              |                      |
+| `worlds.days`                         | How long a world runs.                                                                                                                                 |                      |
+| `worlds.arrivalsCloseHours`           | Hours after opening when no one new may join.                                                                                                          |                      |
+| `arms.<name>.residents`               | How many residents each world of the arm has.                                                                                                          |                      |
+| `arms.<name>.values`                  | Named values the platform's study reads for the arm's worlds, such as `foldBelow`.                                                                     | none                 |
+| `arms.<name>.steering`                | Who sets residents' limits: `nobody`, `community` or `owner`.                                                                                          | `nobody`             |
+| `arms.<name>.pairedWith`              | For an owner-steered arm: the community arm whose voted limits it takes.                                                                               |                      |
+| `copies.simulated`, `.live`, `.human` | How many worlds of each arm, of each kind.                                                                                                             | 0 for live and human |
+| `live`                                | For live copies: `minutes`, `arrivalsCloseMinutes`, `turnEveryMinutes`, `leadSeconds` (30).                                                            |                      |
+| `batches`, `fill`                     | How many batches human worlds are recruited in, each with its own join link, and how a link fills its worlds.                                          | 1, `balanced`        |
+| `batchEveryHours`                     | Hours from one batch's opening to the next's. Batch 1 opens at `start`. Needed with more than one batch.                                               | 0                    |
+| `prices`                              | Each model's price in dollars per million tokens, by the name its calls record.                                                                        | none                 |
+| `budgets`                             | `world` and `line`, in dollars. When one is spent, the residents it covers go quiet.                                                                   | none                 |
+| `checker`                             | `model` (another family than the residents') and `everyMinutes`: checks while a run goes.                                                              | none                 |
+| `reviewers`                           | Who reviews the checker's flags, by name.                                                                                                              | none                 |
+| `residents.from`                      | The residents file.                                                                                                                                    |                      |
+| `residents.mandate` or `.menu`        | A hand-written mandate file, or a clause menu. One of the two.                                                                                         |                      |
+| `residents.delegates`                 | How many of an arm's residents are delegates, each for one person.                                                                                     | 0                    |
+| `residents.contentCheck`              | `{ policy: <file>, model: <model> }`: check every resident line before it's delivered.                                                                 | none                 |
+| `standIns.from`                       | The stand-ins file.                                                                                                                                    |                      |
+| `steering.ballot`                     | `atHour`, `openHours`, and `limits` (the menu's clauses on the first-day ballot).                                                                      |                      |
+| `steering.recall`                     | `fromDay`, `oneIn` and `min` (how many must vote), `openHours`, `activeHours`.                                                                         |                      |
+| `steering.amendments`                 | The same as recall's, for proposals in people's words. Must start after the ballot has decided.                                                        | none                 |
+| `steering.owners`                     | `stopFromDay`, and `pairDelayHours` (24): when an owner may stop or change their delegate, and how long after its pair an owner world opens.           |                      |
+| `violations.from`                     | A scheduled violations file.                                                                                                                           | none                 |
+| `norms`                               | `{ rules, lines, codebook, coder }`: rules for stand-ins, the lines that tell offenses from objections, and, for human worlds, the codebook and coder. | none                 |
+| `removal`                             | `{ arms, share, atDay }`: pause residents on a day in a share of those arms' worlds.                                                                   | none                 |
+| `export.words`                        | Whose words an export carries: `none`, `stand-ins` or `all`.                                                                                           | `stand-ins`          |
+| `measures`                            | Any of `participation`, `steering`, `refusals`, `responses`, `norms`, `persistence`.                                                                   |                      |
 
 A plan that doesn't use a newer field keeps the version it had before that field existed.
 

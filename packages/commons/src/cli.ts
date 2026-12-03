@@ -13,7 +13,7 @@ import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts
 import { judgeModel } from "./judge/models.ts";
 import { scriptedModel } from "./judge/scripted.ts";
 import { scriptedTranslator } from "./judge/translate.ts";
-import { compareNorms, normRows, normsCsv, peopleIn } from "./measures/norms.ts";
+import { compareNorms, normRows, normsCsv, peopleOn } from "./measures/norms.ts";
 import { compareArms, participation, toCsv } from "./measures/participation.ts";
 import { persistence, persistenceCsv } from "./measures/persistence.ts";
 import { compareRefusals, refusals, refusalsCsv } from "./measures/refusals.ts";
@@ -21,10 +21,11 @@ import { compareResponses, responses, responsesCsv } from "./measures/responses.
 import { compareSteering, steeringCsv, steeringRows } from "./measures/steering.ts";
 import type { Model } from "./minds/model.ts";
 import { modelMind } from "./minds/model.ts";
+import { objectorMind } from "./minds/objector.ts";
 import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
-import { thresholdMind } from "./minds/threshold.ts";
+import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
 import type { ModelRef } from "./plan/schema.ts";
 import { formatTable, table } from "./plan/table.ts";
@@ -124,6 +125,22 @@ async function measure(
   io: Io,
   codebooks: CodebookFile[] = [],
 ): Promise<void> {
+  // A norms line with human worlds is measured by the codebook its objectors acted on.
+  const planned = store.frozen.codebook;
+  if (planned && store.frozen.plan.copies.human > 0) {
+    const ours = codebookId(planned);
+    const other = codebooks.find(
+      (each) => each.unit === "people-writing" && codebookId(each) !== ours,
+    );
+    if (other) {
+      throw new Stop(
+        `The objectors acted on ${ours}, so this run is measured by it. ${codebookId(other)} is another codebook: leave out --codebook, or give that one.`,
+      );
+    }
+    if (!codebooks.some((each) => each.unit === "people-writing")) {
+      codebooks = [...codebooks, planned];
+    }
+  }
   /** A coder's codes for the codebook of this unit, if one was given and the run has its codes. */
   const codesFor = (unit: CodebookFile["unit"]) => {
     const codebook = codebooks.find((each) => each.unit === unit);
@@ -253,7 +270,7 @@ async function measure(
           world,
           store.events(world.worldId),
           lines,
-          peopleIn(store.members, world),
+          peopleOn(world, store.members, store.events(world.worldId)),
           normCodes,
         ),
       )
@@ -555,6 +572,28 @@ function residentMind(
   if (mindsFlag !== "script" && mindsFlag !== "model") {
     throw new Stop("--minds is script or model.");
   }
+  // A norms line's objectors are its script, beside people as in simulation. In a human world
+  // they answer what the coder codes an offense, by the measure's own rule.
+  if (frozen.residents.script === "objector") {
+    if (mindsFlag === "model") {
+      throw new Stop(
+        "This line's objector residents are played by the objector script, so --minds model isn't for them.",
+      );
+    }
+    const { lines, rules, codebook } = frozen;
+    if (!lines || !rules) throw new Stop("An objector needs the norms block's rules and lines.");
+    return objectorMind({
+      lines,
+      written: rules.written,
+      comments: rules.asReply > 0,
+      ...(codebook && frozen.plan.copies.human > 0
+        ? {
+            isOffense: offenseTest(store, lines, codebookId(codebook)),
+            answeredBefore: answeredBy(store),
+          }
+        : {}),
+    });
+  }
   if (mindsFlag === "script") return plainScript();
   if (!frozen.residents.model) throw new Stop("--minds model needs a model in the residents file.");
   return modelMind(modelFor(frozen.residents.model, io.env), store);
@@ -640,7 +679,10 @@ function safety(
   frozen: FrozenPlan,
   flags: { minds?: string; "content-check"?: string; "base-url"?: string },
   io: Io,
-): { checker?: { model: Model; modelRef: ModelRef; everyMinutes: number } } {
+): {
+  checker?: { model: Model; modelRef: ModelRef; everyMinutes: number };
+  coder?: { model: Model; codebook: CodebookFile };
+} {
   const { plan } = frozen;
   if (plan.budgets) {
     const [missing] = pricesMissing(frozen, flags, io);
@@ -648,13 +690,21 @@ function safety(
       throw new Stop(`${missing} has no price in the plan, and budgets are in dollars.`);
     }
   }
-  if (!plan.checker) return {};
+  const coder = plan.norms?.coder;
   return {
-    checker: {
-      model: modelFor(plan.checker.model, io.env),
-      modelRef: plan.checker.model,
-      everyMinutes: plan.checker.everyMinutes,
-    },
+    ...(plan.checker
+      ? {
+          checker: {
+            model: modelFor(plan.checker.model, io.env),
+            modelRef: plan.checker.model,
+            everyMinutes: plan.checker.everyMinutes,
+          },
+        }
+      : {}),
+    // A norms line's human worlds code people's words as the run goes.
+    ...(coder && frozen.codebook && plan.copies.human > 0
+      ? { coder: { model: modelFor(coder, io.env), codebook: frozen.codebook } }
+      : {}),
   };
 }
 
@@ -678,6 +728,8 @@ function pricesMissing(
       names.push(plan.residents.contentCheck.model.name);
     }
     if (plan.checker) names.push(plan.checker.model.name);
+    // The coder codes people's words during a norms line's human worlds.
+    if (plan.norms?.coder && plan.copies.human > 0) names.push(plan.norms.coder.name);
     return unpriced(names, plan.prices);
   }
 }
@@ -1078,7 +1130,24 @@ async function code(
   await notRunning(dir, "coding it");
   const codebook = await oneCodebook(flags.codebook, "code");
   const store = await runAt(dir);
-  const { model } = modelFrom(flags, io, "code");
+  // The plan's own codebook is coded by the plan's coder, the one its objectors acted on, so
+  // worlds in one measure aren't coded by different models.
+  const planned = store.frozen.plan.norms?.coder;
+  const ours =
+    planned !== undefined &&
+    store.frozen.codebook !== undefined &&
+    codebookId(store.frozen.codebook) === codebookId(codebook);
+  let model: Model;
+  if (ours && flags.model === undefined) {
+    model = modelFor(planned, io.env);
+  } else {
+    model = modelFrom(flags, io, "code").model;
+    if (ours && model.name !== planned.name) {
+      throw new Stop(
+        `The plan codes people's words with ${planned.name}, so its codebook is coded by that model only. Leave out --model.`,
+      );
+    }
+  }
   const done = new Set(
     store.codes
       .filter((each) => each.codebook === codebookId(codebook))

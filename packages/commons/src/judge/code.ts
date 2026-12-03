@@ -56,14 +56,19 @@ export async function codeRun(opts: {
   store: RunStore;
   codebook: CodebookFile;
   model: Model;
+  /** Only these items, such as one world's people's words while a run goes. */
+  only?: (item: Item) => boolean;
 }): Promise<CodeRecord[]> {
-  const { store, codebook, model } = opts;
+  const { store, codebook, model, only } = opts;
   const id = codebookId(codebook);
   const done = new Set(
     store.codes.filter((code) => code.codebook === id).map((code) => code.eventId),
   );
   const made: CodeRecord[] = [];
-  for (const item of itemsToCode(store, codebook).filter((each) => !done.has(each.eventId))) {
+  const items = itemsToCode(store, codebook).filter(
+    (each) => !done.has(each.eventId) && (only ? only(each) : true),
+  );
+  for (const item of items) {
     const judged = await judge({
       model,
       criteria: codebook,

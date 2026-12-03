@@ -2,7 +2,7 @@ import type { ActorKind, CommonClass, RecordEvent } from "@long-commons/contract
 import { expect, test } from "vitest";
 import type { LinesFile } from "../plan/schema.ts";
 import type { WorldRecord } from "../store.ts";
-import { compareNorms, normRows, normsCsv } from "./norms.ts";
+import { compareNorms, normRows, normsCsv, peopleOn } from "./norms.ts";
 import { persistence } from "./persistence.ts";
 
 const LINES: LinesFile = {
@@ -272,4 +272,50 @@ test("with codes, people's own words count by their code, and the lines decide o
   expect(one).toMatchObject({ coder: "model:norms@1", offenses: 1, objectionsWritten: 1 });
   const [plain] = normRows(world("few-s1", "w1"), events, LINES, 4);
   expect(plain).toMatchObject({ coder: "known-lines", offenses: 0, objectionsWritten: 1 });
+});
+
+test("a human world counts people from the day they joined until they withdrew", () => {
+  const human = world("few-h1", "w1", {
+    mode: "human",
+    simulated: false,
+    standIns: 0,
+    closesAt: "2027-01-07T00:00:00.000Z",
+  });
+  // p3 joined on day 1 and withdrew on day 3: their join left the record with them.
+  const events = [
+    act("p1", "participant", "member.joined", "join", 1),
+    act("p2", "participant", "member.joined", "join", 2),
+    act("p3", "participant", "member.withdrawn", "withdraw", 3),
+  ];
+  const people = peopleOn(human, [], events);
+  expect([1, 2, 3].map(people)).toEqual([2, 3, 2]);
+});
+
+test("a simulated world counts its stand-ins every day", () => {
+  const sim = world("few-s1", "w1");
+  const members = [0, 1, 2].map((index) => ({
+    worldId: "w1",
+    seatId: `s${index}`,
+    pseudonym: `p${index}`,
+    username: `u${index}`,
+    kind: "stand-in" as const,
+    index,
+    persona: "x",
+    mandate: null,
+  }));
+  expect([1, 2].map(peopleOn(sim, members, []))).toEqual([3, 3]);
+});
+
+test("the norms rows of a human world have rates", () => {
+  const human = world("few-h1", "w1", { mode: "human", simulated: false, standIns: 0 });
+  const events = [
+    act("p1", "participant", "member.joined", "join", 1),
+    act("p2", "participant", "member.joined", "join", 1),
+    act("p1", "participant", "post", "write", 1, {
+      ...post("o1"),
+      payload: { text: "Offense one." },
+    }),
+  ];
+  const [day1] = normRows(human, events, LINES, peopleOn(human, [], events));
+  expect(day1).toMatchObject({ people: 2, offenses: 1, offenseRate: 0.5 });
 });

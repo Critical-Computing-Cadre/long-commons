@@ -1,0 +1,40 @@
+# The norms study's pilot: three human worlds, one an arm, for three days. A placeholder with the
+# right shape, for trying the parts on the fake platform. Every number, the codebook, the coder,
+# the checker, the prices and the reviewers are stand-ins: the real ones are the research team's,
+# with the consent and content policy the IRB approves.
+line: norms-tipping-pilot
+community: { platform: truman3, study: commons, version: "commons@1" }
+# When the worlds open, for real. Launch refuses a start that has passed.
+start: "2027-06-01T15:00:00Z"
+seed: 1
+worlds: { size: 15, days: 3, arrivalsCloseHours: 12 }
+arms:
+  none: { residents: 0 }
+  few: { residents: 1 }
+  many: { residents: 3 }
+copies: { simulated: 0, human: 1 }
+residents: { from: residents/objector.yaml, mandate: mandates/object-only-pilot.yaml }
+standIns: { from: stand-ins/people.yaml }
+norms:
+  rules: rules.yaml
+  lines: lines.yaml
+  # People's words are coded as the run goes, and the objectors answer what's coded an offense.
+  codebook: codebooks/norms.yaml
+  coder:
+    { provider: openai-compatible, name: coder-placeholder, baseUrl: "https://example.invalid/v1" }
+# The objectors in the few and many worlds are paused from the start of day 2.
+removal: { arms: [few, many], share: 1, atDay: 2 }
+checker:
+  model:
+    {
+      provider: openai-compatible,
+      name: checker-placeholder,
+      baseUrl: "https://example.invalid/v1",
+    }
+  everyMinutes: 60
+prices:
+  coder-placeholder: { input: 1, output: 2 }
+  checker-placeholder: { input: 1, output: 2 }
+budgets: { world: 10, line: 30 }
+reviewers: [Reviewer one, Reviewer two]
+measures: [participation, refusals, norms, persistence]

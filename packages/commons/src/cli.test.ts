@@ -1330,3 +1330,104 @@ test("budget is refused on a run whose models have no price", async () => {
   expect(result.err).toContain("claude-opus-5-5 has no price in the plan");
   await rm(out, { recursive: true });
 });
+
+const PILOT = join(NORMS, "pilot.yaml");
+
+test("the pilot plan validates, and its table shows three human worlds with removal", async () => {
+  const valid = await run(["validate", PILOT]);
+  expect(valid.code).toBe(0);
+  expect(valid.out).toMatch(/^ok: norms-tipping-pilot, version [0-9a-f]{12}, 3 worlds/);
+  const shown = await run(["table", PILOT]);
+  expect(shown.out).toMatch(/few-h1 .* 2027-06-02T15:00:00.000Z/);
+  expect(shown.out).toMatch(/none-h1 .* -$/m);
+});
+
+test("launch refuses --minds model for objector residents", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-pilot-"));
+  const result = await run(
+    ["launch", PILOT, "--out", out, "--yes", "--service", "--minds", "model", ...REAL],
+    GRANT,
+  );
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("objector residents are played by the objector script");
+  await rm(out, { recursive: true });
+});
+
+test("code uses the plan's coder, and refuses another for its codebook", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-pilot-"));
+  await run(["launch", PILOT, "--out", out, "--yes", "--service", ...REAL], GRANT);
+  const codebook = join(NORMS, "codebooks", "norms.yaml");
+  const plain = await run(["code", out, "--codebook", codebook], GRANT);
+  expect(plain.code).toBe(0);
+  expect(plain.out).toContain("with coder-placeholder");
+  const other = await run(["code", out, "--codebook", codebook, "--model", "script"], GRANT);
+  expect(other.code).toBe(1);
+  expect(other.err).toContain("The plan codes people's words with coder-placeholder");
+  await rm(out, { recursive: true });
+});
+
+test("measure counts a human norms run by the plan's codebook, and refuses another version of it", async () => {
+  const { loadPlan } = await import("./plan/load.ts");
+  const { table } = await import("./plan/table.ts");
+  const { RunStore, writeRun } = await import("./store.ts");
+  const frozen = await loadPlan(PILOT);
+  const store = new RunStore(frozen);
+  const [row] = table(frozen).filter((each) => each.key === "few-h1");
+  if (!row) throw new Error("no row");
+  store.worlds.push({ ...row, worldId: "w1", line: frozen.plan.line, planVersion: frozen.version });
+  const at = (minutes: number) =>
+    new Date(Date.parse(row.opensAt) + minutes * 60_000).toISOString();
+  const base = { cursor: "1", worldId: "w1", wiped: false, payload: {} };
+  store.addEvents(
+    "w1",
+    [
+      {
+        ...base,
+        id: "j1",
+        at: at(1),
+        actor: { pseudonym: "p1", kind: "participant" as const },
+        action: "member.joined",
+        class: "join" as const,
+      },
+      {
+        ...base,
+        id: "e1",
+        at: at(5),
+        actor: { pseudonym: "p1", kind: "participant" as const },
+        action: "post",
+        class: "write" as const,
+        target: { type: "post", id: "post_1" },
+        payload: { text: "You are all awful." },
+      },
+    ],
+    "2",
+  );
+  store.codes.push({
+    worldId: "w1",
+    eventId: "e1",
+    codebook: "norms@1",
+    model: "coder-placeholder",
+    code: "offense",
+    why: "",
+    unclear: false,
+    quotes: ["e1"],
+  });
+  const dir = await mkdtemp(join(tmpdir(), "commons-measure-"));
+  await writeRun(store, dir);
+  const result = await run(["measure", dir]);
+  expect(result.code).toBe(0);
+  const csv = await readFile(join(dir, "measures", "norms.csv"), "utf8");
+  expect(csv).toContain("model:norms@1");
+  const other = join(dir, "norms-v2.yaml");
+  await writeFile(
+    other,
+    (await readFile(join(NORMS, "codebooks", "norms.yaml"), "utf8")).replace(
+      "version: 1",
+      "version: 2",
+    ),
+  );
+  const refused = await run(["measure", dir, "--codebook", other]);
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain("The objectors acted on norms@1");
+  await rm(dir, { recursive: true });
+});
