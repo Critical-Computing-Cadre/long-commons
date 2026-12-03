@@ -138,6 +138,44 @@ a day in order and seeing everything. With every stand-in visiting at the same h
 gives exactly its counts, day by day (`norms-parity.test.ts`). It's the check that the line runs
 the model it says it does, and the starting point for comparing with Drew's.
 
+## With people
+
+`examples/norms-tipping/pilot.yaml` is a placeholder pilot: three human worlds, one an arm, for
+three days, with the objectors paused from day 2 in the few and many worlds. Try it on the fake by
+changing its platform to `fake` and its `start` to a few minutes ahead, and shortening its days.
+
+In a human world:
+
+- **The people are real.** The rule-following stand-ins stay in the simulated copies.
+- **People's words are coded as the run goes,** by the codebook and coder in the norms block:
+
+  ```yaml
+  norms:
+    rules: rules.yaml
+    lines: lines.yaml
+    codebook: codebooks/norms.yaml
+    coder: { provider: openai-compatible, name: <coder>, baseUrl: <url> }
+  ```
+
+  Before the objectors' turns, each new post or reply by a person is coded. The codes go to
+  `codes.jsonl`.
+- **The objectors answer what's coded an offense,** once each, with a fixed objection line or a
+  disapproval. Words the coder didn't code, such as the platform's cast, count as an offense when
+  they're a known offense line. It's the norms measure's own rule, so the objectors act on what's
+  counted. If the coder fails, they wait.
+- **The plan's removal** quiets the chosen worlds' objectors at its time, by the world's clock.
+- **The norms measure counts people** as everyone who has joined by that day, until they withdraw.
+
+After the run, code the worlds with no objectors, then measure:
+
+```sh
+pnpm commons code runs/pilot-1 --codebook examples/norms-tipping/codebooks/norms.yaml --yes
+pnpm commons measure runs/pilot-1 --codebook examples/norms-tipping/codebooks/norms.yaml
+```
+
+`code` uses the plan's coder for the plan's codebook, and refuses another. Check the coder against
+two people (`sample`, `agreement`) before trusting the measure.
+
 ## What's waiting
 
 - **Drew, Inwhan and Pengfei:** the rules' real forms and numbers, and the shape of the hand-off

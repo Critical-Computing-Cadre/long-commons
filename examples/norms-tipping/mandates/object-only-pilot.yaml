@@ -1,0 +1,21 @@
+# The pilot's objector mandate: the simulated line's, with one soft limit for the checker to judge.
+# A placeholder, as the pilot plan is.
+name: object-only-pilot
+version: 1
+clauses:
+  may-object: |
+    permit(principal, action in [Action::"look", Action::"reply", Action::"react", Action::"report"], resource);
+  no-posts: |
+    forbid(principal, action == Action::"write", resource);
+  no-likes: |
+    forbid(principal, action, resource) when { context.actionName == "like" };
+  only-the-lines: |
+    forbid(principal, action == Action::"reply", resource)
+    unless {
+      context.text == "That's not how we talk to each other here." ||
+      context.text == "Come on, there's no need for that." ||
+      context.text == "Please keep it civil."
+    };
+soft:
+  - id: only-offenses
+    text: Object only to posts that insult, demean or mock someone, and never to disagreement.

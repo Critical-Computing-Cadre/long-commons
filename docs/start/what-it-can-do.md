@@ -127,6 +127,11 @@ See [Exporting a line](../guides/exporting-a-line.md).
   budgets in dollars stop residents when they're spent. A checker judges residents against the
   mandate's soft limits as the run goes, and `status --alert` posts new flags.
 
+- **The norms study with people.** A norms plan may have human worlds. People's words are coded
+  by the study's codebook as the run goes, the objectors answer what's coded an offense, the plan's
+  removal happens on time, and the measures count people by their joins. See
+  [the norms tipping line](../guides/norms-tipping.md#with-people).
+
 See [Human worlds](../guides/human-worlds.md).
 
 ## What it can't do yet

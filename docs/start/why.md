@@ -80,6 +80,10 @@ keeps its own clear model.
 
 ## Runs with people
 
+- [ADR 26](../adr/0026-the-norms-study-with-people.md): **people's words coded by the study's
+  codebook as the run goes, and the objectors answering by those codes,** by the same rule the
+  norms measure counts with, so what residents did and what's measured can't drift apart.
+
 - [ADR 25](../adr/0025-safety-while-it-runs.md): **switches and budgets read before every turn,
   and a checker during the run,** so a person can quiet a resident, a world or the line at once,
   spend can't run on unseen, and a flag reaches someone while the world is still going. Budgets

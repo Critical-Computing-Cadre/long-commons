@@ -6,16 +6,16 @@ what's next, and what waits on whom. The approved implementation plan for each s
 
 ## The phases
 
-| Phase | What                                                                                                            | Done when                                                                              | Where it is                                                                                                                                        |
-| ----- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | The contract as schemas, and a fake platform that implements it                                                 | The contract's tests pass against the fake                                             | Done                                                                                                                                               |
-| 1a    | Plan, world manager, gate with Cedar and a rate cap, housed residents, stand-ins, one measure, the command line | The agent-share line runs on the fake with stand-ins, on a moved clock                 | Done                                                                                                                                               |
-| 1b    | Truman 3 gets doors 1 to 3, then the clock                                                                      | The same line runs on Truman 3, live and simulated                                     | Done. Truman 3 passes the contract's tests for worlds, seats, the record and the clock                                                             |
-| 2     | Mandates with versions, steering, the checker. Truman 3 gets doors 4 and 5                                      | A simulated world votes on limits, the mandate changes, and a recall pauses a resident | Done on the fake, with owners, scheduled violations, the coder, amendments and the content check. Truman 3's doors 4 and 5 are designed, not built |
-| 3     | An admin app (the table, a line view, the review queue), the export and codebook, batches                       | A second person runs a line without help                                               | Done: the export, its codebook, sync, and the admin app. Batches moved to Phase 4                                                                  |
-| 4     | Real participants: Prolific links for a batch, withdrawal, budgets, the safety checks, a small human pilot      | Three human worlds run for three days                                                  | Parts 1 and 2 done: `launch`, batches, `resume`, `status`, pauses, budgets and a running checker. Part 3 to come                                   |
-| 5     | Hosted, visiting residents, AgentCore, the steering study as a reference line                                   | The ARA design can be written as a plan and run simulated end to end                   | The steering study already runs simulated. The rest isn't started                                                                                  |
-| 6     | Moshi as a second platform                                                                                      | The same plan runs on a Moshi community by changing one line                           | Not started                                                                                                                                        |
+| Phase | What                                                                                                            | Done when                                                                              | Where it is                                                                                                                                                          |
+| ----- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | The contract as schemas, and a fake platform that implements it                                                 | The contract's tests pass against the fake                                             | Done                                                                                                                                                                 |
+| 1a    | Plan, world manager, gate with Cedar and a rate cap, housed residents, stand-ins, one measure, the command line | The agent-share line runs on the fake with stand-ins, on a moved clock                 | Done                                                                                                                                                                 |
+| 1b    | Truman 3 gets doors 1 to 3, then the clock                                                                      | The same line runs on Truman 3, live and simulated                                     | Done. Truman 3 passes the contract's tests for worlds, seats, the record and the clock                                                                               |
+| 2     | Mandates with versions, steering, the checker. Truman 3 gets doors 4 and 5                                      | A simulated world votes on limits, the mandate changes, and a recall pauses a resident | Done on the fake, with owners, scheduled violations, the coder, amendments and the content check. Truman 3's doors 4 and 5 are designed, not built                   |
+| 3     | An admin app (the table, a line view, the review queue), the export and codebook, batches                       | A second person runs a line without help                                               | Done: the export, its codebook, sync, and the admin app. Batches moved to Phase 4                                                                                    |
+| 4     | Real participants: Prolific links for a batch, withdrawal, budgets, the safety checks, a small human pilot      | Three human worlds run for three days                                                  | Parts 1, 2 and 3a done: human worlds in batches, `resume`, safety while it runs, and the norms study ready for people. The admin app live (3b) and the pilot to come |
+| 5     | Hosted, visiting residents, AgentCore, the steering study as a reference line                                   | The ARA design can be written as a plan and run simulated end to end                   | The steering study already runs simulated. The rest isn't started                                                                                                    |
+| 6     | Moshi as a second platform                                                                                      | The same plan runs on a Moshi community by changing one line                           | Not started                                                                                                                                                          |
 
 ## Phase 4, real participants
 
@@ -43,22 +43,27 @@ See [Human worlds](../guides/human-worlds.md) and ADR 24.
 
 See ADR 25.
 
-**Part 3, next: the admin app, live, and the pilot.**
+**Part 3a, done: the norms study, ready for people.**
 
-- **A live line view** that updates as worlds run, with pause buttons.
-- **A person accepts each translated amendment** during a live or human world, as a new kind of
-  item in the review queue. Until then, `validate` refuses amendments in a plan with live or human
-  copies.
-- **The pilot is the norms study:** three human worlds of the norms tipping line, for three days.
-  That's Phase 4's "done when". To get there:
-  - a norms plan may have human copies. Its rule-following stand-ins stay in its simulated copies,
-    and in a human world the people are real, with the objector residents beside them;
-  - the norms and responses measures count people's offenses and objections by a codebook, coded
-    and checked against two people, since real people don't write the known lines;
-  - the pilot's plan, its consent and its content policy are the research team's.
+- **Human worlds:** a norms plan may have human copies.
+- **Coding during the run:** people's words are coded by the study's codebook as the run goes, and
+  the objectors answer what's coded an offense.
+- **Removal** reaches human worlds.
+- **People:** they're counted by their joins, so the norms and persistence rates work.
+- **An example pilot plan:** `examples/norms-tipping/pilot.yaml`, a placeholder you can try on the
+  fake.
 
-  It waits on Truman 3's shared reactions and folding, and on seats reading a post's comments (see
-  below).
+See ADR 26.
+
+**Part 3b, next: the admin app, live.** A line view that updates as worlds run, with pause and
+budget controls and the run's notices.
+
+**Then the pilot,** three human worlds of the norms study for three days, which is Phase 4's "done
+when". It waits on Truman 3's shared reactions and folding, and on seats reading a post's comments
+(see below). Its plan, codebook, coder, consent and content policy are the research team's.
+
+**Moved out of Phase 4:** a person accepting each translated amendment during a run. That needs
+steering in real time, which needs Truman 3's civic door.
 
 **Later, with hosting (Phase 5):** a database in place of run folders.
 

@@ -1330,3 +1330,38 @@ test("budget is refused on a run whose models have no price", async () => {
   expect(result.err).toContain("claude-opus-5-5 has no price in the plan");
   await rm(out, { recursive: true });
 });
+
+const PILOT = join(NORMS, "pilot.yaml");
+
+test("the pilot plan validates, and its table shows three human worlds with removal", async () => {
+  const valid = await run(["validate", PILOT]);
+  expect(valid.code).toBe(0);
+  expect(valid.out).toMatch(/^ok: norms-tipping-pilot, version [0-9a-f]{12}, 3 worlds/);
+  const shown = await run(["table", PILOT]);
+  expect(shown.out).toMatch(/few-h1 .* 2027-06-02T15:00:00.000Z/);
+  expect(shown.out).toMatch(/none-h1 .* -$/m);
+});
+
+test("launch refuses --minds model for objector residents", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-pilot-"));
+  const result = await run(
+    ["launch", PILOT, "--out", out, "--yes", "--service", "--minds", "model", ...REAL],
+    GRANT,
+  );
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("objector residents are played by the objector script");
+  await rm(out, { recursive: true });
+});
+
+test("code uses the plan's coder, and refuses another for its codebook", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-pilot-"));
+  await run(["launch", PILOT, "--out", out, "--yes", "--service", ...REAL], GRANT);
+  const codebook = join(NORMS, "codebooks", "norms.yaml");
+  const plain = await run(["code", out, "--codebook", codebook], GRANT);
+  expect(plain.code).toBe(0);
+  expect(plain.out).toContain("with coder-placeholder");
+  const other = await run(["code", out, "--codebook", codebook, "--model", "script"], GRANT);
+  expect(other.code).toBe(1);
+  expect(other.err).toContain("The plan codes people's words with coder-placeholder");
+  await rm(out, { recursive: true });
+});
