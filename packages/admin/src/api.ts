@@ -1,5 +1,7 @@
 import type {
+  ControlRequest,
   LineRow,
+  LiveView,
   MandateVersion,
   PlanAnswer,
   ReviewQueue,
@@ -7,8 +9,10 @@ import type {
 } from "@long-commons/commons/admin-types";
 
 export type {
+  ControlRequest,
   Decision,
   LineRow,
+  LiveView,
   MandateVersion,
   PlanAnswer,
   ReviewItem,
@@ -58,6 +62,13 @@ export const api = {
       body: JSON.stringify({ item, ...decision }),
     }),
   plan: (path: string) => call<PlanAnswer>(`/api/plans?path=${encodeURIComponent(path)}`),
+  live: (name: string) => call<LiveView>(`${run(name)}/live`),
+  control: (name: string, change: ControlRequest) =>
+    call<LiveView>(`${run(name)}/controls`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(change),
+    }),
 };
 
 const REVIEWER = "long-commons.reviewer";

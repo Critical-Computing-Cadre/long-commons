@@ -6,6 +6,10 @@ import { loadPlan, PlanProblems } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
 import { warnings } from "../plan/warnings.ts";
 import { readRun } from "../store.ts";
+import { controlProblem } from "../worlds/checks.ts";
+import { changeControls } from "../worlds/controls.ts";
+import { readState } from "../worlds/state.ts";
+import { liveView } from "./live.ts";
 import { decide, reviewQueue } from "./review.ts";
 import type { RunSummary } from "./types.ts";
 import { lineView, mandateHistory, runSummary } from "./views.ts";
@@ -29,6 +33,16 @@ const Decision = z.strictObject({
   item: z.string().min(1).max(500),
   decision: z.enum(["upheld", "overturned"]),
   note: z.string().max(2000).default(""),
+  by: z.string().trim().min(1).max(100),
+});
+
+/** A change to a run's switches, as the page sends it. */
+const Control = z.strictObject({
+  what: z.enum(["pause", "unpause", "budget"]),
+  level: z.enum(["line", "world", "resident"]),
+  target: z.string().max(200),
+  dollars: z.number().optional(),
+  why: z.string().max(500).default(""),
   by: z.string().trim().min(1).max(100),
 });
 
@@ -58,11 +72,11 @@ export function createAdminApp(opts: {
     // first, and from no other site.
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
       if (!(c.req.header("content-type") ?? "").startsWith("application/json")) {
-        return c.json({ error: "Send a decision as JSON." }, 415);
+        return c.json({ error: "Send it as JSON." }, 415);
       }
       const origin = c.req.header("origin");
       if (origin !== undefined && origin !== `http://${host}`) {
-        return c.json({ error: "A decision can only come from this app." }, 403);
+        return c.json({ error: "A change can only come from this app." }, 403);
       }
     }
     await next();
@@ -127,6 +141,52 @@ export function createAdminApp(opts: {
       return c.json({ error: error instanceof Error ? error.message : String(error) }, 404);
     }
     return c.json(reviewQueue(found.store));
+  });
+
+  /** A live or launched run as it goes. A run without `state.json` has none. */
+  const liveDir = async (name: string) => {
+    const dir = await runDir(name);
+    if (!dir) return null;
+    const there = await stat(join(dir, "state.json")).catch(() => null);
+    return there?.isFile() ? dir : null;
+  };
+
+  app.get("/api/runs/:run/live", async (c) => {
+    const dir = await liveDir(c.req.param("run"));
+    return dir ? c.json(await liveView(dir, now())) : c.notFound();
+  });
+
+  app.post("/api/runs/:run/controls", async (c) => {
+    const dir = await liveDir(c.req.param("run"));
+    if (!dir) return c.notFound();
+    const parsed = Control.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json(
+        { error: "A change is a pause, an unpause or a budget, for a target, by someone." },
+        400,
+      );
+    }
+    const change = parsed.data;
+    const store = await readRun(dir);
+    const problem = controlProblem(store.frozen, await readState(dir), {
+      what: change.what,
+      level: change.level,
+      target: change.target,
+      ...(change.dollars !== undefined ? { dollars: change.dollars } : {}),
+    });
+    if (problem !== null) return c.json({ error: problem }, 400);
+    await changeControls(dir, {
+      at: now().toISOString(),
+      by: change.by,
+      why: change.why,
+      what: change.what,
+      level: change.level,
+      target: change.level === "line" ? "" : change.target,
+      ...(change.what === "budget" && change.dollars !== undefined
+        ? { dollars: change.dollars }
+        : {}),
+    });
+    return c.json(await liveView(dir, now()));
   });
 
   app.get("/api/plans", async (c) => {

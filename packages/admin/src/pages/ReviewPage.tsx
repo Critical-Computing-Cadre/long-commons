@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, type ReviewItem, reviewerName, setReviewerName } from "../api.ts";
+import { EVERY_MS, useLive } from "../components/Live.tsx";
 import { Notice, Title } from "../components/Shell.tsx";
 
 type Decide = (item: string, decision: "upheld" | "overturned", note: string) => void;
@@ -148,7 +149,13 @@ function WhoAreYou({ onName }: { onName: (name: string) => void }) {
 export function ReviewPage({ run }: { run: string }) {
   const client = useQueryClient();
   const [reviewer, setReviewer] = useState(reviewerName());
-  const queue = useQuery({ queryKey: ["review", run], queryFn: () => api.review(run) });
+  const live = useLive(run);
+  const queue = useQuery({
+    queryKey: ["review", run],
+    queryFn: () => api.review(run),
+    refetchInterval:
+      !live.data?.finished && !(live.isError && live.data === undefined) ? EVERY_MS : false,
+  });
   const decide = useMutation({
     mutationFn: (args: { item: string; decision: "upheld" | "overturned"; note: string }) =>
       api.decide(run, args.item, { decision: args.decision, note: args.note, by: reviewer }),
