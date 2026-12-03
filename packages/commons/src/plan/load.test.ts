@@ -602,3 +602,64 @@ test("the checker must be of another family than the residents", async () => {
     /plan: checker: .*claude-haiku-5-5.* same family .*claude-opus-5-5/,
   );
 });
+
+/** The norms example as human worlds, with a codebook and a coder unless told otherwise. */
+async function normsHuman(withCoder = true): Promise<string> {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text
+      .replace("copies: { simulated: 4 }", "copies: { simulated: 2, human: 2 }")
+      .replace(
+        "norms: { rules: rules.yaml, lines: lines.yaml }",
+        withCoder
+          ? 'norms:\n  rules: rules.yaml\n  lines: lines.yaml\n  codebook: codebooks/norms.yaml\n  coder: { provider: openai-compatible, name: coder-1, baseUrl: "http://x" }'
+          : "norms: { rules: rules.yaml, lines: lines.yaml }",
+      ),
+  );
+  return dir;
+}
+
+test("a norms plan may have human copies, with a codebook and a coder", async () => {
+  const frozen = await loadPlan(join(await normsHuman(), "plan.yaml"));
+  expect(frozen.codebook?.name).toBe("norms");
+  expect(frozen.plan.norms?.coder?.name).toBe("coder-1");
+  const human = table(frozen).filter((row) => row.mode === "human");
+  expect(human.every((row) => row.standIns === 0)).toBe(true);
+});
+
+test("a norms plan with human copies needs a codebook and a coder", async () => {
+  const problems = await problemsOf(join(await normsHuman(false), "plan.yaml"));
+  expect(problems).toContain(
+    "plan: norms.codebook: in a human world people's words are coded as the run goes, so a norms plan with human copies needs a codebook.",
+  );
+  expect(problems).toContain(
+    "plan: norms.coder: a norms plan with human copies needs a coder, the model that codes people's words.",
+  );
+});
+
+test("the norms codebook must code people's writing, with offense and objection", async () => {
+  const dir = await normsHuman();
+  await edit(join(dir, "codebooks/norms.yaml"), (text) =>
+    text
+      .replace("unit: people-writing", "unit: replies-to-violations")
+      .replace("id: objection", "id: protest"),
+  );
+  const problems = (await problemsOf(join(dir, "plan.yaml"))).join("\n");
+  expect(problems).toContain("norms.codebook: its unit has to be people-writing");
+  expect(problems).toContain("norms.codebook: it needs the categories offense and objection");
+});
+
+test("a norms plan without the new fields keeps its version", async () => {
+  expect((await loadPlan(NORMS_PLAN)).version).toBe("4d4514604a97");
+});
+
+test("live copies of a norms line are still refused", async () => {
+  const dir = await copyOfExample(NORMS);
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace(
+      "copies: { simulated: 4 }",
+      "copies: { simulated: 4, live: 1 }\nlive: { minutes: 30, arrivalsCloseMinutes: 10, turnEveryMinutes: 5 }",
+    ),
+  );
+  expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(/norms: .*live/);
+});

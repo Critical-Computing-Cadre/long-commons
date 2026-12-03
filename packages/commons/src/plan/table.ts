@@ -86,7 +86,7 @@ export function table(frozen: FrozenPlan): WorldRow[] {
   // In an arm under removal, a share of its worlds pause their residents, spread evenly by copy.
   const { removal } = plan;
   for (const row of rows) {
-    if (!removal || !row.simulated || !removal.arms.includes(row.arm)) continue;
+    if (!removal || row.mode === "live" || !removal.arms.includes(row.arm)) continue;
     const { share, atDay } = removal;
     if (Math.ceil(row.copy * share) > Math.ceil((row.copy - 1) * share)) {
       row.pauseResidentsAt = new Date(

@@ -6,6 +6,7 @@ import { parse } from "yaml";
 import type { z } from "zod";
 import { ContentPolicyFile } from "../gate/content.ts";
 import { cedarEngine } from "../gate/policy.ts";
+import { CodebookFile } from "../judge/codebook.ts";
 import { family } from "../judge/judge.ts";
 import { checkMenu, MenuFile } from "../mandates/menu.ts";
 import { ViolationsFile } from "../violations/schedule.ts";
@@ -24,6 +25,8 @@ export interface FrozenPlan {
   violations: ViolationsFile | null;
   /** The rules its stand-ins follow, for a norms line. */
   rules: RulesFile | null;
+  /** For a norms line with human worlds: the codebook people's words are coded by. */
+  codebook?: CodebookFile;
   /** What tells an offense from an objection, for a norms line. */
   lines: LinesFile | null;
   /** What a resident may never write, for a plan with a content check. */
@@ -92,6 +95,7 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
           ...(rules ? [rules] : []),
           ...(lines ? [lines] : []),
           ...(parts.contentPolicy ? [parts.contentPolicy] : []),
+          ...(parts.codebook ? [parts.codebook] : []),
         ]),
       ),
     )
@@ -179,6 +183,36 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     linesAt === undefined
       ? null
       : await readInto(beside(linesAt), `lines (${linesAt})`, LinesFile, problems);
+  const codebookAt = plan.norms?.codebook;
+  const codebook =
+    codebookAt === undefined
+      ? undefined
+      : await readInto(beside(codebookAt), `codebook (${codebookAt})`, CodebookFile, problems);
+  if (plan.norms && plan.copies.human > 0) {
+    if (codebookAt === undefined) {
+      problems.push(
+        "plan: norms.codebook: in a human world people's words are coded as the run goes, so a norms plan with human copies needs a codebook.",
+      );
+    }
+    if (!plan.norms.coder) {
+      problems.push(
+        "plan: norms.coder: a norms plan with human copies needs a coder, the model that codes people's words.",
+      );
+    }
+  }
+  if (codebook) {
+    if (codebook.unit !== "people-writing") {
+      problems.push(
+        `plan: norms.codebook: its unit has to be people-writing, and ${codebook.name} codes ${codebook.unit}.`,
+      );
+    }
+    const ids = new Set(codebook.categories.map((category) => category.id));
+    if (!ids.has("offense") || !ids.has("objection")) {
+      problems.push(
+        `plan: norms.codebook: it needs the categories offense and objection, and ${codebook.name} has ${[...ids].join(", ")}.`,
+      );
+    }
+  }
   const policyAt = plan.residents.contentCheck?.policy;
   const contentPolicy =
     policyAt === undefined
@@ -193,6 +227,7 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     ...partsProblems({ plan, residents, mandate, menu, standIns, violations, rules, lines }),
   );
   if (policyAt !== undefined && contentPolicy === undefined) throw new PlanProblems(problems);
+  if (codebookAt !== undefined && codebook === undefined) throw new PlanProblems(problems);
   if (
     !residents ||
     mandate === undefined ||
@@ -215,6 +250,7 @@ export async function loadPlan(path: string): Promise<FrozenPlan> {
     rules,
     lines,
     ...(contentPolicy ? { contentPolicy } : {}),
+    ...(codebook ? { codebook } : {}),
   };
   return { ...parts, version: versionOf(parts) };
 }
@@ -238,9 +274,9 @@ function normsProblems(
       "plan: measures: persistence needs a removal block: which residents are paused, and when.",
     );
   }
-  if (plan.norms && (plan.copies.human > 0 || plan.copies.live > 0)) {
+  if (plan.norms && plan.copies.live > 0) {
     problems.push(
-      "plan: norms: stand-ins that follow rules are only seated in simulated worlds, and this plan has live or human copies.",
+      "plan: norms: a norms line runs simulated and human worlds, and this plan has live copies.",
     );
   }
   if (rules) {
@@ -275,9 +311,9 @@ function removalProblems(plan: Plan): string[] {
       `plan: removal.atDay: a world lasts ${plan.worlds.days} days, so day ${removal.atDay} never comes.`,
     );
   }
-  if (plan.copies.human > 0 || plan.copies.live > 0) {
+  if (plan.copies.live > 0) {
     problems.push(
-      "plan: removal: residents are paused from the plan only in simulated worlds, and this plan has live or human copies.",
+      "plan: removal: residents are paused from the plan in simulated and human worlds, and this plan has live copies.",
     );
   }
   return problems;
@@ -332,6 +368,7 @@ function safetyProblems(parts: Parts): string[] {
       residents?.model?.name,
       plan.residents.contentCheck?.model?.name,
       checker?.name,
+      plan.copies.human > 0 ? plan.norms?.coder?.name : undefined,
     ].filter((name): name is string => name !== undefined);
     for (const name of [...new Set(named)]) {
       if (!plan.prices?.[name]) {

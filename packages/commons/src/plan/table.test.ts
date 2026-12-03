@@ -185,3 +185,18 @@ test("the table shows each human world's batch", async () => {
   expect(cell("few-h3")).toBe("2");
   expect(cell("few-s1")).toBe("-");
 });
+
+test("removal pauses human worlds too, by their own opening", async () => {
+  const frozen = await loadPlan(NORMS_PLAN);
+  frozen.plan.copies = { simulated: 0, live: 0, human: 2 };
+  frozen.plan.batches = 2;
+  frozen.plan.batchEveryHours = 24;
+  const rows = table(frozen).filter((row) => row.arm === "few");
+  // Half of few's worlds are paused: copy 1, in batch 1.
+  const paused = rows.filter((row) => row.pauseResidentsAt !== undefined);
+  expect(paused.map((row) => row.key)).toEqual(["few-h1"]);
+  const [row] = paused;
+  expect(Date.parse(row?.pauseResidentsAt ?? "") - Date.parse(row?.opensAt ?? "")).toBe(
+    2 * 24 * HOUR,
+  );
+});

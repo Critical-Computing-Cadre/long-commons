@@ -162,7 +162,16 @@ export const Plan = z
       })
       .optional(),
     /** Rules its stand-ins follow, and the lines that tell an offense from an objection. */
-    norms: z.strictObject({ rules: z.string().min(1), lines: z.string().min(1) }).optional(),
+    norms: z
+      .strictObject({
+        rules: z.string().min(1),
+        lines: z.string().min(1),
+        /** For human worlds: the codebook people's words are coded by as the run goes. */
+        codebook: z.string().min(1).optional(),
+        /** For human worlds: the model that codes them. */
+        coder: ModelRef.optional(),
+      })
+      .optional(),
     /**
      * Whose words an export of this line may carry, as the study's consent allows. Stand-ins',
      * residents' and the cast's are the line's own. People's go in only with `all`.

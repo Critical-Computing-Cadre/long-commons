@@ -678,6 +678,8 @@ function pricesMissing(
       names.push(plan.residents.contentCheck.model.name);
     }
     if (plan.checker) names.push(plan.checker.model.name);
+    // The coder codes people's words during a norms line's human worlds.
+    if (plan.norms?.coder && plan.copies.human > 0) names.push(plan.norms.coder.name);
     return unpriced(names, plan.prices);
   }
 }
