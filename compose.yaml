@@ -1,0 +1,21 @@
+# Postgres for developing and testing the Long Commons. The credentials are for this machine only,
+# and the port is bound to 127.0.0.1 so other computers can't reach it.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: commons
+      POSTGRES_PASSWORD: commons
+      POSTGRES_DB: commons
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commons -d commons"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres-data:
