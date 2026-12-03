@@ -20,6 +20,8 @@ export interface WorldRow {
   standIns: number;
   /** When its residents are paused, for a world under the plan's removal. */
   pauseResidentsAt?: string;
+  /** For a human world: which batch of recruitment it's in, from 1. Other worlds are in none. */
+  batch?: number;
   /** A live world's times are empty until it's run: it opens a little after the run starts. */
   opensAt: string;
   arrivalsCloseAt: string;
@@ -34,12 +36,14 @@ const LETTER = { simulated: "s", live: "l", human: "h" } as const;
 /** Every world of a plan: arms in the file's order, and in each arm simulated, then live, then human. */
 export function table(frozen: FrozenPlan): WorldRow[] {
   const { plan } = frozen;
-  const opens = Date.parse(plan.start);
-  const times = {
+  const timesFrom = (opens: number) => ({
     opensAt: new Date(opens).toISOString(),
     arrivalsCloseAt: new Date(opens + plan.worlds.arrivalsCloseHours * HOUR).toISOString(),
     closesAt: new Date(opens + plan.worlds.days * 24 * HOUR).toISOString(),
-  };
+  });
+  const times = timesFrom(Date.parse(plan.start));
+  /** A human copy's batch: as even a share of each arm's copies as the batches allow. */
+  const batchOf = (copy: number) => Math.ceil((copy * plan.batches) / plan.copies.human);
   const rows: WorldRow[] = [];
   const delay = (plan.steering?.owners?.pairDelayHours ?? 0) * HOUR;
   const later = (time: string) => new Date(Date.parse(time) + delay).toISOString();
@@ -57,6 +61,15 @@ export function table(frozen: FrozenPlan): WorldRow[] {
           steering,
           standIns: mode === "simulated" ? plan.worlds.size : 0,
           ...(mode === "live" ? { opensAt: "", arrivalsCloseAt: "", closesAt: "" } : times),
+          // Batch n opens batchEveryHours after batch n - 1, the first at the plan's start.
+          ...(mode === "human"
+            ? {
+                batch: batchOf(copy),
+                ...timesFrom(
+                  Date.parse(plan.start) + (batchOf(copy) - 1) * plan.batchEveryHours * HOUR,
+                ),
+              }
+            : {}),
           // A simulated world its owners steer follows the world with the same number in its pair.
           ...(pairedWith !== undefined && mode === "simulated"
             ? {
@@ -96,6 +109,7 @@ export function formatTable(rows: WorldRow[]): string {
       "people",
       "residents",
       "values",
+      "batch",
       "opens",
       "closes",
       ...(pauses ? ["pauses"] : []),
@@ -109,6 +123,7 @@ export function formatTable(rows: WorldRow[]): string {
       Object.entries(row.values)
         .map(([name, value]) => `${name}=${value}`)
         .join(" ") || "-",
+      row.batch === undefined ? "-" : String(row.batch),
       row.opensAt || "when run",
       row.closesAt || "when run",
       ...(pauses ? [row.pauseResidentsAt ?? "-"] : []),

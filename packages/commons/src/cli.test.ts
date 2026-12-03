@@ -17,10 +17,19 @@ import {
 /** For a test that runs a whole line: seconds on a laptop, and more on a busy CI machine. */
 const LINE = 30_000;
 
-async function run(argv: string[], env: Record<string, string | undefined> = {}) {
+async function run(
+  argv: string[],
+  env: Record<string, string | undefined> = {},
+  fetch?: typeof globalThis.fetch,
+) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await main(argv, { out: (s) => out.push(s), err: (s) => err.push(s), env });
+  const code = await main(argv, {
+    out: (s) => out.push(s),
+    err: (s) => err.push(s),
+    env,
+    ...(fetch ? { fetch } : {}),
+  });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
@@ -43,7 +52,7 @@ test("validate lists every problem of a bad plan, and exits 1", async () => {
   await rm(dir, { recursive: true });
 });
 
-test("validate warns that human worlds aren't built", async () => {
+test("validate warns that residents would face people with nothing reading their lines", async () => {
   const dir = await copyOfExample();
   await edit(join(dir, "plan.yaml"), (text) =>
     text.replace("{ simulated: 2 }", "{ simulated: 2, human: 1 }"),
@@ -887,7 +896,7 @@ test("live refuses a scripted content check, which would pass every line people 
     "script",
   ]);
   expect(result.code).toBe(1);
-  expect(result.err).toContain("A live world faces people");
+  expect(result.err).toContain("A live or human world faces people");
   await rm(out, { recursive: true });
   await rm(dir, { recursive: true });
 });
@@ -986,5 +995,242 @@ test("admin serves the runs under a folder on this computer, until it's stopped"
   const missing = await run(["admin", "--runs", join(dir, "nowhere")]);
   expect(missing.code).toBe(1);
   expect(missing.err).toContain("isn't a folder");
+  await rm(dir, { recursive: true });
+});
+
+/**
+ * The example as human worlds on a real platform, in two batches, with a start a year from now.
+ * Nothing here reaches the platform: the tests stop before a run would.
+ */
+async function humanExample(): Promise<string> {
+  const dir = await copyOfExample();
+  const start = new Date(Date.now() + 365 * 86_400_000).toISOString();
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text
+      .replace("platform: fake", "platform: truman3")
+      .replace('start: "2027-01-04T00:00:00Z"', `start: "${start}"`)
+      .replace(
+        "copies: { simulated: 2 }",
+        "copies: { simulated: 1, human: 2 }\nbatches: 2\nbatchEveryHours: 48",
+      ),
+  );
+  return dir;
+}
+
+test("launch without --yes prints the human table and makes nothing", async () => {
+  const dir = await humanExample();
+  const out = await mkdtemp(join(tmpdir(), "commons-launch-"));
+  const result = await run(["launch", join(dir, "plan.yaml"), "--out", out]);
+  expect(result.code).toBe(0);
+  expect(result.out).toMatch(/batch/);
+  expect(result.out).toContain("few-h2");
+  expect(result.out).not.toContain("few-s1");
+  expect(result.out).toContain("Read the table. To launch it, run this again with --yes.");
+  expect(await readdir(out)).toEqual([]);
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
+});
+
+test("launch refuses a plan with no human worlds", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-launch-"));
+  const result = await run(["launch", EXAMPLE_PLAN, "--out", out, "--yes"]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("This plan has no human worlds");
+  await rm(out, { recursive: true });
+});
+
+test("launch refuses a scripted content check", async () => {
+  const dir = await humanExample();
+  await writeFile(join(dir, "content-policy.yaml"), "name: p\nversion: 1\nrules: [No insults.]\n");
+  await edit(join(dir, "plan.yaml"), (text) =>
+    text.replace(
+      /residents: \{ from: (\S+), mandate: (\S+) \}/,
+      "residents: { from: $1, mandate: $2, contentCheck: { policy: content-policy.yaml } }",
+    ),
+  );
+  const out = await mkdtemp(join(tmpdir(), "commons-launch-"));
+  const result = await run([
+    "launch",
+    join(dir, "plan.yaml"),
+    "--out",
+    out,
+    "--yes",
+    "--content-check",
+    "script",
+  ]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("faces people");
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
+});
+
+test("launch --service writes the run's state, makes nothing, and prints a unit that resumes it", async () => {
+  const dir = await humanExample();
+  const out = await mkdtemp(join(tmpdir(), "commons-launch-"));
+  const result = await run(["launch", join(dir, "plan.yaml"), "--out", out, "--yes", "--service"]);
+  expect(result.code).toBe(0);
+  expect(result.out).toMatch(/ExecStart=.* resume \S*commons-launch-\S+/);
+  expect(result.out).toContain("RestartPreventExitStatus=3");
+  expect(result.out).toContain("systemctl enable --now");
+  const state = JSON.parse(await readFile(join(out, "state.json"), "utf8"));
+  expect(state.worlds).toEqual({});
+  expect(state.batches).toHaveLength(2);
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
+});
+
+test("resume with both --made and --made-nothing is refused", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-resume-"));
+  const result = await run(["resume", out, "--made", "x", "--made-nothing"]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("--made or --made-nothing, not both");
+  await rm(out, { recursive: true });
+});
+
+test("resume of a folder with no state.json says it isn't a run made by launch or live", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-resume-"));
+  const result = await run(["resume", out]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("isn't a run made by launch or live");
+  await rm(out, { recursive: true });
+});
+
+/** Where a real platform would be, and its grant. Nothing is sent there in these tests. */
+const REAL = ["--platform-url", "http://127.0.0.1:9"];
+const GRANT = { COMMONS_GRANT: "g", ANTHROPIC_API_KEY: "k" };
+
+/** A launched run's folder, with what was being made when it stopped. */
+async function stoppedWhileMaking(): Promise<string> {
+  const dir = await humanExample();
+  const out = await mkdtemp(join(tmpdir(), "commons-resume-"));
+  await run(["launch", join(dir, "plan.yaml"), "--out", out, "--yes", "--service"]);
+  const state = JSON.parse(await readFile(join(out, "state.json"), "utf8"));
+  state.making = { what: "seat", key: "few-h1", index: 1 };
+  await writeFile(join(out, "state.json"), JSON.stringify(state));
+  await rm(dir, { recursive: true });
+  return out;
+}
+
+test("resume that needs a person exits 3, and says what to look for", async () => {
+  const out = await stoppedWhileMaking();
+  const result = await run(["resume", out, ...REAL], GRANT);
+  expect(result.code).toBe(3);
+  expect(result.err).toMatch(/few-h1 resident 2/);
+  await rm(out, { recursive: true });
+});
+
+test("status of a finished run exits 0 and alerts nobody; of one waiting, exits 1 and alerts", async () => {
+  const posts: string[] = [];
+  const hook = async (_url: unknown, init?: RequestInit) => {
+    posts.push(String(init?.body));
+    return new Response("ok");
+  };
+  const waiting = await stoppedWhileMaking();
+  const finished = await mkdtemp(join(tmpdir(), "commons-status-"));
+  await writeFile(
+    join(finished, "state.json"),
+    JSON.stringify({
+      ...JSON.parse(await readFile(join(waiting, "state.json"), "utf8")),
+      finished: true,
+    }),
+  );
+  const done = await run(["status", finished, "--alert", "https://hooks.example/x"], {}, hook);
+  expect(done.code).toBe(0);
+  expect(done.out).toContain("finished");
+  expect(posts).toEqual([]);
+  const stuck = await run(["status", waiting, "--alert", "https://hooks.example/x"], {}, hook);
+  expect(stuck.code).toBe(1);
+  expect(stuck.out).toContain("waiting for you");
+  expect(posts).toHaveLength(1);
+  await rm(waiting, { recursive: true });
+  await rm(finished, { recursive: true });
+});
+
+test("the unit launch --service prints runs node on the command line directly", async () => {
+  const dir = await humanExample();
+  const out = await mkdtemp(join(tmpdir(), "commons-launch-"));
+  const result = await run([
+    "launch",
+    join(dir, "plan.yaml"),
+    "--out",
+    out,
+    "--yes",
+    "--service",
+    ...REAL,
+  ]);
+  expect(result.out).toContain(`ExecStart=${process.execPath} `);
+  expect(result.out).toMatch(/cli\.ts resume /);
+  expect(result.out).toContain("KillMode=mixed");
+  expect(result.out).not.toContain("pnpm commons resume");
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
+});
+
+test("resume keeps the flags the run was launched with, and refuses others", async () => {
+  const dir = await humanExample();
+  const out = await mkdtemp(join(tmpdir(), "commons-launch-"));
+  await run(
+    [
+      "launch",
+      join(dir, "plan.yaml"),
+      "--out",
+      out,
+      "--yes",
+      "--service",
+      "--minds",
+      "model",
+      ...REAL,
+    ],
+    GRANT,
+  );
+  const state = JSON.parse(await readFile(join(out, "state.json"), "utf8"));
+  expect(state.flags).toMatchObject({ minds: "model", "platform-url": "http://127.0.0.1:9" });
+  const other = await run(["resume", out, "--minds", "script"], GRANT);
+  expect(other.code).toBe(1);
+  expect(other.err).toContain("launched with --minds model");
+  await rm(out, { recursive: true });
+  await rm(dir, { recursive: true });
+});
+
+test("an answer can be recorded alone, for the service to carry on", async () => {
+  const out = await stoppedWhileMaking();
+  const result = await run(["resume", out, "--made-nothing", "--answer-only", ...REAL], GRANT);
+  expect(result.code).toBe(0);
+  expect(result.out).toContain("systemctl restart");
+  expect(JSON.parse(await readFile(join(out, "state.json"), "utf8")).making).toBeNull();
+  await rm(out, { recursive: true });
+});
+
+test("check, code and sync refuse a run that's still going", async () => {
+  const out = await stoppedWhileMaking();
+  const { uptime } = await import("node:os");
+  await writeFile(
+    join(out, "run.lock"),
+    JSON.stringify({
+      pid: process.pid,
+      bootedAt: new Date(Date.now() - uptime() * 1000).toISOString(),
+    }),
+  );
+  for (const argv of [
+    ["check", out, "--model", "script", "--yes"],
+    ["code", out, "--codebook", "x.yaml", "--model", "script", "--yes"],
+    ["sync", out, ...REAL],
+  ]) {
+    const result = await run(argv, GRANT);
+    expect(result.code, argv[0]).toBe(1);
+    expect(result.err, argv[0]).toContain("is still running");
+  }
+  await rm(out, { recursive: true });
+});
+
+test("a run on the fake platform can't be resumed, and live doesn't say it can", async () => {
+  const out = await mkdtemp(join(tmpdir(), "commons-resume-"));
+  const dir = await humanExample();
+  await edit(join(dir, "plan.yaml"), (text) => text.replace("platform: truman3", "platform: fake"));
+  await run(["launch", join(dir, "plan.yaml"), "--out", out, "--yes", "--service"]);
+  const result = await run(["resume", out]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("fake platform");
+  await rm(out, { recursive: true });
   await rm(dir, { recursive: true });
 });

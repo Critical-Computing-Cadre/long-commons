@@ -114,10 +114,23 @@ See [The admin app](../guides/the-admin-app.md).
 
 See [Exporting a line](../guides/exporting-a-line.md).
 
+## Run human worlds for days
+
+- **`launch`** runs a plan's human worlds in batches, each opening on the plan's schedule with its
+  own join link. It prints the table to sign off first.
+- **The run is saved as it goes**, withdrawals included, and **`resume`** picks it up after a crash
+  or a reboot without making anything twice.
+- **`status`** says whether a run is healthy, and posts to a Slack-style webhook when it isn't.
+  `launch --service` prints a systemd unit that restarts the run.
+
+See [Human worlds](../guides/human-worlds.md).
+
 ## What it can't do yet
 
-- **Run a study with real participants over days.** That's Phase 4: recruiting in batches through
-  Prolific links, budgets, a person accepting translated amendments, and a three-world pilot.
+- **Stop or budget residents while a human world runs.** Budgets and pause switches for a
+  resident, a world and the line, `validate`'s safety warnings, and the checker running during a
+  world are Phase 4's part 2. A person accepting translated amendments, and the pilot, three human worlds of the norms
+  tipping line, are part 3.
 - **Run or stop a line from the admin app.** It reads runs and records decisions. Running stays on
   the command line until Phase 4, which also brings a live line view and accepting translated
   amendments in the queue.

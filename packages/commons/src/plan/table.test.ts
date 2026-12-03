@@ -152,3 +152,36 @@ test("the table shows when residents pause only when some world does", async () 
   expect(lines[0]).toContain("pauses");
   expect(lines.find((line) => line.startsWith("few-s1"))).toContain("2027-01-06T00:00:00.000Z");
 });
+
+/** The example with three human copies an arm, in two batches two days apart. */
+async function batched(): Promise<FrozenPlan> {
+  const frozen = await loadPlan(EXAMPLE_PLAN);
+  frozen.plan.start = "2027-03-01T12:00:00Z";
+  frozen.plan.copies = { simulated: 1, live: 0, human: 3 };
+  frozen.plan.batches = 2;
+  frozen.plan.batchEveryHours = 48;
+  return frozen;
+}
+
+test("human copies are spread over batches, each opening batchEveryHours after the last", async () => {
+  const rows = table(await batched());
+  const human = rows.filter((row) => row.mode === "human");
+  expect(human.filter((row) => row.arm === "few").map((row) => row.batch)).toEqual([1, 2, 2]);
+  const second = human.find((row) => row.key === "few-h3");
+  expect(second?.opensAt).toBe("2027-03-03T12:00:00.000Z");
+  expect(Date.parse(second?.closesAt ?? "") - Date.parse(second?.opensAt ?? "")).toBe(72 * HOUR);
+  expect(human.find((row) => row.key === "few-h1")?.opensAt).toBe("2027-03-01T12:00:00.000Z");
+  expect(rows.filter((row) => row.mode !== "human").every((row) => row.batch === undefined)).toBe(
+    true,
+  );
+});
+
+test("the table shows each human world's batch", async () => {
+  const lines = formatTable(table(await batched())).split("\n");
+  expect(lines[0]).toMatch(/\bbatch\b/);
+  const column = (lines[0] ?? "").indexOf("batch");
+  const cell = (key: string) =>
+    (lines.find((line) => line.startsWith(`${key} `)) ?? "").slice(column, column + 5).trim();
+  expect(cell("few-h3")).toBe("2");
+  expect(cell("few-s1")).toBe("-");
+});

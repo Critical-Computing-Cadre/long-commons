@@ -1,7 +1,9 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CommonsClient, createCommonsClient, type Fetch } from "@long-commons/contract";
 import { commons, createFakePlatform, type FakePlatform } from "@long-commons/fake-platform";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { participation } from "../measures/participation.ts";
 import type { Mind } from "../minds/mind.ts";
 import { plainScript } from "../minds/plain-script.ts";
@@ -10,6 +12,11 @@ import { RunStore } from "../store.ts";
 import { copyOfExample, EXAMPLE_PLAN, edit, fakeClient, STEERING_PLAN } from "../testing.ts";
 import { runLive } from "./live.ts";
 import { runLine } from "./manager.ts";
+import { resumeRun } from "./runner.ts";
+import { readState } from "./state.ts";
+
+// A run is saved after every turn now, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 const MINUTE = 60_000;
 
@@ -43,8 +50,10 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send) {
   const hooks: ((now: number) => void | Promise<void>)[] = [];
   const stop = new AbortController();
   const logged: string[] = [];
+  const dir = await mkdtemp(join(tmpdir(), "live-run-"));
   const run = (resident: Mind = plainScript(), onReady?: (ready: { joinLink: string }) => void) =>
     runLive({
+      dir,
       ...(onReady ? { onReady } : {}),
       log: (line) => logged.push(line),
       frozen,
@@ -60,6 +69,8 @@ async function setUp(wrap: (send: Fetch) => Fetch = (send) => send) {
       },
     });
   return {
+    dir,
+    now: () => now,
     frozen,
     platform,
     client,
@@ -290,6 +301,7 @@ test("a plan with no live worlds can't be run live", async () => {
       client,
       store: new RunStore(frozen),
       minds: { resident: plainScript() },
+      dir: await mkdtemp(join(tmpdir(), "live-run-")),
       wait: async () => {},
     }),
   ).rejects.toThrow(/no live worlds/);
@@ -393,7 +405,32 @@ test("a plan with a clause menu can't run live yet, and says so before making an
       client: fakeClient().client,
       minds: { resident: plainScript() },
       store,
+      dir: await mkdtemp(join(tmpdir(), "live-run-")),
     }),
   ).rejects.toThrow(/clause menu.*simulated/);
   expect(store.worlds).toEqual([]);
+});
+
+test("a live run resumes too", async () => {
+  const { run, hooks, stop, dir, client, now, advance } = await setUp();
+  hooks.push((at) => {
+    if (at >= Date.parse("2027-03-01T12:10:00Z")) stop.abort();
+  });
+  const first = await run();
+  expect(first.stillOpen).toHaveLength(3);
+  const before = await readState(dir);
+  hooks.length = 0;
+  await resumeRun({
+    client,
+    dir,
+    minds: { resident: plainScript() },
+    now: () => new Date(now()),
+    wait: async (ms) => advance(ms),
+  });
+  const after = await readState(dir);
+  expect(after.worlds).toEqual(before.worlds);
+  expect(after.finished).toBe(true);
+  for (const { worldId } of Object.values(after.worlds)) {
+    expect((await client.readWorld(worldId)).state).toBe("closed");
+  }
 });

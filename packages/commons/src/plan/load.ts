@@ -66,8 +66,10 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
   // What a plan from before steering couldn't say is left out when it's the default, so such a
   // plan keeps the version it always had.
   const { delegates, ...residentsBlock } = parts.plan.residents;
+  // The same for a plan from before batches had hours between them.
+  const { batchEveryHours, ...planBlock } = parts.plan;
   const plan = {
-    ...parts.plan,
+    ...(batchEveryHours === 0 ? planBlock : parts.plan),
     residents: delegates === 0 ? residentsBlock : parts.plan.residents,
     arms: Object.fromEntries(
       Object.entries(parts.plan.arms).map(([name, { steering, ...arm }]) => [
@@ -280,6 +282,40 @@ function removalProblems(plan: Plan): string[] {
   return problems;
 }
 
+/** What's wrong with a plan's batches, and what it asks of human worlds that only simulated ones do. */
+function humanProblems(plan: Plan): string[] {
+  const problems: string[] = [];
+  if (plan.batches > 1 && plan.batchEveryHours <= 0) {
+    problems.push(
+      "plan: batchEveryHours: a plan with more than one batch needs the hours between them.",
+    );
+  }
+  if (plan.copies.human > 0 && plan.batches > plan.copies.human) {
+    problems.push(
+      "plan: batches: there are more batches than human copies of an arm, so some batch would be empty.",
+    );
+  }
+  if (plan.copies.human === 0) return problems;
+  if (plan.residents.menu) {
+    problems.push(
+      "plan: residents.menu: mandates from a clause menu are voted on by the hour in simulated worlds only, and this plan has human copies.",
+    );
+  }
+  if (plan.residents.delegates > 0) {
+    problems.push(
+      "plan: residents.delegates: a delegate acts for a stand-in, so delegates are for simulated worlds only, and this plan has human copies.",
+    );
+  }
+  for (const [name, arm] of Object.entries(plan.arms)) {
+    if (arm.steering === "owner") {
+      problems.push(
+        `plan: arms.${name}: a world its owners steer is for simulated worlds only, and this plan has human copies.`,
+      );
+    }
+  }
+  return problems;
+}
+
 /** Parts of a plan as read, where one that couldn't be read is undefined. */
 interface Parts {
   plan: Plan;
@@ -414,6 +450,7 @@ function partsProblems(parts: Parts): string[] {
     }
   }
   problems.push(...removalProblems(plan));
+  problems.push(...humanProblems(plan));
   if (plan.measures.includes("responses") && !plan.violations) {
     problems.push("plan: measures: responses needs violations, which this plan doesn't have.");
   }

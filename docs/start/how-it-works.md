@@ -157,6 +157,10 @@ A run is a **folder**:
 | `codes.jsonl`, `checks.jsonl`, `review.csv`         | The coder's codes, the checker's verdicts, and the queue for a person |
 | `beliefs.jsonl`                                     | Each visit by a rule-following stand-in                               |
 | `measures/`                                         | Each measure's CSV                                                    |
+| `state.json`, `run.lock`                            | For a live or launched run: what it made, and which process runs it   |
+
+A live or launched run saves its folder after every turn, a file at a time, so it can be read
+whole while it runs, and `resume` picks it up after a stop.
 
 **`export`** turns one or more run folders into tables for analysis, with a codebook. **`sync`**
 reads a finished run's record again, so later withdrawals reach every file above. A person's

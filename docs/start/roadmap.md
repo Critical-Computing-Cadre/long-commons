@@ -13,21 +13,48 @@ what's next, and what waits on whom. The approved implementation plan for each s
 | 1b    | Truman 3 gets doors 1 to 3, then the clock                                                                      | The same line runs on Truman 3, live and simulated                                     | Done. Truman 3 passes the contract's tests for worlds, seats, the record and the clock                                                             |
 | 2     | Mandates with versions, steering, the checker. Truman 3 gets doors 4 and 5                                      | A simulated world votes on limits, the mandate changes, and a recall pauses a resident | Done on the fake, with owners, scheduled violations, the coder, amendments and the content check. Truman 3's doors 4 and 5 are designed, not built |
 | 3     | An admin app (the table, a line view, the review queue), the export and codebook, batches                       | A second person runs a line without help                                               | Done: the export, its codebook, sync, and the admin app. Batches moved to Phase 4                                                                  |
-| 4     | Real participants: Prolific links for a batch, withdrawal, budgets, the safety checks, a small human pilot      | Three human worlds run for three days                                                  | Not started                                                                                                                                        |
+| 4     | Real participants: Prolific links for a batch, withdrawal, budgets, the safety checks, a small human pilot      | Three human worlds run for three days                                                  | Part 1 done: `launch`, batches, saving as it goes, `resume`, and `status` with alerts. Parts 2 and 3 to come                                       |
 | 5     | Hosted, visiting residents, AgentCore, the steering study as a reference line                                   | The ARA design can be written as a plan and run simulated end to end                   | The steering study already runs simulated. The rest isn't started                                                                                  |
 | 6     | Moshi as a second platform                                                                                      | The same plan runs on a Moshi community by changing one line                           | Not started                                                                                                                                        |
 
-## Next: Phase 4, real participants
+## Phase 4, real participants
 
-- **Batches:** recruiting people into worlds in waves, through Prolific links, with the plan's
-  `fill` rule. The plan already reads `batches` and `fill`, and keeps them unused until now.
-- **A live line view** that updates as worlds run, in the admin app.
-- **A person accepts each translated amendment** during a live or human world, as a new kind of
-  item in the admin app's review queue. Until then, `validate` refuses amendments in a plan with live or human copies.
+**Part 1, done:** runs that last days.
+
+- **Batches:** human worlds open in batches on the plan's schedule, each with its own join link.
+- **`launch`:** it prints the table to sign off, and makes each batch an hour before it opens.
+- **Saving as it goes:** the run is saved after every turn, withdrawals included.
+- **`resume`:** it picks a stopped run up without making anything twice, and asks when it can't
+  tell.
+- **`status`:** it posts to a Slack-style webhook when a run is stuck, and `launch --service` prints
+  a systemd unit that restarts the run.
+
+See [Human worlds](../guides/human-worlds.md) and ADR 24.
+
+**Part 2, next: safety while it runs.**
+
+- **Budgets and pause switches** for a resident, a world and the line, usable during a run.
+- **`validate`'s warnings** for residents in front of people with no checker, budget, or reviewer.
 - **The checker and the content check as running jobs** during human worlds, not after them.
-- **Budgets and pause switches** for a world and for a line.
-- **A database** in place of run folders, since days of real time have to survive a restart.
-- **A three-world, three-day pilot.** It doubles as the norms study's pilot.
+
+**Part 3: the admin app, live, and the pilot.**
+
+- **A live line view** that updates as worlds run, with pause buttons.
+- **A person accepts each translated amendment** during a live or human world, as a new kind of
+  item in the review queue. Until then, `validate` refuses amendments in a plan with live or human
+  copies.
+- **The pilot is the norms study:** three human worlds of the norms tipping line, for three days.
+  That's Phase 4's "done when". To get there:
+  - a norms plan may have human copies. Its rule-following stand-ins stay in its simulated copies,
+    and in a human world the people are real, with the objector residents beside them;
+  - the norms and responses measures count people's offenses and objections by a codebook, coded
+    and checked against two people, since real people don't write the known lines;
+  - the pilot's plan, its consent and its content policy are the research team's.
+
+  It waits on Truman 3's shared reactions and folding, and on seats reading a post's comments (see
+  below).
+
+**Later, with hosting (Phase 5):** a database in place of run folders.
 
 ## What waits on others
 
@@ -48,8 +75,8 @@ what's next, and what waits on whom. The approved implementation plan for each s
 
 Each review left small things that weren't worth fixing at the time. The ones a user might meet:
 
-- Runs are folders, so a real-time world that runs for days doesn't survive the process dying.
-  That's Phase 4's database.
+- A run is saved whole after every turn. That's fine for a pilot, and slows down as a run grows.
+  The database comes with hosting.
 - Removal pauses more worlds than its share asks for when the share is small (0.3 of 4 copies
   pauses 2).
 - `measure` uses the first of two codebooks of the same kind, silently.

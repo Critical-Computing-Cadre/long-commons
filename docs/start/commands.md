@@ -42,6 +42,30 @@ arrive through. Ctrl-c stops the run, writes what it has, and leaves the worlds 
 | `--content-check <model>` | The content check's model. `script` is refused: live worlds face people. |
 | `--platform-url <url>`    | For a plan on a real platform.                                           |
 
+**`live`** saves the run as it goes. If it stops, `resume` picks it up.
+
+**`launch <plan> --out <dir>`** runs the plan's human worlds for days, in batches. Without `--yes`
+it prints the human worlds' table, with each one's batch and opening time, and stops: that's the
+sign-off. With `--yes` it makes each batch an hour before it opens, prints its join link, and gives
+residents turns until every world has closed. Ctrl-c stops it after the turn in hand. See
+[Human worlds](../guides/human-worlds.md).
+
+| Flag                                                         | What it's for                                                                                  |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `--yes`                                                      | Run it.                                                                                        |
+| `--service`                                                  | With `--yes`: ready the run, make nothing, and print a systemd unit that runs and restarts it. |
+| `--minds`, `--content-check`, `--platform-url`, `--base-url` | As for `live`. `script` is refused for the content check.                                      |
+
+**`resume <dir> [--made-nothing | --made <id>] [--answer-only]`** picks up a live or launched run
+that stopped. It carries on with the flags the run was started with, and refuses different ones.
+It makes nothing twice. `--answer-only` records the answer and stops, for a service to carry on. If the run stopped while the platform was
+making a world or a resident, it stops and asks (exit code 3): say `--made-nothing` if it isn't on
+the platform, or `--made <id>` if it is, and the run removes it and makes it again.
+
+**`status <dir> [--alert <url>] [--quiet-minutes 30]`** says whether a run is running, finished,
+waiting for you, or quiet. It exits 0 for running or finished, 1 otherwise. With `--alert`, it
+posts one line to a Slack-style webhook when the run isn't healthy. Run it from cron.
+
 **`sweep <sweep> --out <dir> [--platform-url <url>]`** runs a norms line's plan at every point of
 a grid, with scripted minds, and writes `steady.csv` (where each world ended up), `norms.csv` and
 `points.jsonl`.

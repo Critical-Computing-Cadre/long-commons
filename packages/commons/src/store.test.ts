@@ -1,11 +1,11 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RecordEvent } from "@long-commons/contract";
 import { expect, test } from "vitest";
 import { loadPlan } from "./plan/load.ts";
 import { table } from "./plan/table.ts";
-import { RunStore, readRun, writeRun } from "./store.ts";
+import { RunStore, readRun, writeRun, writeSafely } from "./store.ts";
 import { EXAMPLE_PLAN } from "./testing.ts";
 
 function event(id: string, over: Partial<RecordEvent> = {}): RecordEvent {
@@ -202,4 +202,88 @@ test("a withdrawal empties the model calls in that world that quoted the person"
   expect(quoted?.system).toContain("withdrew");
   expect(other?.messages[0]?.content).toContain("hello");
   expect(elsewhere?.messages[0]?.content).toContain("another world");
+});
+
+test("a run read while it is being written is always whole", async () => {
+  const store = await filled();
+  const dir = await mkdtemp(join(tmpdir(), "store-race-"));
+  await writeRun(store, dir);
+  let writing = true;
+  const writes = (async () => {
+    for (let round = 0; round < 20; round++) await writeRun(store, dir);
+    writing = false;
+  })();
+  let reads = 0;
+  while (writing) {
+    const read = await readRun(dir);
+    expect(read.events("w1")).toHaveLength(2);
+    reads += 1;
+  }
+  await writes;
+  expect(reads).toBeGreaterThan(0);
+  await rm(dir, { recursive: true });
+});
+
+test("writing a run leaves no temporary files, and keeps state.json", async () => {
+  const store = await filled();
+  const dir = await mkdtemp(join(tmpdir(), "store-state-"));
+  await writeFile(join(dir, "state.json"), '{"life": 1}\n');
+  await writeFile(join(dir, "run.lock"), "123\n");
+  await writeRun(store, dir);
+  await writeRun(store, dir);
+  expect(await readFile(join(dir, "state.json"), "utf8")).toBe('{"life": 1}\n');
+  expect(await readFile(join(dir, "run.lock"), "utf8")).toBe("123\n");
+  const files = await readdir(dir, { recursive: true });
+  expect(files.filter((file) => file.endsWith(".tmp"))).toEqual([]);
+  await rm(dir, { recursive: true });
+});
+
+test("a world no longer in the store loses its record file, after the rest is written", async () => {
+  const store = await filled();
+  const dir = await mkdtemp(join(tmpdir(), "store-stale-"));
+  await writeRun(store, dir);
+  await writeFile(join(dir, "record", "gone.jsonl"), "");
+  await writeRun(store, dir);
+  expect(await readdir(join(dir, "record"))).toEqual(["w1.jsonl"]);
+  await rm(dir, { recursive: true });
+});
+
+test("a failed write leaves the old file whole", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "store-safe-"));
+  const path = join(dir, "kept.json");
+  await writeSafely(path, "old\n");
+  // A folder that can't be written to makes the write fail before anything is replaced.
+  const { chmod } = await import("node:fs/promises");
+  await chmod(dir, 0o500);
+  await expect(writeSafely(path, "new\n")).rejects.toThrow();
+  await chmod(dir, 0o700);
+  expect(await readFile(path, "utf8")).toBe("old\n");
+  await rm(dir, { recursive: true });
+});
+
+test("a save leaves decisions.jsonl alone when it has every decision the store holds", async () => {
+  const { stat, appendFile } = await import("node:fs/promises");
+  const store = await filled();
+  const dir = await mkdtemp(join(tmpdir(), "store-decisions-"));
+  const one = {
+    item: "e1/m",
+    decision: "upheld" as const,
+    note: "",
+    by: "Ana",
+    at: "2027-01-01T00:00:00.000Z",
+  };
+  store.decisions.push(one);
+  await writeRun(store, dir);
+  // The admin app adds one, as a line.
+  await appendFile(
+    join(dir, "decisions.jsonl"),
+    `${JSON.stringify({ ...one, by: "Bo", at: "2027-01-02T00:00:00.000Z" })}\n`,
+  );
+  const before = await stat(join(dir, "decisions.jsonl"));
+  await writeRun(store, dir);
+  const after = await stat(join(dir, "decisions.jsonl"));
+  // Not written again, so a line the app adds while a run saves can't be lost.
+  expect(after.ino).toBe(before.ino);
+  expect((await readFile(join(dir, "decisions.jsonl"), "utf8")).trim().split("\n")).toHaveLength(2);
+  await rm(dir, { recursive: true });
 });

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CommonClass, RecordEvent, RefusalCode, SeatKind } from "@long-commons/contract";
 import type { Traits } from "@long-commons/norms";
@@ -397,22 +397,42 @@ export function handDecisions(csvText: string, store: RunStore): DecisionRecord[
   return found;
 }
 
-/** Writes a run to a folder, replacing whatever run was there. */
+let written = 0;
+
+/**
+ * Writes a file under a temporary name, then renames it into place. Anyone reading it sees the old
+ * file or the new one, never half of either, and a crash leaves the old one.
+ */
+export async function writeSafely(path: string, text: string): Promise<void> {
+  written += 1;
+  const temporary = `${path}.${process.pid}.${written}.tmp`;
+  try {
+    await writeFile(temporary, text);
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Writes a run to a folder, replacing whatever run was there. A file at a time, each replaced
+ * whole, so a run being written can be read at any moment. `state.json` and `run.lock` are the
+ * runner's, and left alone.
+ */
 export async function writeRun(store: RunStore, dir: string): Promise<void> {
-  await mkdir(dir, { recursive: true });
-  await rm(join(dir, "record"), { recursive: true, force: true });
-  await mkdir(join(dir, "record"));
-  await writeFile(join(dir, "plan.json"), `${JSON.stringify(store.frozen, null, 2)}\n`);
-  await writeFile(join(dir, "worlds.jsonl"), lines(store.worlds));
-  await writeFile(join(dir, "members.jsonl"), lines(store.members));
-  await writeFile(join(dir, "gate.jsonl"), lines(store.gate));
-  await writeFile(join(dir, "calls.jsonl"), lines(store.calls));
-  await writeFile(join(dir, "mandates.jsonl"), lines(store.mandates));
-  await writeFile(join(dir, "votes.jsonl"), lines(store.votes));
-  await writeFile(join(dir, "violations.jsonl"), lines(store.violations));
+  await mkdir(join(dir, "record"), { recursive: true });
+  await writeSafely(join(dir, "plan.json"), `${JSON.stringify(store.frozen, null, 2)}\n`);
+  await writeSafely(join(dir, "worlds.jsonl"), lines(store.worlds));
+  await writeSafely(join(dir, "members.jsonl"), lines(store.members));
+  await writeSafely(join(dir, "gate.jsonl"), lines(store.gate));
+  await writeSafely(join(dir, "calls.jsonl"), lines(store.calls));
+  await writeSafely(join(dir, "mandates.jsonl"), lines(store.mandates));
+  await writeSafely(join(dir, "votes.jsonl"), lines(store.votes));
+  await writeSafely(join(dir, "violations.jsonl"), lines(store.violations));
   // Only a run with amendments has them, and a run before them is left as it was.
   if (store.amendments.length > 0) {
-    await writeFile(join(dir, "amendments.jsonl"), lines(store.amendments));
+    await writeSafely(join(dir, "amendments.jsonl"), lines(store.amendments));
   } else {
     await rm(join(dir, "amendments.jsonl"), { force: true });
   }
@@ -424,36 +444,45 @@ export async function writeRun(store: RunStore, dir: string): Promise<void> {
   const ours = new Set(store.decisions.map(key));
   const onDisk = await optional<DecisionRecord>(join(dir, "decisions.jsonl")).catch(() => []);
   const decisions = [...store.decisions, ...onDisk.filter((each) => !ours.has(key(each)))];
-  if (decisions.length > 0) {
-    await writeFile(join(dir, "decisions.jsonl"), lines(decisions));
+  // Written only when this store holds something the file doesn't, such as a note a withdrawal
+  // emptied. A run saves after every turn, and the admin app adds a decision as a line: a file
+  // rewritten every time could drop a line added between reading it and replacing it.
+  const there = new Set(onDisk.map((each) => JSON.stringify(each)));
+  const behind = store.decisions.some((each) => !there.has(JSON.stringify(each)));
+  if (decisions.length > 0 && behind) {
+    await writeSafely(join(dir, "decisions.jsonl"), lines(decisions));
   }
   // Only a run that was checked has checks, and a run before it is left as it was.
   if (store.checks.length > 0) {
-    await writeFile(join(dir, "checks.jsonl"), lines(store.checks));
+    await writeSafely(join(dir, "checks.jsonl"), lines(store.checks));
   } else {
     await rm(join(dir, "checks.jsonl"), { force: true });
   }
   // Only a run that was coded has codes, and a run before it is left as it was.
   if (store.codes.length > 0) {
-    await writeFile(join(dir, "codes.jsonl"), lines(store.codes));
+    await writeSafely(join(dir, "codes.jsonl"), lines(store.codes));
   } else {
     await rm(join(dir, "codes.jsonl"), { force: true });
   }
   // Only a run with rule-following members has beliefs, and a run before it is left as it was.
   if (store.beliefs.length > 0) {
-    await writeFile(join(dir, "beliefs.jsonl"), lines(store.beliefs));
+    await writeSafely(join(dir, "beliefs.jsonl"), lines(store.beliefs));
   } else {
     await rm(join(dir, "beliefs.jsonl"), { force: true });
   }
   const cursors: Record<string, string> = {};
+  const kept = new Set<string>();
   for (const worldId of store.worldIds()) {
-    await writeFile(
-      join(dir, "record", `${encodeURIComponent(worldId)}.jsonl`),
-      lines(store.events(worldId)),
-    );
+    const file = `${encodeURIComponent(worldId)}.jsonl`;
+    await writeSafely(join(dir, "record", file), lines(store.events(worldId)));
+    kept.add(file);
     cursors[worldId] = store.cursor(worldId) ?? "";
   }
-  await writeFile(join(dir, "cursors.json"), `${JSON.stringify(cursors, null, 2)}\n`);
+  await writeSafely(join(dir, "cursors.json"), `${JSON.stringify(cursors, null, 2)}\n`);
+  // Only once the rest is written: a world this store doesn't have leaves the folder.
+  for (const file of await readdir(join(dir, "record"))) {
+    if (file.endsWith(".jsonl") && !kept.has(file)) await rm(join(dir, "record", file));
+  }
 }
 
 /** Reads a run back from its folder. */
@@ -484,7 +513,9 @@ export async function readRun(dir: string): Promise<RunStore> {
     string,
     string
   >;
-  for (const file of (await readdir(join(dir, "record"))).sort()) {
+  // Only finished files: one being written has a temporary name.
+  const files = (await readdir(join(dir, "record"))).filter((file) => file.endsWith(".jsonl"));
+  for (const file of files.sort()) {
     const worldId = decodeURIComponent(file.replace(/\.jsonl$/, ""));
     store.addEvents(
       worldId,

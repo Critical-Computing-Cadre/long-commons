@@ -316,3 +316,36 @@ test("a mandate can't be set for a seat the gate never let in", async () => {
   const { gate } = await setUp();
   expect(() => gate.setMandate("seat_none", { label: "x@1", clauses: {} })).toThrow(/seat_none/);
 });
+
+test("a second life's acts get new ids, and the platform carries them out", async () => {
+  const { client, gate, key, store, seat, frozen, classes, world } = await setUp();
+  expect(await gate.act(key, "post", { text: "Before the restart." })).toMatchObject({ ok: true });
+  const again = createGate({
+    client,
+    policy: cedarEngine(),
+    store,
+    now: () => new Date(world.opensAt),
+    life: 2,
+  });
+  const resumed = await again.admit(seat, frozen.mandate);
+  expect(await again.act(resumed, "post", { text: "After it." })).toMatchObject({ ok: true });
+  expect((await classes()).filter((each) => each === "write")).toHaveLength(2);
+});
+
+test("a gate let in again counts the acts it made before", async () => {
+  const { client, gate, key, store, seat, frozen, world } = await setUp();
+  await gate.act(key, "post", { text: "One." });
+  await gate.act(key, "post", { text: "Two." });
+  const again = createGate({
+    client,
+    policy: cedarEngine(),
+    store,
+    now: () => new Date(Date.parse(world.opensAt) + 10 * 60_000),
+    life: 2,
+  });
+  const resumed = await again.admit(seat, frozen.mandate);
+  expect(await again.act(resumed, "post", { text: "Three." })).toMatchObject({
+    ok: false,
+    refusedBy: "mandate",
+  });
+});

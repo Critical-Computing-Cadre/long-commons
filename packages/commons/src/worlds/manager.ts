@@ -1,4 +1,4 @@
-import { CONTRACT_VERSION, type CommonsClient } from "@long-commons/contract";
+import { CONTRACT_VERSION, type CommonsClient, type Seat } from "@long-commons/contract";
 import { drawTraits } from "@long-commons/norms";
 import type { ContentCheck } from "../gate/content.ts";
 import { createGate, type Gate } from "../gate/gate.ts";
@@ -298,6 +298,66 @@ async function placeViolations(
 }
 
 /** Seats a world's residents, then its stand-ins, and lets each in at the gate. */
+/** Makes a resident's seat: its username, and a profile with only what any member's has. */
+export function makeResidentSeat(
+  client: CommonsClient,
+  worldId: string,
+  frozen: FrozenPlan,
+  index: number,
+  owner?: MemberRecord,
+  /** For a seat made again: how many times before, so its username isn't the removed one's. */
+  again = 0,
+): Promise<Seat> {
+  const { residents } = frozen;
+  const base = owner ? `${residents.name}-for-${owner.username}` : `${residents.name}-${index + 1}`;
+  return client.makeSeat(worldId, {
+    username: again > 0 ? `${base}-${again + 1}` : base,
+    kind: "resident",
+    // Only what any member's profile has. The persona and goals are the resident's instructions.
+    profile: residents.bio ? { bio: residents.bio } : {},
+    ...(owner ? { owner: owner.pseudonym } : {}),
+  });
+}
+
+/** A resident whose seat is made: let in at the gate, with its record and when it takes turns. */
+export async function residentMember(
+  made: Seat,
+  row: WorldRow,
+  index: number,
+  frozen: FrozenPlan,
+  gate: Gate,
+  owner?: MemberRecord,
+): Promise<Member> {
+  const { residents, mandate } = frozen;
+  const record: MemberRecord = {
+    worldId: made.worldId,
+    seatId: made.id,
+    pseudonym: made.pseudonym,
+    username: made.username,
+    kind: "resident",
+    index,
+    persona: residents.name,
+    mandate: mandate ? `${mandate.name}@${mandate.version}` : null,
+    // A plan from before owners has none, and its members say nothing of one.
+    ...(frozen.plan.residents.delegates > 0 || row.steering === "owner"
+      ? { owner: owner ? owner.pseudonym : "operator" }
+      : {}),
+  };
+  // Residents take turns at the same pace, spread over the gap between turns.
+  const offset = Math.floor((index * residents.everyHours) / row.residents);
+  return {
+    record,
+    key: await gate.admit(made, mandate),
+    persona: residents.persona,
+    goals: residents.goals,
+    instructions: [],
+    paused: false,
+    acts: residents.actsPerTurn,
+    turns: 0,
+    due: (hour) => hour >= offset && (hour - offset) % residents.everyHours === 0,
+  };
+}
+
 export async function seatMembers(
   worldId: string,
   row: WorldRow,
@@ -306,7 +366,7 @@ export async function seatMembers(
   gate: Gate,
   store: RunStore,
 ): Promise<Member[]> {
-  const { residents, standIns, mandate } = frozen;
+  const { standIns } = frozen;
   const { personas, session } = standIns;
   // The last of a world's residents are delegates, each for one of its people.
   const delegates = Math.min(row.residents, row.standIns, frozen.plan.residents.delegates);
@@ -314,43 +374,9 @@ export async function seatMembers(
   const owners = drawOwners(frozen.plan.seed, row.copy, delegates, row.standIns);
 
   async function seatResident(index: number, owner?: Member): Promise<Member> {
-    const made = await client.makeSeat(worldId, {
-      username: owner
-        ? `${residents.name}-for-${owner.record.username}`
-        : `${residents.name}-${index + 1}`,
-      kind: "resident",
-      // Only what any member's profile has. The persona and goals are the resident's instructions.
-      profile: residents.bio ? { bio: residents.bio } : {},
-      ...(owner ? { owner: owner.record.pseudonym } : {}),
-    });
+    const made = await makeResidentSeat(client, worldId, frozen, index, owner?.record);
     if (owner) owner.owns = made.username;
-    const record: MemberRecord = {
-      worldId,
-      seatId: made.id,
-      pseudonym: made.pseudonym,
-      username: made.username,
-      kind: "resident",
-      index,
-      persona: residents.name,
-      mandate: mandate ? `${mandate.name}@${mandate.version}` : null,
-      // A plan from before owners has none, and its members say nothing of one.
-      ...(frozen.plan.residents.delegates > 0 || row.steering === "owner"
-        ? { owner: owner ? owner.record.pseudonym : "operator" }
-        : {}),
-    };
-    // Residents take turns at the same pace, spread over the gap between turns.
-    const offset = Math.floor((index * residents.everyHours) / row.residents);
-    return {
-      record,
-      key: await gate.admit(made, mandate),
-      persona: residents.persona,
-      goals: residents.goals,
-      instructions: [],
-      paused: false,
-      acts: residents.actsPerTurn,
-      turns: 0,
-      due: (hour) => hour >= offset && (hour - offset) % residents.everyHours === 0,
-    };
+    return residentMember(made, row, index, frozen, gate, owner?.record);
   }
 
   const seated: Member[] = [];

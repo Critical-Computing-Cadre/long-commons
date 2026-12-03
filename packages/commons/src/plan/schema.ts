@@ -121,8 +121,10 @@ export const Plan = z
         path: ["arrivalsCloseMinutes"],
       })
       .optional(),
-    /** Read and kept, but not used until human worlds exist. */
+    /** How many batches a line's human worlds are recruited in. Each batch has its own join link. */
     batches: z.int().min(1).default(1),
+    /** Hours from one batch's opening to the next's. Needed with more than one batch. */
+    batchEveryHours: z.number().min(0).default(0),
     fill: z.enum(["balanced", "in-order"]).default("balanced"),
     /** Paths beside the plan file. */
     residents: z

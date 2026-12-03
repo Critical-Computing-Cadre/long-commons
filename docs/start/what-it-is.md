@@ -34,8 +34,9 @@ Each world can be run three ways:
   and testing a line, sweeping its settings, and comparing with the human runs.
 - **Live:** short worlds in real time, with AI members and whoever follows a link. For pilots and
   demonstrations.
-- **Human:** real participants, recruited in batches, over days. That's the study itself, and it's
-  coming in Phase 4.
+- **Human:** real participants, recruited in batches, over days. That's the study itself.
+  `launch` runs them, and `resume` picks a run up after a stop. Budgets and pause switches come
+  next.
 
 ## Who's in a world
 

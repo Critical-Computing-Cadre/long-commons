@@ -26,6 +26,9 @@ with an account on this computer can still reach it.
 
 If it says the app isn't built, build it and reload the page.
 
+A run that's still going (`live` or `launch`) saves after every turn, a file at a time, so the app
+reads it whole. Reload to see the latest.
+
 ## The pages
 
 - **Runs:** every run folder under `runs/`. Each shows its line, its plan's version, how many

@@ -37,7 +37,10 @@ const LEAD: Column<Row>[] = [
   ),
   text("arm", "The arm: what the worlds of this line differ in."),
   integer("copy", "Which copy of its arm this world is, from 1."),
-  integer("batch", "Which batch of recruitment this world was in. 1 until batches exist."),
+  integer(
+    "batch",
+    "Which batch of recruitment this human world was in, from 1. Blank for a simulated or live world.",
+  ),
   text("mode", "simulated (stand-ins on a moved clock), live (short, real time), or human."),
 ];
 const WORDS: Column<Row>[] = [
@@ -336,7 +339,7 @@ function rowsOf(store: RunStore): Map<string, Row[]> {
     worldKey: world.key,
     arm: world.arm,
     copy: world.copy,
-    batch: 1,
+    batch: world.batch ?? "",
     // A run from before live worlds has no mode.
     mode: world.mode ?? (world.simulated ? "simulated" : "human"),
   });

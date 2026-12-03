@@ -4,11 +4,9 @@ import type { FrozenPlan } from "./load.ts";
 /** What's worth knowing about a plan that isn't wrong with it. */
 export function warnings(frozen: FrozenPlan): string[] {
   const found: string[] = [];
-  if (frozen.plan.copies.human > 0) {
-    found.push("human worlds aren't built yet, so simulate leaves them out.");
-  }
-  if (frozen.plan.copies.simulated === 0 && frozen.plan.copies.live === 0) {
-    found.push("there are no simulated or live worlds to run.");
+  const { copies } = frozen.plan;
+  if (copies.simulated === 0 && copies.live === 0 && copies.human === 0) {
+    found.push("there are no worlds to run.");
   }
   const facesPeople = frozen.plan.copies.live > 0 || frozen.plan.copies.human > 0;
   const hasResidents = Object.values(frozen.plan.arms).some((arm) => arm.residents > 0);
