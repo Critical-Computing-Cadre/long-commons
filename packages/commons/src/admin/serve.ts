@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import { serve } from "@hono/node-server";
+import type { Connection } from "@long-commons/db";
 import { Hono } from "hono";
 import type { RunShelf } from "../place/shelf.ts";
 import { createAdminApp } from "./server.ts";
@@ -39,6 +40,8 @@ export async function startAdmin(opts: {
    * answers to 127.0.0.1 and localhost on its own port.
    */
   allowHosts?: string[];
+  /** Runs in the database, behind sign-in (ADR 29). */
+  database?: { conn: Connection; hosted: boolean };
   dist?: string;
 }): Promise<{ url: string; built: boolean; close: () => Promise<void> }> {
   const dist = opts.dist ?? ADMIN_DIST;
@@ -53,6 +56,7 @@ export async function startAdmin(opts: {
     "/",
     createAdminApp({
       ...(opts.shelf ? { shelf: opts.shelf } : {}),
+      ...(opts.database ? { database: opts.database } : {}),
       root: opts.root,
       hosts: () => [`127.0.0.1:${port}`, `localhost:${port}`, ...(opts.allowHosts ?? [])],
     }),

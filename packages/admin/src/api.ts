@@ -3,6 +3,9 @@ import type {
   LineRow,
   LiveView,
   MandateVersion,
+  Me,
+  Member,
+  OperatorLab,
   PlanAnswer,
   ReviewQueue,
   RunSummary,
@@ -14,6 +17,9 @@ export type {
   LineRow,
   LiveView,
   MandateVersion,
+  Me,
+  Member,
+  OperatorLab,
   PlanAnswer,
   ReviewItem,
   ReviewQueue,
@@ -31,8 +37,15 @@ export class ApiError extends Error {
   }
 }
 
+/** Told when a call finds the session gone, so the app asks who's using it again. */
+let whenSignedOut = () => {};
+export function onSignedOut(listener: () => void): void {
+  whenSignedOut = listener;
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
+  if (response.status === 401 && !path.endsWith("/sign-in")) whenSignedOut();
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     throw new ApiError(response.status, body?.error ?? `${response.status} ${response.statusText}`);
@@ -40,10 +53,47 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-const run = (name: string) => `/api/runs/${encodeURIComponent(name)}`;
+/** Where a lab's runs and plans are: under its own path once signed in, else under /api. */
+let prefix = "/api";
+export function setLab(slug: string | null): void {
+  prefix = slug === null ? "/api" : `/api/labs/${encodeURIComponent(slug)}`;
+}
+
+const run = (name: string) => `${prefix}/runs/${encodeURIComponent(name)}`;
+
+/** A JSON request that changes something. */
+const send = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
 
 export const api = {
-  runs: () => call<RunSummary[]>("/api/runs"),
+  me: () => call<Me>("/api/me"),
+  signIn: (email: string, password: string) =>
+    call<Me>("/api/sign-in", send("POST", { email, password })),
+  signOut: () => call<{ ok: true }>("/api/sign-out", send("POST", {})),
+  apply: (application: {
+    slug: string;
+    name: string;
+    institution: string;
+    web?: string;
+    study: string;
+    email: string;
+    person: string;
+    password: string;
+  }) => call<Me>("/api/apply", send("POST", application)),
+  members: () => call<Member[]>(`${prefix}/members`),
+  addMember: (member: { email: string; person: string; role: Member["role"] }) =>
+    call<{ password: string | null; members: Member[] }>(`${prefix}/members`, send("POST", member)),
+  setRole: (accountId: string, role: Member["role"]) =>
+    call<Member[]>(`${prefix}/members/${encodeURIComponent(accountId)}`, send("PATCH", { role })),
+  removeMember: (accountId: string) =>
+    call<Member[]>(`${prefix}/members/${encodeURIComponent(accountId)}`, send("DELETE", {})),
+  operatorLabs: () => call<OperatorLab[]>("/api/operator/labs"),
+  setLabStatus: (slug: string, status: OperatorLab["status"]) =>
+    call<{ ok: true }>(`/api/operator/labs/${encodeURIComponent(slug)}`, send("POST", { status })),
+  runs: () => call<RunSummary[]>(`${prefix}/runs`),
   line: (name: string) => call<LineRow[]>(`${run(name)}/line`),
   mandates: (name: string, world: string, resident: string) =>
     call<MandateVersion[]>(
@@ -61,7 +111,7 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ item, ...decision }),
     }),
-  plan: (path: string) => call<PlanAnswer>(`/api/plans?path=${encodeURIComponent(path)}`),
+  plan: (path: string) => call<PlanAnswer>(`${prefix}/plans?path=${encodeURIComponent(path)}`),
   live: (name: string) => call<LiveView>(`${run(name)}/live`),
   control: (name: string, change: ControlRequest) =>
     call<LiveView>(`${run(name)}/controls`, {
@@ -73,8 +123,19 @@ export const api = {
 
 const REVIEWER = "long-commons.reviewer";
 
-/** The reviewer's name, kept in this browser. Empty until they give it. */
+/** The signed-in person's name, which every decision and change records, or null for run folders. */
+let signedInName: string | null = null;
+export function setSignedIn(name: string | null): void {
+  signedInName = name;
+}
+export const isSignedIn = () => signedInName !== null;
+
+/**
+ * The reviewer's name: the signed-in person's, or for run folders the one kept in this browser.
+ * Empty until they give it.
+ */
 export function reviewerName(): string {
+  if (signedInName !== null) return signedInName;
   try {
     return localStorage.getItem(REVIEWER) ?? "";
   } catch {

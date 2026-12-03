@@ -151,3 +151,38 @@ export interface ControlRequest {
   why: string;
   by: string;
 }
+
+/** What the app is, and who's using it: the first thing the app asks. */
+export type Me =
+  | { mode: "folders" }
+  | { mode: "signed-out"; hosted: boolean; labsExist: boolean }
+  | {
+      mode: "signed-in";
+      name: string;
+      email: string;
+      operator: boolean;
+      labs: {
+        slug: string;
+        name: string;
+        role: "owner" | "editor" | "viewer";
+        status: "pending" | "approved" | "suspended";
+      }[];
+    };
+
+/** A member of a lab, as its owners see them. */
+export interface Member {
+  accountId: string;
+  email: string;
+  name: string;
+  role: "owner" | "editor" | "viewer";
+}
+
+/** A lab on the operator's page: what it said when it applied, its owners, and counts only. */
+export interface OperatorLab {
+  slug: string;
+  name: string;
+  status: "pending" | "approved" | "suspended";
+  application: { institution?: string; web?: string; study?: string } | null;
+  owners: { name: string; email: string }[];
+  counts: { runs: number; worlds: number; modelCalls: number; lastSaved: string | null };
+}

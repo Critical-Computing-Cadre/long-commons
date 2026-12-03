@@ -107,13 +107,34 @@ See [Running the Long Commons yourself](../guides/self-hosting.md).
   what the app's login, `commons_app`, can do. `COMMONS_APP_PASSWORD` makes that login.
 - **`import <dir> [--as <name>]`** copies a run folder into the database.
 - **`export <run> --folder <dir>`** writes a run, from the database or a folder, as a run folder.
+- **`--lab <lab>`**, on any command that names a database run, says which lab it's in.
+  `COMMONS_LAB` says it once. Without either, it's the only lab, or `local` while there are none.
+  With more than one lab, a command refuses to guess.
+
+## Labs and accounts
+
+On the server, with `DATABASE_URL` set. A new password is printed once, to pass on. See
+[ADR 29](../adr/0029-labs-accounts-and-sign-in.md).
+
+- **`lab setup --slug <lab> --name <name> --email <email> --person <name>`** makes an approved lab
+  and its first owner. If there are runs from before labs, add `--adopt-local` to move them in (as
+  `DATABASE_OWNER_URL`), or `--leave-local` to keep them under `--lab local`.
+- **`lab adopt-local <lab>`** moves the runs from before labs into a lab that's there already, as
+  `DATABASE_OWNER_URL`.
+- **`lab add <lab> --email <email> --person <name> [--role owner|editor|viewer]`** adds someone,
+  making their account if it's new. A viewer by default.
+- **`lab list`** lists the labs and whether each is approved.
+- **`lab approve|suspend|reinstate <lab>`.** A suspended lab's runs stop at their next save.
+- **`account reset-password <email>`** prints a new password and signs them out everywhere.
+- **`account operator <email> [--off]`** lets them approve labs on the Operator page.
 
 ## Seeing runs
 
 **`admin [--runs <dir>] [--port 5190]`** opens the admin app on this computer only: the runs under
 the folder (`runs/` by default), a line view, each resident's mandate history, the review queue,
 and a plan's table. Build the app first with `pnpm --filter @long-commons/admin build`. Ctrl-c
-stops it. With `DATABASE_URL` set, it shows the database's runs instead. `--listen 0.0.0.0` and
+stops it. With `DATABASE_URL` set, people sign in, and each sees their own lab's runs, and its
+plans from `plans/<lab>/`. `HOSTED=true` is for a Long Commons behind HTTPS that labs may apply to. `--listen 0.0.0.0` and
 `--allow-host <host:port>` are for running it in a container.
 
 ## Checks for contributors

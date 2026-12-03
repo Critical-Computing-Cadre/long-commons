@@ -60,6 +60,10 @@ export async function applyAppRole(
       "GRANT SELECT, INSERT, UPDATE, DELETE, MAINTAIN ON ALL TABLES IN SCHEMA public TO %I",
     );
     await run("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I");
+    // The operator's counts, which see every lab, as numbers only (ADR 29).
+    await run("GRANT EXECUTE ON FUNCTION lab_counts() TO %I");
+    // Row-level security keeps each lab's rows apart only for a login that can't step around it.
+    await run("ALTER ROLE %I NOBYPASSRLS");
     return true;
   });
 }

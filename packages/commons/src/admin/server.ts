@@ -1,7 +1,10 @@
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join, sep } from "node:path";
+import type { Connection } from "@long-commons/db";
 import { Hono } from "hono";
 import { z } from "zod";
+import { labsOf } from "../accounts/index.ts";
+import { labShelf } from "../place/open.ts";
 import { folderShelf, inside, type RunShelf } from "../place/shelf.ts";
 import { loadPlan, PlanProblems } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
@@ -10,19 +13,22 @@ import { controlProblem } from "../worlds/checks.ts";
 import { changeControls } from "../worlds/controls.ts";
 import { hasState, readState } from "../worlds/state.ts";
 import { liveView } from "./live.ts";
+import { memberRoutes } from "./members.ts";
 import { decide, reviewQueue } from "./review.ts";
+import { type AdminEnv, accountOf, signInRoutes } from "./signin.ts";
 import type { RunSummary } from "./types.ts";
 import { lineView, mandateHistory, runSummary } from "./views.ts";
 
 /**
  * A decision, with its item in the body: an item's id holds slashes (an event, then a model whose
- * name may have its own), which a path can't carry through every server.
+ * name may have its own), which a path can't carry through every server. `by` is for run folders:
+ * signed in, a decision is by the person signed in.
  */
 const Decision = z.strictObject({
   item: z.string().min(1).max(500),
   decision: z.enum(["upheld", "overturned"]),
   note: z.string().max(2000).default(""),
-  by: z.string().trim().min(1).max(100),
+  by: z.string().trim().min(1).max(100).optional(),
 });
 
 /** A change to a run's switches, as the page sends it. */
@@ -32,69 +38,54 @@ const Control = z.strictObject({
   target: z.string().max(200),
   dollars: z.number().optional(),
   why: z.string().max(500).default(""),
-  by: z.string().trim().min(1).max(100),
+  by: z.string().trim().min(1).max(100).optional(),
 });
 
-/**
- * The admin app's API, over the run folders and plans under one root. It reads, and writes only a
- * person's decisions on the review queue. Nothing outside the root is ever read.
- */
-export function createAdminApp(opts: {
-  /** Where the runs are: the run folders under `root`, unless said. */
-  shelf?: RunShelf;
-  /** The folder plans are read from, by a path under it. */
-  root: string;
-  now?: () => Date;
-  /**
-   * The hosts this server answers to, such as 127.0.0.1:5190. Any other is refused, so a page
-   * elsewhere can't reach it by giving its own name this address (DNS rebinding).
-   */
-  hosts?: () => string[];
-}): Hono {
-  const { root } = opts;
-  const shelf = opts.shelf ?? folderShelf(root);
-  const now = opts.now ?? (() => new Date());
-  const app = new Hono();
+/** What a request may reach: one lab's runs and plans, or the run folders under the root. */
+export interface Scope {
+  shelf: RunShelf;
+  /** Where plans are read from. */
+  plansRoot: string;
+  /** Why this person can't change a run, or null if they can. */
+  cant: string | null;
+  /** Who a decision or a change is by: the person signed in, or null for a typed name. */
+  by: string | null;
+}
 
-  app.use("*", async (c, next) => {
-    const host = c.req.header("host") ?? "";
-    if (opts.hosts && !opts.hosts().includes(host)) {
-      return c.text("This server only answers on its own address.", 403);
-    }
-    // A write only from this app: as JSON, which a page elsewhere can't send without asking
-    // first, and from no other site.
-    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
-      if (!(c.req.header("content-type") ?? "").startsWith("application/json")) {
-        return c.json({ error: "Send it as JSON." }, 415);
-      }
-      const origin = c.req.header("origin");
-      if (origin !== undefined && origin !== `http://${host}`) {
-        return c.json({ error: "A change can only come from this app." }, 403);
-      }
-    }
-    await next();
-  });
+/** Every path that isn't there, or isn't the asker's, gets the same answer. */
+const notFound = { error: "Not found." };
+
+/** A Hono app whose unknown paths answer as the rest do. */
+function newApp(): Hono<AdminEnv> {
+  const app = new Hono<AdminEnv>();
+  app.notFound((c) => c.json(notFound, 404));
+  return app;
+}
+
+/**
+ * The routes for runs and plans, below `/api` for run folders or `/api/labs/:lab` for a lab. They
+ * read what they may reach from the request's scope.
+ */
+export function runRoutes(now: () => Date): Hono<AdminEnv> {
+  const app = newApp();
 
   /** A run by its name on the shelf, or null. */
-  const runAt = async (name: string) => {
+  const runAt = async (shelf: RunShelf, name: string) => {
     const place = await shelf.open(name);
     return place && (await place.exists()) ? place : null;
   };
-  const withRun = async (name: string) => {
-    const place = await runAt(name);
+  const withRun = async (shelf: RunShelf, name: string) => {
+    const place = await runAt(shelf, name);
     return place ? { place, store: await place.read() } : null;
   };
 
-  // For a container's health check: it answers without reading any run.
-  app.get("/api/health", (c) => c.json({ ok: true }));
-
-  app.get("/api/runs", async (c) => {
-    const names = await shelf.list();
+  app.get("/runs", async (c) => {
+    const names = await c.get("scope").shelf.list();
     const runs: (RunSummary | { name: string; unreadable: true })[] = [];
     for (const name of names) {
       // One run that can't be read, such as one being written, doesn't hide the others.
       try {
-        const found = await withRun(name);
+        const found = await withRun(c.get("scope").shelf, name);
         if (found) runs.push(runSummary(name, found.store));
       } catch {
         runs.push({ name, unreadable: true });
@@ -103,30 +94,33 @@ export function createAdminApp(opts: {
     return c.json(runs);
   });
 
-  app.get("/api/runs/:run/line", async (c) => {
-    const found = await withRun(c.req.param("run"));
+  app.get("/runs/:run/line", async (c) => {
+    const found = await withRun(c.get("scope").shelf, c.req.param("run"));
     return found ? c.json(lineView(found.store)) : c.notFound();
   });
 
-  app.get("/api/runs/:run/worlds/:world/mandates/:resident", async (c) => {
-    const found = await withRun(c.req.param("run"));
+  app.get("/runs/:run/worlds/:world/mandates/:resident", async (c) => {
+    const found = await withRun(c.get("scope").shelf, c.req.param("run"));
     if (!found) return c.notFound();
     return c.json(mandateHistory(found.store, c.req.param("world"), c.req.param("resident")));
   });
 
-  app.get("/api/runs/:run/review", async (c) => {
-    const found = await withRun(c.req.param("run"));
+  app.get("/runs/:run/review", async (c) => {
+    const found = await withRun(c.get("scope").shelf, c.req.param("run"));
     return found ? c.json(reviewQueue(found.store)) : c.notFound();
   });
 
-  app.post("/api/runs/:run/review", async (c) => {
-    const found = await withRun(c.req.param("run"));
+  app.post("/runs/:run/review", async (c) => {
+    const scope = c.get("scope");
+    const found = await withRun(scope.shelf, c.req.param("run"));
     if (!found) return c.notFound();
+    if (scope.cant) return c.json({ error: scope.cant }, 403);
     const parsed = Decision.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success)
+    const by = scope.by ?? parsed.data?.by;
+    if (!parsed.success || by === undefined)
       return c.json({ error: "A decision is upheld or overturned, by someone." }, 400);
     try {
-      await decide(found.store, found.place, parsed.data, now());
+      await decide(found.store, found.place, { ...parsed.data, by }, now());
     } catch (error) {
       return c.json({ error: error instanceof Error ? error.message : String(error) }, 404);
     }
@@ -135,21 +129,24 @@ export function createAdminApp(opts: {
 
   /** A live or launched run as it goes. A run without `state.json` has none. */
   /** A run with a live part: one made by launch or live. */
-  const liveAt = async (name: string) => {
-    const place = await runAt(name);
+  const liveAt = async (shelf: RunShelf, name: string) => {
+    const place = await runAt(shelf, name);
     return place && (await hasState(place)) ? place : null;
   };
 
-  app.get("/api/runs/:run/live", async (c) => {
-    const place = await liveAt(c.req.param("run"));
+  app.get("/runs/:run/live", async (c) => {
+    const place = await liveAt(c.get("scope").shelf, c.req.param("run"));
     return place ? c.json(await liveView(place, now())) : c.notFound();
   });
 
-  app.post("/api/runs/:run/controls", async (c) => {
-    const place = await liveAt(c.req.param("run"));
+  app.post("/runs/:run/controls", async (c) => {
+    const place = await liveAt(c.get("scope").shelf, c.req.param("run"));
     if (!place) return c.notFound();
+    const scope = c.get("scope");
+    if (scope.cant) return c.json({ error: scope.cant }, 403);
     const parsed = Control.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) {
+    const by = scope.by ?? parsed.data?.by;
+    if (!parsed.success || by === undefined) {
       return c.json(
         { error: "A change is a pause, an unpause or a budget, for a target, by someone." },
         400,
@@ -166,7 +163,7 @@ export function createAdminApp(opts: {
     if (problem !== null) return c.json({ error: problem }, 400);
     await changeControls(place, {
       at: now().toISOString(),
-      by: change.by,
+      by,
       why: change.why,
       what: change.what,
       level: change.level,
@@ -178,9 +175,11 @@ export function createAdminApp(opts: {
     return c.json(await liveView(place, now()));
   });
 
-  app.get("/api/plans", async (c) => {
+  app.get("/plans", async (c) => {
     const asked = c.req.query("path") ?? "";
-    const base = await realpath(root);
+    const root = c.get("scope").plansRoot;
+    const base = await realpath(root).catch(() => null);
+    if (base === null) return c.notFound();
     if (asked === "" || isAbsolute(asked) || asked.split(/[\\/]/).includes("..")) {
       return c.notFound();
     }
@@ -213,5 +212,99 @@ export function createAdminApp(opts: {
     }
   });
 
+  return app;
+}
+
+/**
+ * The admin app's API (ADR 29). Over run folders it reads the runs and plans under one root, with no
+ * sign-in. Over the database, people sign in and each lab's runs are under `/api/labs/:lab`, for
+ * its members only. It writes only a person's decisions and a run's switches.
+ */
+export function createAdminApp(opts: {
+  /** Where the runs are, for run folders: the run folders under `root`, unless said. */
+  shelf?: RunShelf;
+  /** The folder plans are read from: for a lab, its own folder `plans/<lab>/` under it. */
+  root: string;
+  now?: () => Date;
+  /**
+   * The hosts this server answers to, such as 127.0.0.1:5190. Any other is refused, so a page
+   * elsewhere can't reach it by giving its own name this address (DNS rebinding).
+   */
+  hosts?: () => string[];
+  /** Runs in the database, behind sign-in. `hosted` lets labs apply, and is behind HTTPS. */
+  database?: { conn: Connection; hosted: boolean };
+}): Hono<AdminEnv> {
+  const { root } = opts;
+  const now = opts.now ?? (() => new Date());
+  const hosted = opts.database?.hosted ?? false;
+  const app = newApp();
+
+  app.use("*", async (c, next) => {
+    const host = c.req.header("host") ?? "";
+    if (opts.hosts && !opts.hosts().includes(host)) {
+      return c.text("This server only answers on its own address.", 403);
+    }
+    // A write only from this app: as JSON, which a page elsewhere can't send without asking
+    // first, and from no other site. Hosted, the app is behind HTTPS.
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+      if (!(c.req.header("content-type") ?? "").startsWith("application/json")) {
+        return c.json({ error: "Send it as JSON." }, 415);
+      }
+      const origin = c.req.header("origin");
+      const ours = hosted ? [`https://${host}`, `http://${host}`] : [`http://${host}`];
+      if (origin !== undefined && !ours.includes(origin)) {
+        return c.json({ error: "A change can only come from this app." }, 403);
+      }
+    }
+    await next();
+  });
+
+  // For a container's health check: it answers without reading any run.
+  app.get("/api/health", (c) => c.json({ ok: true }));
+
+  if (!opts.database) {
+    const shelf = opts.shelf ?? folderShelf(root);
+    const folders = newApp();
+    folders.use("*", async (c, next) => {
+      c.set("scope", { shelf, plansRoot: root, cant: null, by: null });
+      await next();
+    });
+    folders.route("/", runRoutes(now));
+    app.get("/api/me", (c) => c.json({ mode: "folders" }));
+    app.route("/api", folders);
+    return app;
+  }
+
+  const { conn } = opts.database;
+  app.route("/api", signInRoutes({ conn, hosted }));
+  const lab = newApp();
+  lab.use("*", async (c, next) => {
+    const account = await accountOf(c, conn);
+    if (!account) return c.json({ error: "Sign in first." }, 401);
+    const slug = c.req.param("lab") ?? "";
+    const membership = (await labsOf(conn, account.id)).find((each) => each.slug === slug);
+    if (!membership) return c.json(notFound, 404);
+    // A lab waiting for approval has nothing to show or change yet.
+    if (membership.status === "pending") {
+      return c.json({ error: `${slug} is waiting for approval.` }, 403);
+    }
+    c.set("account", account);
+    c.set("membership", membership);
+    c.set("scope", {
+      shelf: labShelf(conn, slug),
+      plansRoot: join(root, "plans", slug),
+      cant:
+        membership.status === "suspended"
+          ? `${slug} is suspended: its runs can be read, not changed.`
+          : membership.role === "viewer"
+            ? "A viewer can read this lab's runs, not change them."
+            : null,
+      by: account.name,
+    });
+    await next();
+  });
+  lab.route("/", runRoutes(now));
+  lab.route("/", memberRoutes(conn));
+  app.route("/api/labs/:lab", lab);
   return app;
 }

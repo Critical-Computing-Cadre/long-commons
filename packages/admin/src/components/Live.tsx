@@ -5,6 +5,7 @@ import {
   ApiError,
   api,
   type ControlRequest,
+  isSignedIn,
   type LiveView,
   reviewerName,
   setReviewerName,
@@ -37,6 +38,7 @@ export function describeChange(asked: Asked): string {
 export function ControlStep({
   change,
   name,
+  signedIn = false,
   busy,
   error,
   onConfirm,
@@ -44,6 +46,8 @@ export function ControlStep({
 }: {
   change: Asked;
   name: string;
+  /** Signed in, the change records the account's name, so none is asked for. */
+  signedIn?: boolean;
   busy: boolean;
   error: string | null;
   onConfirm: (why: string, name: string) => void;
@@ -69,15 +73,17 @@ export function ControlStep({
           onChange={(event) => setWhy(event.target.value)}
         />
       </label>
-      <label className="mb-3 block">
-        Your name, which the change records
-        <input
-          className="mt-1 block w-full rounded border border-slate-300 p-1"
-          value={who}
-          required
-          onChange={(event) => setWho(event.target.value)}
-        />
-      </label>
+      {!signedIn && (
+        <label className="mb-3 block">
+          Your name, which the change records
+          <input
+            className="mt-1 block w-full rounded border border-slate-300 p-1"
+            value={who}
+            required
+            onChange={(event) => setWho(event.target.value)}
+          />
+        </label>
+      )}
       {error && (
         <p role="alert" className="mb-2 text-red-700">
           {error}
@@ -383,6 +389,7 @@ export function LiveSection({ run }: { run: string }) {
         <ControlStep
           change={asked}
           name={reviewerName()}
+          signedIn={isSignedIn()}
           busy={act.isPending}
           error={act.error ? act.error.message : null}
           onConfirm={(why, by) => {

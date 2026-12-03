@@ -9,17 +9,32 @@ import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { expect, test } from "vitest";
 import type { LineRow, LiveView, PlanAnswer, ReviewItem, RunSummary } from "./api.ts";
+import { reviewerName, setSignedIn } from "./api.ts";
 import { ControlStep, LiveRun } from "./components/Live.tsx";
+import { SessionContext } from "./components/Session.tsx";
+import { Shell } from "./components/Shell.tsx";
+import { LabList } from "./pages/LabsPage.tsx";
 import { LineTable } from "./pages/LinePage.tsx";
+import { OperatorTable } from "./pages/OperatorPage.tsx";
 import { PlanReport } from "./pages/PlanPage.tsx";
 import { ReviewList } from "./pages/ReviewPage.tsx";
-import { RunsTable } from "./pages/RunsPage.tsx";
+import { RunsTable, runsAbout } from "./pages/RunsPage.tsx";
+import { SignInForm } from "./pages/SignInPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
+import { MemberTable } from "./pages/YourLabPage.tsx";
 
 /** Renders a page's part inside a router, so its links work, and returns the HTML. */
 async function render(element: ReactNode): Promise<string> {
   const root = createRootRoute({ component: () => element });
-  const paths = ["/", "/plan", "/runs/$run", "/runs/$run/review", "/runs/$run/worlds/$world"];
+  const paths = [
+    "/",
+    "/plan",
+    "/lab",
+    "/operator",
+    "/runs/$run",
+    "/runs/$run/review",
+    "/runs/$run/worlds/$world",
+  ];
   const router = createRouter({
     routeTree: root.addChildren(
       paths.map((path) => createRoute({ getParentRoute: () => root, path, component: () => null })),
@@ -288,4 +303,160 @@ test("each button follows its own switch, not the reason a resident is quiet", a
     ),
   );
   expect(empty).toContain("Unpause the line");
+});
+
+const SIGNED_IN = {
+  mode: "signed-in" as const,
+  name: "Ana",
+  email: "ana@a.org",
+  operator: false,
+  labs: [
+    { slug: "a", name: "Lab A", role: "owner" as const, status: "approved" as const },
+    { slug: "w", name: "Waiting lab", role: "owner" as const, status: "pending" as const },
+  ],
+};
+
+test("the sign-in form has email and password, and an Apply link only when hosted", async () => {
+  const form = (hosted: boolean) =>
+    render(
+      <SignInForm
+        hosted={hosted}
+        labsExist
+        busy={false}
+        error={null}
+        onSignIn={() => {}}
+        onApply={() => {}}
+      />,
+    );
+  const plain = await form(false);
+  expect(plain).toContain('type="email"');
+  expect(plain).toContain('type="password"');
+  expect(seen(plain)).toContain("Sign in");
+  expect(seen(plain)).not.toContain("Apply");
+  expect(seen(await form(true))).toContain("Apply for an account for your lab");
+});
+
+test("with no labs, the sign-in page says to set one up on the server", async () => {
+  const text = seen(
+    await render(
+      <SignInForm
+        hosted={false}
+        labsExist={false}
+        busy={false}
+        error={null}
+        onSignIn={() => {}}
+        onApply={() => {}}
+      />,
+    ),
+  );
+  expect(text).toContain("There are no labs yet. On the server, run commons lab setup.");
+});
+
+test("the lab picker lists each lab with its role, and a pending lab says it's waiting for approval", async () => {
+  const text = seen(await render(<LabList labs={SIGNED_IN.labs} onPick={() => {}} />));
+  expect(text).toContain("Lab A");
+  expect(text).toContain("owner");
+  expect(text).toContain("Waiting lab");
+  expect(text).toContain("waiting for approval");
+});
+
+test("the review and change forms ask no name when signed in, and do for run folders", async () => {
+  setSignedIn(null);
+  const step = (signedIn: boolean) =>
+    render(
+      <ControlStep
+        change={{ what: "pause", level: "line", target: "" }}
+        name="Ana"
+        signedIn={signedIn}
+        busy={false}
+        error={null}
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+  expect(seen(await step(false))).toContain("Your name");
+  expect(seen(await step(true))).not.toContain("Your name");
+  // The review page asks for a name only while it has none: signed in, it's the account's.
+  setSignedIn("Ana");
+  expect(reviewerName()).toBe("Ana");
+  setSignedIn(null);
+});
+
+test("Your lab lists members with roles, and shows a new password once, in the add form's result", async () => {
+  const members = [
+    { accountId: "1", email: "ana@a.org", name: "Ana", role: "owner" as const },
+    { accountId: "2", email: "cy@a.org", name: "Cy", role: "viewer" as const },
+  ];
+  const table = (added: { email: string; password: string | null } | null) =>
+    render(
+      <MemberTable
+        members={members}
+        added={added}
+        error={null}
+        busy={false}
+        onAdd={() => {}}
+        onRole={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+  const text = seen(await table({ email: "ed@a.org", password: "pw-shown-once" }));
+  expect(text).toContain("Ana");
+  expect(text).toContain("cy@a.org");
+  expect(text).toContain("pw-shown-once");
+  expect(seen(await table(null))).not.toContain("pw-shown-once");
+  expect(seen(await table({ email: "ana@a.org", password: null }))).toContain(
+    "already had an account",
+  );
+});
+
+test("the operator table lists pending labs first, with owners and counts", async () => {
+  const lab = (slug: string, status: "pending" | "approved") => ({
+    slug,
+    name: `Lab ${slug}`,
+    status,
+    application: { institution: "Somewhere U", study: "Norms" },
+    owners: [{ name: `Owner ${slug}`, email: `${slug}@x.org` }],
+    counts: { runs: 2, worlds: 6, modelCalls: 40, lastSaved: "2027-01-02T03:04:05.000Z" },
+  });
+  const text = seen(
+    await render(
+      <OperatorTable labs={[lab("p", "pending"), lab("q", "approved")]} onStatus={() => {}} />,
+    ),
+  );
+  expect(text.indexOf("Lab p")).toBeLessThan(text.indexOf("Lab q"));
+  expect(text).toContain("Owner p");
+  expect(text).toContain("Somewhere U");
+  expect(text).toContain("Approve");
+  expect(text).toContain("Suspend");
+  expect(text).toMatch(/2 runs.*6 worlds.*40 model calls/);
+});
+
+test("the Shell shows the signed-in name, the lab, Sign out, and Operator only for an operator; for run folders it says on this computer only", async () => {
+  const shell = (me: Parameters<typeof SessionContext.Provider>[0]["value"]) =>
+    render(
+      <SessionContext.Provider value={me}>
+        <Shell>
+          <p>page</p>
+        </Shell>
+      </SessionContext.Provider>,
+    );
+  const ana = seen(await shell({ me: SIGNED_IN, lab: "a" }));
+  expect(ana).toContain("Ana");
+  expect(ana).toContain("Lab A");
+  expect(ana).toContain("Sign out");
+  expect(ana).toContain("Your lab");
+  expect(ana).not.toContain("Operator");
+  expect(seen(await shell({ me: { ...SIGNED_IN, operator: true }, lab: "a" }))).toContain(
+    "Operator",
+  );
+  const folders = seen(await shell({ me: { mode: "folders" }, lab: null }));
+  expect(folders).toContain("On this computer only");
+  expect(folders).not.toContain("Sign out");
+});
+
+test("the runs page says where its runs are: a lab's, or the run folders here", () => {
+  expect(runsAbout({ me: SIGNED_IN, lab: "a" })).toBe("Lab A's runs.");
+  expect(runsAbout({ me: { mode: "folders" }, lab: null })).toBe(
+    "Every run folder under the folder this app was opened on.",
+  );
 });

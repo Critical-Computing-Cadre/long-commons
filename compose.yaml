@@ -47,6 +47,8 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://commons_app:${COMMONS_APP_PASSWORD:-commons-app}@postgres:5432/commons
+      # true on a hosted Long Commons: labs may apply, and the app is behind HTTPS (ADR 29).
+      HOSTED: ${HOSTED:-}
       COMMONS_GRANT: ${COMMONS_GRANT:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:

@@ -1,0 +1,32 @@
+import { createContext, useContext } from "react";
+import type { Me } from "../api.ts";
+
+/** Who's using the app, and the lab they're in: run folders have no lab. */
+export interface Session {
+  me: Me;
+  lab: string | null;
+}
+
+export const SessionContext = createContext<Session>({ me: { mode: "folders" }, lab: null });
+
+export const useSession = () => useContext(SessionContext);
+
+/** Where the app keeps the lab last picked, in this browser. */
+const LAB = "long-commons.lab";
+
+export function rememberedLab(): string | null {
+  try {
+    return localStorage.getItem(LAB);
+  } catch {
+    return null;
+  }
+}
+
+export function rememberLab(slug: string | null): void {
+  try {
+    if (slug === null) localStorage.removeItem(LAB);
+    else localStorage.setItem(LAB, slug);
+  } catch {
+    // A browser that keeps nothing asks again next time.
+  }
+}

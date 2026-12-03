@@ -194,7 +194,8 @@ Notices name worlds, residents' usernames, counts and dollars, never words from 
 
 ## Watching it
 
-Open the admin app on the server through an SSH tunnel to see the run as it goes, and to pause or
+Open the admin app on the server (through an SSH tunnel, or signed in over HTTPS) to see the run as
+it goes, and to pause or
 set budgets from the page, each confirmed. See
 [The admin app](the-admin-app.md#watching-a-run-as-it-goes).
 

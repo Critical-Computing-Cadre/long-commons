@@ -1,6 +1,9 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   bigserial,
+  boolean,
+  check,
   index,
   json,
   pgTable,
@@ -8,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 /**
@@ -27,6 +31,8 @@ export const runs = pgTable(
     /** Null until the run is first saved: its files can be written before. */
     plan: json("plan"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When a save last finished, for the operator's counts (ADR 29). */
+    savedAt: timestamp("saved_at", { withTimezone: true }).defaultNow(),
   },
   (table) => [unique("runs_lab_name").on(table.lab, table.name)],
 );
@@ -114,3 +120,90 @@ export const ROW_TABLES = {
 } as const;
 
 export type RowKind = keyof typeof ROW_TABLES;
+
+/**
+ * Every table that holds a run's rows. Each is under row-level security: the app sees only the rows
+ * of the lab its transaction names in `app.lab`, and none with no lab named (ADR 29).
+ */
+export const RUN_TABLES: string[] = [
+  "runs",
+  ...Object.values({
+    worlds: "worlds",
+    members: "members",
+    gate: "gate_rows",
+    calls: "model_calls",
+    mandates: "mandates",
+    votes: "votes",
+    violations: "violations",
+    amendments: "amendments",
+    checks: "checks",
+    decisions: "decisions",
+    codes: "codes",
+    beliefs: "beliefs",
+  } satisfies Record<RowKind, string>),
+  "events",
+  "run_files",
+];
+
+/**
+ * A lab: a team that runs studies. Its slug is the `lab` on every row of its runs. On a hosted Long
+ * Commons a lab applies and waits for an operator; one made on the server is approved (ADR 29).
+ */
+export const labs = pgTable(
+  "labs",
+  {
+    slug: text("slug").primaryKey(),
+    name: text("name").notNull(),
+    status: text("status").notNull().default("approved"),
+    /** What a lab said when it applied: its institution, a web page, what it wants to study. */
+    application: json("application"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [check("labs_status", sql`${table.status} in ('pending', 'approved', 'suspended')`)],
+);
+
+/**
+ * A person who signs in. Keyed by email, stored lower-case, and the password in Truman's format, so
+ * one Seahaven sign-in could link the two later (ADR 29).
+ */
+export const accounts = pgTable("accounts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  /** Runs a hosted Long Commons: approves labs, sees counts only. Set on the server. */
+  operator: boolean("operator").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Who is in a lab, as an owner, an editor or a viewer. */
+export const labMembers = pgTable(
+  "lab_members",
+  {
+    lab: text("lab")
+      .notNull()
+      .references(() => labs.slug),
+    account: uuid("account")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.lab, table.account] }),
+    check("lab_members_role", sql`${table.role} in ('owner', 'editor', 'viewer')`),
+  ],
+);
+
+/** A signed-in browser. Only the SHA-256 of its token is kept. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    account: uuid("account")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("sessions_account").on(table.account)],
+);

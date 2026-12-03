@@ -17,14 +17,17 @@ afterAll(async () => {
   await made.destroy();
 });
 
-test("the app's login reads and writes rows", async () => {
-  const [row] = await app.db
-    .insert(runs)
-    .values({ lab: "local", name: "who-1", plan: { version: "x" } })
-    .returning();
-  expect(row?.name).toBe("who-1");
-  await app.db.update(runs).set({ name: "who-2" });
-  expect((await app.db.select().from(runs)).map((each) => each.name)).toEqual(["who-2"]);
+test("the app's login reads and writes rows, in the lab its transaction names", async () => {
+  await app.db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.lab', 'local', true)`);
+    const [row] = await tx
+      .insert(runs)
+      .values({ lab: "local", name: "who-1", plan: { version: "x" } })
+      .returning();
+    expect(row?.name).toBe("who-1");
+    await tx.update(runs).set({ name: "who-2" });
+    expect((await tx.select().from(runs)).map((each) => each.name)).toEqual(["who-2"]);
+  });
 });
 
 test("the app's login can't create, alter or drop a table", async () => {

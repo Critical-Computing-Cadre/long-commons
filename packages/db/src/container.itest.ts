@@ -31,23 +31,54 @@ afterAll(() => {
   if (hasDocker) compose("down", "-v");
 });
 
+const cli = (...args: string[]) =>
+  compose("exec", "-T", "commons", "node", "packages/commons/src/cli.ts", ...args);
+
 test.skipIf(!hasDocker)(
-  "compose builds the Long Commons, migrates its database, and serves a run from it",
+  "compose builds the Long Commons, migrates its database, makes a lab, and serves its run to its owner once signed in",
   async () => {
     compose("up", "-d", "--build", "--wait", "commons");
-    const simulated = compose(
+    // A run from before there were labs, as a part 1 install has.
+    const simulated = cli("simulate", "examples/agent-share/plan.yaml", "--out", "demo-1");
+    expect(simulated).toContain("Run written to demo-1");
+    // Making the lab moves it in, as the database's owner, as the self-hosting guide says.
+    const made = compose(
       "exec",
       "-T",
+      "-e",
+      `DATABASE_OWNER_URL=postgres://commons:${env.POSTGRES_PASSWORD}@postgres:5432/commons`,
       "commons",
       "node",
       "packages/commons/src/cli.ts",
-      "simulate",
-      "examples/agent-share/plan.yaml",
-      "--out",
-      "demo-1",
+      "lab",
+      "setup",
+      "--slug",
+      "test-lab",
+      "--name",
+      "Test lab",
+      "--email",
+      "t@example.org",
+      "--person",
+      "Tess",
+      "--adopt-local",
     );
-    expect(simulated).toContain("Run written to demo-1");
-    const response = await fetch(`http://127.0.0.1:${PORT}/api/runs`);
+    expect(made).toContain("Moved 1 run from local into test-lab.");
+    const password = /shown this once: (\S+)/.exec(made)?.[1] ?? "";
+    const base = `http://127.0.0.1:${PORT}`;
+    expect((await fetch(`${base}/api/labs/test-lab/runs`)).status).toBe(401);
+    const signed = await fetch(`${base}/api/sign-in`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "t@example.org", password }),
+    });
+    expect(signed.status).toBe(200);
+    const cookie = (signed.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    expect(cookie).toMatch(/^commons_session=/);
+    const me = (await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as {
+      labs: { slug: string }[];
+    };
+    expect(me.labs.map((each) => each.slug)).toEqual(["test-lab"]);
+    const response = await fetch(`${base}/api/labs/test-lab/runs`, { headers: { cookie } });
     expect(response.status).toBe(200);
     const runs = (await response.json()) as { name: string }[];
     expect(runs.map((each) => each.name)).toEqual(["demo-1"]);
