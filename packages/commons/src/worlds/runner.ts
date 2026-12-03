@@ -555,6 +555,8 @@ export async function resumeRun(
   try {
     const store = await readRun(dir);
     const state = await readState(dir);
+    // A finished run has nothing left to do, and the platform isn't asked anything.
+    if (state.finished) return { stillOpen: [], lost: [], skipped: [], state };
     const open = state.making;
     // A link that may have been made is made again: a spare one that nobody is given does no harm.
     if (open && !making && open.what !== "link") {

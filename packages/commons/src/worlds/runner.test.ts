@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CommonsClient, createCommonsClient, type Fetch } from "@long-commons/contract";
 import { commons, createFakePlatform, type FakePlatform } from "@long-commons/fake-platform";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { Mind } from "../minds/mind.ts";
 import { plainScript } from "../minds/plain-script.ts";
 import { type FrozenPlan, loadPlan } from "../plan/load.ts";
@@ -11,6 +11,9 @@ import { RunStore, readRun } from "../store.ts";
 import { copyOfExample, edit } from "../testing.ts";
 import { launchHuman, resumeRun, Unsure } from "./runner.ts";
 import { readState } from "./state.ts";
+
+// Each test runs a line for a day of world time, saving the run after every turn.
+vi.setConfig({ testTimeout: 60_000 });
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -402,4 +405,19 @@ test("a link that may have been made is simply made again", async () => {
   const state = await readState(dir);
   expect(state.batches.every((batch) => batch.joinLink !== null)).toBe(true);
   expect(printed.map((link) => link.batch)).toEqual([1, 2]);
+});
+
+test("resuming a finished run does nothing, and asks the platform nothing", async () => {
+  let asked = 0;
+  let counting = false;
+  const { launch, options, dir } = await setUp((send) => async (request) => {
+    if (counting) asked += 1;
+    return send(request);
+  });
+  await launch();
+  counting = true;
+  const done = await again(options());
+  expect(asked).toBe(0);
+  expect(done.stillOpen).toEqual([]);
+  expect((await readState(dir)).life).toBe(1);
 });
