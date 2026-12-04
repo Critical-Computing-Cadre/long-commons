@@ -6,7 +6,7 @@ import { z } from "zod";
 import { csv } from "../measures/csv.ts";
 import { type NormRow, normRows, peopleIn } from "../measures/norms.ts";
 import { scriptedMinds } from "../minds/scripted.ts";
-import { type FrozenPlan, loadPlan, PlanProblems, withChanges } from "../plan/load.ts";
+import { type FrozenPlan, isOutside, loadPlan, PlanProblems, withChanges } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
 import { runLine } from "../worlds/manager.ts";
 
@@ -26,15 +26,25 @@ export interface Point {
   frozen: FrozenPlan;
 }
 
-/** Reads a sweep file and the plan beside it. */
-export async function loadSweep(path: string): Promise<{ sweep: SweepFile; frozen: FrozenPlan }> {
+/**
+ * Reads a sweep file and the plan beside it. With `within`, a plan or file outside that folder is
+ * a problem and is never read (ADR 30).
+ */
+export async function loadSweep(
+  path: string,
+  { within }: { within?: string } = {},
+): Promise<{ sweep: SweepFile; frozen: FrozenPlan }> {
   const parsed = SweepFile.safeParse(parse(await readFile(path, "utf8")));
   if (!parsed.success) {
     throw new PlanProblems(
       parsed.error.issues.map((issue) => `sweep: ${issue.path.join(".")}: ${issue.message}`),
     );
   }
-  const frozen = await loadPlan(resolve(dirname(path), parsed.data.plan));
+  const planAt = resolve(dirname(path), parsed.data.plan);
+  if (within !== undefined && isOutside(planAt, within)) {
+    throw new PlanProblems([`sweep: plan: ${parsed.data.plan} is outside the plan's folder.`]);
+  }
+  const frozen = await loadPlan(planAt, within === undefined ? {} : { within });
   return { sweep: parsed.data, frozen };
 }
 

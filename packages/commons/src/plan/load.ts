@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { counts, RulesFile } from "@long-commons/norms";
 import { parse } from "yaml";
 import type { z } from "zod";
@@ -103,12 +103,25 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
     .slice(0, 12);
 }
 
-async function readInto<S extends z.ZodType>(
+/** Whether `path` leaves the folder `within`. */
+export function isOutside(path: string, within: string): boolean {
+  const rel = relative(resolve(within), resolve(path));
+  return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
+async function readFileInto<S extends z.ZodType>(
   path: string,
   shown: string,
   schema: S,
   problems: string[],
+  within?: string,
 ): Promise<z.output<S> | undefined> {
+  if (within !== undefined && isOutside(path, within)) {
+    // Shown as the plan names it, and never read: an upload's plan may not reach the server's files.
+    const named = /\((.*)\)$/.exec(shown)?.[1] ?? path;
+    problems.push(`${shown.replace(/ \(.*\)$/, "")}: ${named} is outside the plan's folder.`);
+    return undefined;
+  }
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -135,9 +148,21 @@ async function readInto<S extends z.ZodType>(
   return undefined;
 }
 
-/** Reads a plan and the files it points to. Throws `PlanProblems` listing everything wrong. */
-export async function loadPlan(path: string): Promise<FrozenPlan> {
+/**
+ * Reads a plan and the files it points to. Throws `PlanProblems` listing everything wrong. With
+ * `within`, a file outside that folder is a problem and is never read (an upload's plans, ADR 30).
+ */
+export async function loadPlan(
+  path: string,
+  { within }: { within?: string } = {},
+): Promise<FrozenPlan> {
   const problems: string[] = [];
+  const readInto = <S extends z.ZodType>(
+    at: string,
+    shown: string,
+    schema: S,
+    found: string[],
+  ): Promise<z.output<S> | undefined> => readFileInto(at, shown, schema, found, within);
   const plan = await readInto(path, "plan", Plan, problems);
   if (!plan) throw new PlanProblems(problems);
   const beside = (file: string) => resolve(dirname(path), file);
