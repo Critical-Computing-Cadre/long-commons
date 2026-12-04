@@ -162,12 +162,14 @@ export async function adoptLocal(ownerUrl: string, lab: string): Promise<number>
 }
 
 /** Refuses a database run's name that isn't safe, before anything is stored under it. */
+/** Whether a database run may be called `name`. */
+export const isRunName = (name: string) => RUN_NAME.test(name);
+
+export const runNameProblem = (name: string) =>
+  `${JSON.stringify(name)} isn't a run name: use lower-case letters, digits, '.', '_' and '-', up to 100 characters.`;
+
 function checkName(name: string): void {
-  if (!RUN_NAME.test(name)) {
-    throw new PlaceProblem(
-      `${JSON.stringify(name)} isn't a run name: use lower-case letters, digits, '.', '_' and '-', up to 100 characters.`,
-    );
-  }
+  if (!isRunName(name)) throw new PlaceProblem(runNameProblem(name));
 }
 
 /**

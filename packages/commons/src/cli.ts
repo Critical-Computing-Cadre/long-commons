@@ -59,7 +59,7 @@ import {
 } from "./worlds/status.ts";
 import { syncRun } from "./worlds/sync.ts";
 
-interface Io {
+export interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   env: Record<string, string | undefined>;
@@ -109,6 +109,9 @@ Commands:
                                   mandates, the review queue, and a plan's table. With
                                   DATABASE_URL set, it shows the database's runs
   import <dir> [--as <name>]      Copy a run folder into the database DATABASE_URL names
+  worker                          Run the simulations and sweeps labs ask for in the admin app,
+                                  one at a time, with scripted minds. Stops at once on ctrl-c or
+                                  SIGTERM, and the job in hand is taken again by the next worker
   db migrate                      Bring the database up to date, as DATABASE_OWNER_URL, and set
                                   out what commons_app can do (COMMONS_APP_PASSWORD makes it)
   --lab <lab>                     Which lab a database run is in, on any command that names one.
@@ -1054,6 +1057,26 @@ async function sweep(
   return 0;
 }
 
+/** Works the jobs labs ask for until it's told to stop (ADR 30). */
+async function worker(io: Io): Promise<number> {
+  if (!io.env.DATABASE_URL) {
+    throw new Stop("commons worker needs DATABASE_URL: jobs are kept in the database.");
+  }
+  const conn = await openConnection(io.env).catch((error: unknown) => {
+    if (error instanceof PlaceProblem) throw new Stop(error.message);
+    throw error;
+  });
+  const { runWorker } = await import("./jobs/worker.ts");
+  io.out("Worker started. Waiting for jobs.");
+  await runWorker({
+    conn,
+    env: io.env,
+    signal: io.signal ?? new AbortController().signal,
+    log: io.err,
+  });
+  return 0;
+}
+
 /** The one codebook a command was given. */
 async function oneCodebook(paths: string[] | undefined, command: string): Promise<CodebookFile> {
   const [path, ...more] = paths ?? [];
@@ -1508,6 +1531,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
 }
 
+/**
+ * `main` without closing the process's connection at the end: for the worker, which runs one
+ * command after another on it (ADR 30).
+ */
+export async function runCommand(argv: string[], io: Io): Promise<number> {
+  return command(argv, io);
+}
+
 async function command(argv: string[], given: Io): Promise<number> {
   let io = given;
   try {
@@ -1563,6 +1594,7 @@ async function command(argv: string[], given: Io): Promise<number> {
       return 0;
     }
     if (command === "admin") return await admin(values, io);
+    if (command === "worker") return await worker(io);
     if (command === "db" && target === "migrate") return await migrateDatabase(io);
     if (command === "import" && target) return await importRun(target, values, io);
     if (!command || !target) throw new Stop(USAGE);
@@ -1640,6 +1672,15 @@ async function command(argv: string[], given: Io): Promise<number> {
 
 if (import.meta.main) {
   const stop = new AbortController();
+  // A worker stops at once, and its job is taken again: its lock goes with its connection.
+  if (process.argv[2] === "worker") {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      process.once(signal, () => {
+        console.error("Worker stopped. The job in hand, if any, will be taken again.");
+        process.exit(0);
+      });
+    }
+  }
   // Only a real-time run finishes up when stopped. Every other command ends at once, as usual.
   if (["live", "launch", "resume"].includes(process.argv[2] ?? "")) {
     process.once("SIGINT", () => {
