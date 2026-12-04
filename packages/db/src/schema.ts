@@ -5,6 +5,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   json,
   pgTable,
   primaryKey,
@@ -207,3 +208,79 @@ export const sessions = pgTable(
   },
   (table) => [index("sessions_account").on(table.account)],
 );
+
+/**
+ * A plan folder a lab uploaded, kept whole and never changed, so a result can always be traced to
+ * the files that made it. `checked` is what loading each plan and sweep in it found (ADR 30).
+ */
+export const uploads = pgTable("uploads", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  lab: text("lab").notNull(),
+  name: text("name").notNull(),
+  by: text("by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  checked: json("checked").notNull(),
+});
+
+/** One file of an upload, by its path in the plan's folder. */
+export const uploadFiles = pgTable(
+  "upload_files",
+  {
+    upload: uuid("upload")
+      .notNull()
+      .references(() => uploads.id),
+    lab: text("lab").notNull(),
+    path: text("path").notNull(),
+    text: text("text").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.upload, table.path] })],
+);
+
+/** A simulation or a sweep a lab asked for, run by a worker (ADR 30). */
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    lab: text("lab").notNull(),
+    upload: uuid("upload")
+      .notNull()
+      .references(() => uploads.id),
+    kind: text("kind").notNull(),
+    /** The plan's or the sweep's path in the upload. */
+    path: text("path").notNull(),
+    /** The run's name, for a simulation. */
+    run: text("run"),
+    by: text("by").notNull(),
+    askedAt: timestamp("asked_at", { withTimezone: true }).notNull().defaultNow(),
+    state: text("state").notNull().default("waiting"),
+    /** How many times a worker has taken it. More than one means a worker stopped partway. */
+    attempts: integer("attempts").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    reason: text("reason"),
+    /** The last lines the command printed. */
+    log: text("log").notNull().default(""),
+  },
+  (table) => [
+    check("jobs_kind", sql`${table.kind} in ('simulate', 'sweep')`),
+    check("jobs_state", sql`${table.state} in ('waiting', 'running', 'done', 'failed')`),
+    index("jobs_state_asked").on(table.state, table.askedAt),
+  ],
+);
+
+/** What a job made that isn't a run: a sweep's `points.jsonl`, `norms.csv` and `steady.csv`. */
+export const jobFiles = pgTable(
+  "job_files",
+  {
+    job: uuid("job")
+      .notNull()
+      .references(() => jobs.id),
+    lab: text("lab").notNull(),
+    path: text("path").notNull(),
+    text: text("text").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.job, table.path] })],
+);
+
+/** Every table that holds a lab's work, each under row-level security (ADR 29 and 30). */
+export const LAB_TABLES: string[] = [...RUN_TABLES, "uploads", "upload_files", "jobs", "job_files"];
