@@ -1,31 +1,45 @@
 import type {
   ControlRequest,
+  ExportFile,
+  Job,
+  JobAsk,
   LineRow,
   LiveView,
   MandateVersion,
   Me,
+  Measure,
   Member,
   OperatorLab,
   PlanAnswer,
   ReviewQueue,
   RunSummary,
+  UploadFile,
+  UploadSummary,
 } from "@long-commons/commons/admin-types";
 
 export type {
+  Checked,
   ControlRequest,
   Decision,
+  ExportFile,
+  Job,
+  JobAsk,
   LineRow,
   LiveView,
   MandateVersion,
   Me,
+  Measure,
   Member,
   OperatorLab,
   PlanAnswer,
   ReviewItem,
   ReviewQueue,
   RunSummary,
+  UploadFile,
+  UploadSummary,
   WorldDay,
 } from "@long-commons/commons/admin-types";
+export { platformRefusal } from "@long-commons/commons/admin-types";
 
 /** An answer from the API that wasn't a success, with what it said. */
 export class ApiError extends Error {
@@ -113,6 +127,17 @@ export const api = {
     }),
   plan: (path: string) => call<PlanAnswer>(`${prefix}/plans?path=${encodeURIComponent(path)}`),
   live: (name: string) => call<LiveView>(`${run(name)}/live`),
+  measures: (name: string) => call<Measure[]>(`${run(name)}/measures`),
+  exportRun: (name: string) => call<ExportFile[]>(`${run(name)}/export`),
+  uploads: () => call<UploadSummary[]>(`${prefix}/uploads`),
+  upload: (id: string) => call<UploadSummary>(`${prefix}/uploads/${encodeURIComponent(id)}`),
+  sendUpload: (name: string, files: UploadFile[]) =>
+    call<UploadSummary>(`${prefix}/uploads`, send("POST", { name, files })),
+  askJob: (request: JobAsk) => call<Job>(`${prefix}/jobs`, send("POST", request)),
+  jobs: () => call<Job[]>(`${prefix}/jobs`),
+  job: (id: string) => call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}`),
+  jobFiles: (id: string) =>
+    call<{ path: string; text: string }[]>(`${prefix}/jobs/${encodeURIComponent(id)}/files`),
   control: (name: string, change: ControlRequest) =>
     call<LiveView>(`${run(name)}/controls`, {
       method: "POST",

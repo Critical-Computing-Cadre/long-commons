@@ -24,6 +24,8 @@ export const UPLOAD_LIMITS = { files: 200, fileBytes: 1_000_000, totalBytes: 5_0
 export interface Checked {
   path: string;
   kind: "plan" | "sweep";
+  /** The plan's line: a sweep's plan's. */
+  line: string | null;
   version: string | null;
   problems: string[];
   warnings: string[];
@@ -111,12 +113,15 @@ async function checkOne(dir: string, path: string, kind: "plan" | "sweep", data:
   const at = join(dir, path);
   const community = (data as { community?: { platform?: unknown } }).community;
   const platform = typeof community?.platform === "string" ? community.platform : null;
-  const empty = { path, kind, version: null, warnings: [], worlds: 0, platform, rows: [] };
+  const named = (data as { line?: unknown }).line;
+  const line = typeof named === "string" ? named : null;
+  const empty = { path, kind, line, version: null, warnings: [], worlds: 0, platform, rows: [] };
   try {
     if (kind === "plan") {
       const frozen = await loadPlan(at, { within: dir });
       return {
         ...empty,
+        line: frozen.plan.line,
         version: frozen.version,
         problems: [],
         warnings: warnings(frozen),
@@ -134,6 +139,7 @@ async function checkOne(dir: string, path: string, kind: "plan" | "sweep", data:
     const all = points(sweep, frozen);
     return {
       ...empty,
+      line: frozen.plan.line,
       version: frozen.version,
       problems: [],
       warnings: warnings(frozen),
@@ -170,6 +176,7 @@ export async function checkFolder(dir: string): Promise<Checked[]> {
         checked.push({
           path,
           kind: "plan",
+          line: null,
           version: null,
           problems: [`${path}: not YAML (${error instanceof Error ? error.message : error}).`],
           warnings: [],

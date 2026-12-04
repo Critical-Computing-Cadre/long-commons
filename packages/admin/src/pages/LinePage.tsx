@@ -1,8 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { api, type LineRow } from "../api.ts";
+import { useState } from "react";
+import { api, type LineRow, type Measure } from "../api.ts";
+import { CsvTable } from "../components/CsvTable.tsx";
 import { EVERY_MS, LiveSection, useLive } from "../components/Live.tsx";
 import { Notice, Title } from "../components/Shell.tsx";
+import { saveFile, zipFiles } from "../zip.ts";
 
 /** One cell a day, darker for more writing, with the numbers on hover and for screen readers. */
 function Days({ row, most }: { row: LineRow; most: number }) {
@@ -105,6 +108,41 @@ export function LineTable({ run, rows }: { run: string; rows: LineRow[] }) {
   );
 }
 
+/** A run's measures, each `measures/*.csv` as a table, and the run as a download. */
+export function RunMeasures({ run, measures }: { run: string; measures: Measure[] }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const download = async () => {
+    setProblem(null);
+    try {
+      saveFile(`${run}.zip`, zipFiles(await api.exportRun(run)), "application/zip");
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    }
+  };
+  return (
+    <section className="mt-8 flex flex-col gap-4">
+      <div className="flex items-center gap-4">
+        <h2 className="text-lg font-medium">Measures</h2>
+        <button
+          type="button"
+          className="rounded border border-slate-300 bg-white px-3 py-1 text-sm"
+          onClick={() => void download()}
+        >
+          Download the run (a zip of its run folder)
+        </button>
+        {problem && <span className="text-sm text-red-800">{problem}</span>}
+      </div>
+      {measures.length === 0 && <Notice>This run has no measures yet.</Notice>}
+      {measures.map((measure) => (
+        <div key={measure.name}>
+          <h3 className="mb-1 font-medium">{measure.name}</h3>
+          <CsvTable csv={measure.csv} />
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function LinePage({ run }: { run: string }) {
   const live = useLive(run);
   // While a run is going, its line is read again with it.
@@ -114,6 +152,7 @@ export function LinePage({ run }: { run: string }) {
     queryFn: () => api.line(run),
     refetchInterval: going ? EVERY_MS : false,
   });
+  const measures = useQuery({ queryKey: ["measures", run], queryFn: () => api.measures(run) });
   return (
     <>
       <Title
@@ -133,6 +172,7 @@ export function LinePage({ run }: { run: string }) {
       {rows.isPending && <Notice>Reading the run...</Notice>}
       {rows.isError && <Notice>The run couldn't be read: {rows.error.message}</Notice>}
       {rows.data && <LineTable run={run} rows={rows.data} />}
+      {measures.data && <RunMeasures run={run} measures={measures.data} />}
     </>
   );
 }

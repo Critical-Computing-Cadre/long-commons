@@ -8,18 +8,32 @@ import {
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { expect, test } from "vitest";
-import type { LineRow, LiveView, PlanAnswer, ReviewItem, RunSummary } from "./api.ts";
+import type {
+  Checked,
+  Job,
+  LineRow,
+  LiveView,
+  PlanAnswer,
+  ReviewItem,
+  RunSummary,
+  UploadSummary,
+} from "./api.ts";
 import { reviewerName, setSignedIn } from "./api.ts";
+import { CsvTable, parseCsv } from "./components/CsvTable.tsx";
 import { ControlStep, LiveRun } from "./components/Live.tsx";
 import { SessionContext } from "./components/Session.tsx";
 import { Shell } from "./components/Shell.tsx";
+import { JobReport } from "./pages/JobPage.tsx";
+import { JobsTable } from "./pages/JobsPage.tsx";
 import { LabList } from "./pages/LabsPage.tsx";
-import { LineTable } from "./pages/LinePage.tsx";
+import { LineTable, RunMeasures } from "./pages/LinePage.tsx";
 import { OperatorTable } from "./pages/OperatorPage.tsx";
 import { PlanReport } from "./pages/PlanPage.tsx";
 import { ReviewList } from "./pages/ReviewPage.tsx";
 import { RunsTable, runsAbout } from "./pages/RunsPage.tsx";
 import { SignInForm } from "./pages/SignInPage.tsx";
+import { UploadReport } from "./pages/UploadPage.tsx";
+import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
 import { MemberTable } from "./pages/YourLabPage.tsx";
 
@@ -34,6 +48,10 @@ async function render(element: ReactNode): Promise<string> {
     "/runs/$run",
     "/runs/$run/review",
     "/runs/$run/worlds/$world",
+    "/plans",
+    "/plans/$upload",
+    "/jobs",
+    "/jobs/$job",
   ];
   const router = createRouter({
     routeTree: root.addChildren(
@@ -459,4 +477,158 @@ test("the runs page says where its runs are: a lab's, or the run folders here", 
   expect(runsAbout({ me: { mode: "folders" }, lab: null })).toBe(
     "Every run folder under the folder this app was opened on.",
   );
+});
+
+const CHECKED = (over: Partial<Checked>): Checked => ({
+  path: "plan.yaml",
+  kind: "plan",
+  line: "norms-tipping",
+  version: "abc123def456",
+  problems: [],
+  warnings: [],
+  worlds: 12,
+  platform: "fake",
+  rows: [],
+  ...over,
+});
+
+const UPLOAD: UploadSummary = {
+  id: "11111111-1111-1111-1111-111111111111",
+  name: "norms-tipping",
+  by: "Di",
+  createdAt: "2026-12-04T12:00:00.000Z",
+  checked: [
+    CHECKED({ path: "pilot.yaml", platform: "truman3", version: "fedcba987654" }),
+    CHECKED({}),
+    CHECKED({ path: "broken.yaml", version: null, problems: ["rules: missing.yaml is gone"] }),
+    CHECKED({ path: "sweep.yaml", kind: "sweep", worlds: 64 }),
+  ],
+};
+
+const JOB = (over: Partial<Job>): Job => ({
+  id: "22222222-2222-2222-2222-222222222222",
+  lab: "a",
+  upload: UPLOAD.id,
+  kind: "simulate",
+  path: "plan.yaml",
+  run: "norms-tipping-1",
+  by: "Di",
+  askedAt: "2026-12-04T12:01:00.000Z",
+  state: "done",
+  attempts: 1,
+  startedAt: "2026-12-04T12:01:02.000Z",
+  finishedAt: "2026-12-04T12:01:09.000Z",
+  reason: null,
+  ...over,
+});
+
+test('the uploads list shows each plan\'s version or "has problems"', async () => {
+  const text = seen(await render(<UploadsTable uploads={[UPLOAD]} />));
+  expect(text).toContain("norms-tipping");
+  expect(text).toContain("Di");
+  expect(text).toContain("plan.yaml abc123def456");
+  expect(text).toContain("broken.yaml has problems");
+});
+
+test("an upload's page shows Simulate beside a plan with no problems, and Sweep beside a sweep, for an editor", async () => {
+  const editor = seen(await render(<UploadReport upload={UPLOAD} runs={[RUN]} canRun />));
+  expect(editor.match(/Simulate/g)?.length).toBe(1);
+  expect(editor).toContain("Sweep");
+  expect(editor).toContain("64 worlds");
+  expect(editor).toContain("rules: missing.yaml is gone");
+  const html = await render(<UploadReport upload={UPLOAD} runs={[RUN]} canRun />);
+  expect(html).toContain('value="norms-tipping-1"');
+  const viewer = seen(await render(<UploadReport upload={UPLOAD} runs={[]} canRun={false} />));
+  expect(viewer).not.toContain("Simulate");
+  expect(viewer).not.toMatch(/\bSweep\b(?! file)/);
+});
+
+test("a plan for another platform shows why it can't run here, without a Simulate button", async () => {
+  const only = { ...UPLOAD, checked: [CHECKED({ path: "pilot.yaml", platform: "truman3" })] };
+  const text = seen(await render(<UploadReport upload={only} runs={[]} canRun />));
+  expect(text).toContain(
+    "Jobs here run on the fake platform. This plan is for truman3, which starts from the app in part 3b.",
+  );
+  expect(text).not.toContain("Simulate");
+});
+
+test("the jobs list shows each job's state and reason", async () => {
+  const text = seen(
+    await render(
+      <JobsTable
+        jobs={[
+          JOB({}),
+          JOB({ id: "3", kind: "sweep", path: "sweep.yaml", run: null, state: "running" }),
+          JOB({ id: "4", state: "failed", reason: "a is suspended." }),
+        ]}
+      />,
+    ),
+  );
+  expect(text).toContain("done");
+  expect(text).toContain("running");
+  expect(text).toContain("failed");
+  expect(text).toContain("a is suspended.");
+  expect(text).toContain("norms-tipping-1");
+});
+
+test("a sweep job's page shows steady.csv as a table, with three downloads", async () => {
+  const files = [
+    { path: "norms.csv", text: "point,day\n1,1\n" },
+    { path: "points.jsonl", text: "{}\n" },
+    { path: "steady.csv", text: "point,arm,offenseRate\n1,none,0.25\n2,none,0.5\n" },
+  ];
+  const html = await render(
+    <JobReport
+      job={JOB({ kind: "sweep", path: "sweep.yaml", run: null, log: "Minds: the script." })}
+      files={files}
+    />,
+  );
+  const text = seen(html);
+  expect(text).toContain("offenseRate");
+  expect(text).toContain("0.25");
+  for (const name of ["steady.csv", "norms.csv", "points.jsonl"]) {
+    expect(text).toContain(`Download ${name}`);
+  }
+  expect(text).toContain("Minds: the script.");
+});
+
+test("a simulation job's page links to its run, and a failed one says why", async () => {
+  const done = await render(<JobReport job={JOB({ log: "" })} files={[]} />);
+  expect(done).toContain('href="/runs/norms-tipping-1"');
+  const failed = seen(
+    await render(
+      <JobReport job={JOB({ state: "failed", reason: "a is suspended." })} files={[]} />,
+    ),
+  );
+  expect(failed).toContain("a is suspended.");
+});
+
+test("a run's page shows its measures as tables, and an export download", async () => {
+  const text = seen(
+    await render(
+      <RunMeasures
+        run="norms-1"
+        measures={[{ name: "participation", csv: "arm,people\nnone,15\n" }]}
+      />,
+    ),
+  );
+  expect(text).toContain("participation");
+  expect(text).toContain("none");
+  expect(text).toContain("15");
+  expect(text).toContain("Download the run");
+});
+
+test("parseCsv reads quoted fields with commas and quotes in them", () => {
+  expect(parseCsv('a,b\n"x, y","say ""hi"""\n1,\n')).toEqual([
+    ["a", "b"],
+    ["x, y", 'say "hi"'],
+    ["1", ""],
+  ]);
+  expect(parseCsv("a\r\nb\r\n")).toEqual([["a"], ["b"]]);
+});
+
+test("a CSV table shows its header and rows", async () => {
+  const text = seen(await render(<CsvTable csv={"arm,rate\nnone,0.5\n"} />));
+  expect(text).toContain("arm");
+  expect(text).toContain("0.5");
 });

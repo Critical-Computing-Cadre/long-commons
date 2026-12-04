@@ -191,6 +191,8 @@ export interface OperatorLab {
 export interface Checked {
   path: string;
   kind: "plan" | "sweep";
+  /** The plan's line: a sweep's plan's. */
+  line: string | null;
   version: string | null;
   problems: string[];
   warnings: string[];
@@ -254,3 +256,7 @@ export interface ExportFile {
   path: string;
   text: string;
 }
+
+/** Why a plan for another platform isn't run as a job: the API and the app say it alike. */
+export const platformRefusal = (platform: string) =>
+  `Jobs here run on the fake platform. This plan is for ${platform}, which starts from the app in part 3b.`;

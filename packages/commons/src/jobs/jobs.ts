@@ -1,4 +1,5 @@
 import type { Connection, TransactionSql } from "@long-commons/db";
+import { platformRefusal } from "../admin/types.ts";
 import { databaseRuns, inLab } from "../place/database.ts";
 import { isRunName, runNameProblem } from "../place/open.ts";
 import { isId, isoTime, uploadOf } from "../uploads/index.ts";
@@ -131,9 +132,7 @@ export async function askJob(conn: Connection, lab: string, request: JobRequest)
   });
 }
 
-/** Why a plan for another platform isn't run here. */
-export const platformRefusal = (platform: string) =>
-  `Jobs here run on the fake platform. This plan is for ${platform}, which starts from the app in part 3b.`;
+export { platformRefusal };
 
 export const nameTaken = (lab: string, run: string) =>
   `${lab} already has a run called ${run}. Give another name.`;
