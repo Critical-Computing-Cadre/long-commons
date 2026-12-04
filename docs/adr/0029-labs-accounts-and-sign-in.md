@@ -15,7 +15,8 @@ Dominic chose (2026-12-03):
 - the command line names its lab with `--lab`;
 - Postgres keeps each lab's rows apart with row-level security, with one app login, and each
   transaction naming its lab;
-- part 2 split in two: this, and then each lab's own model keys and a starter budget (2b).
+- part 2 split in two: this, and then each lab's own model keys and a starter budget (2b). He
+  later moved 2b into part 3b (2026-12-04, ADR 30).
 
 ## Decision
 
@@ -46,8 +47,8 @@ Dominic chose (2026-12-03):
   database's login, since they can name any lab. Only the operator and the server hold it.
 - **The admin app over the database needs sign-in.** A lab's runs are under `/api/labs/<lab>/`, for
   its members only. Anyone else, and any lab or run that isn't there, gets the same 404. A decision
-  or a change records the signed-in person's name. A lab's plans are read only from
-  `plans/<lab>/`. Run folders work as before, with no sign-in, on this computer only.
+  or a change records the signed-in person's name. A lab's plans were read only from
+  `plans/<lab>/`; since ADR 30 they're uploaded and kept in the database. Run folders work as before, with no sign-in, on this computer only.
 - **Hosted and self-hosted, one codebase,** as Truman (Truman ADR 70):
   - `HOSTED=true` lets a lab apply from the sign-in page. That makes a pending lab with the
     applicant as its owner. Until it's approved, its members can sign in and nothing more: its

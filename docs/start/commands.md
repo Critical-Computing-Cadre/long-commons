@@ -107,6 +107,10 @@ See [Running the Long Commons yourself](../guides/self-hosting.md).
   what the app's login, `commons_app`, can do. `COMMONS_APP_PASSWORD` makes that login.
 - **`import <dir> [--as <name>]`** copies a run folder into the database.
 - **`export <run> --folder <dir>`** writes a run, from the database or a folder, as a run folder.
+- **`worker`** runs the simulations and sweeps labs ask for in the admin app, one at a time, with
+  scripted minds, until ctrl-c or SIGTERM. It stops at once, and the job in hand is taken again by
+  the next worker. Compose runs it as its own service. See
+  [ADR 30](../adr/0030-plans-uploaded-and-a-worker.md).
 - **`--lab <lab>`**, on any command that names a database run, says which lab it's in.
   `COMMONS_LAB` says it once. Without either, it's the only lab, or `local` while there are none.
   With more than one lab, a command refuses to guess.
@@ -133,8 +137,8 @@ On the server, with `DATABASE_URL` set. A new password is printed once, to pass 
 **`admin [--runs <dir>] [--port 5190]`** opens the admin app on this computer only: the runs under
 the folder (`runs/` by default), a line view, each resident's mandate history, the review queue,
 and a plan's table. Build the app first with `pnpm --filter @long-commons/admin build`. Ctrl-c
-stops it. With `DATABASE_URL` set, people sign in, and each sees their own lab's runs, and its
-plans from `plans/<lab>/`. `HOSTED=true` is for a Long Commons behind HTTPS that labs may apply to. `--listen 0.0.0.0` and
+stops it. With `DATABASE_URL` set, people sign in, and each sees their own lab's runs, uploads
+plans and runs them through the worker. `HOSTED=true` is for a Long Commons behind HTTPS that labs may apply to. `--listen 0.0.0.0` and
 `--allow-host <host:port>` are for running it in a container.
 
 ## Checks for contributors

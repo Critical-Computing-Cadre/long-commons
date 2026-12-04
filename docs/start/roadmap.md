@@ -80,10 +80,17 @@ machines. In four parts:
    - **2a (done):** sign-in for the admin app, labs with owners, editors and viewers, and each
      lab's rows kept apart by Postgres row-level security. Hosted, labs apply and an operator
      approves them; self-hosted, labs are made on the server. See ADR 29.
-   - **2b (next):** each lab's own model keys (Anthropic and OpenAI), and a starter budget on the
-     host's keys.
-3. **Plans by upload, starting runs, and a worker:** a plan uploaded in the app or sent from the
-   command line with a lab's token, and runs started from the app.
+   - Each lab's own model keys and a starter budget, once called 2b, moved into part 3b
+     (Dominic, 2026-12-04).
+3. **Plans by upload, starting runs, and a worker.** In three parts (Dominic, 2026-12-04):
+   - **3a (done):** a plan folder uploaded in the app, checked as `validate` checks it, and its
+     simulations and sweeps run on the fake platform by `commons worker`, with scripted minds.
+     The measures and a sweep's table are read and downloaded in the app. See ADR 30.
+   - **3b (next):** what the norms pilot needs: each lab's model keys (Anthropic and OpenAI) and a
+     starter budget on the host's keys, each lab's Truman grant, human worlds started from the
+     app, and the worker keeping them going for days.
+   - **3c:** `commons launch --to <service> <plan>`, sending a plan from the command line with a
+     lab's token.
 4. **AWS:** the Seahaven service itself.
 
 ## What waits on others

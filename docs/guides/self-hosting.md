@@ -11,15 +11,18 @@ Postgres needs to be 17 or later. From a copy of the repository:
 
 ```sh
 cp .env.example .env     # then change the two passwords in .env
-docker compose up -d --wait commons
+docker compose up -d --wait commons worker
 ```
 
-That starts three things:
+That starts four things:
 
 - **`postgres`**, the database. Its data is in the `postgres-data` volume.
 - **`migrate`**, which runs once as the database's owner, adds any tables that are new, and sets
   out what the app's login can do.
 - **`commons`**, the admin app on `http://127.0.0.1:5190/`, and the command line.
+- **`worker`**, which runs the simulations and sweeps labs ask for in the admin app, one at a
+  time, with scripted minds: it never calls a model. For more at once, run more:
+  `docker compose up -d --scale worker=2`. Two workers never take the same job (ADR 30).
 
 Every port is bound to 127.0.0.1, so other computers can't reach them.
 
@@ -99,7 +102,7 @@ guard against someone who has the database's passwords, so keep `.env` to yourse
 ```sh
 git pull
 docker compose build
-docker compose up -d --wait commons
+docker compose up -d --wait commons worker
 ```
 
 `migrate` runs again on the way up, and nearly always only adds things. A migration that the
@@ -112,8 +115,9 @@ was saved after its last turn. Resume each one once the container is up:
 docker compose exec -d commons node packages/commons/src/cli.ts resume <run>
 ```
 
-So update between runs where you can. Runs that start and resume on their own come with a worker
-in Phase 5, part 3. Without compose, run `commons db migrate` with `DATABASE_OWNER_URL` and `COMMONS_APP_PASSWORD`
+So update between runs where you can. A job the worker had in hand when it stopped is taken
+again from the start when it's back, and nothing half-made of it is kept. Runs that start and
+resume on their own come with the worker in Phase 5, part 3b. Without compose, run `commons db migrate` with `DATABASE_OWNER_URL` and `COMMONS_APP_PASSWORD`
 set.
 
 ## Moving runs in and out
