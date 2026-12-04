@@ -77,9 +77,12 @@ function Action({
       </button>
     );
   }
+  const suggested = suggestedRun(each.line ?? "run", runs);
   return (
+    // Made again when the suggestion changes: the lab's runs may arrive after the upload does.
     <SimulateForm
-      suggested={suggestedRun(each.line ?? "run", runs)}
+      key={suggested}
+      suggested={suggested}
       onSimulate={(run) => onAsk?.({ kind: "simulate", path: each.path, run })}
     />
   );
