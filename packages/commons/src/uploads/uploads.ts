@@ -106,7 +106,28 @@ function kindOf(data: unknown): "plan" | "sweep" | null {
   return null;
 }
 
-const simulatedWorlds = (frozen: FrozenPlan) => table(frozen).filter((row) => row.simulated).length;
+/**
+ * The most an upload's check builds in the app's own process: a plan's worlds, and a sweep's
+ * points. Each is counted before anything is made (ADR 30).
+ */
+export const CHECK_LIMITS = { worlds: 10_000, points: 1_000 } as const;
+
+/** A plan's worlds, counted without making them: each arm has every copy. */
+function worldsOf(frozen: FrozenPlan, only?: "simulated"): number {
+  const arms = Object.keys(frozen.plan.arms).length;
+  const { simulated, live, human } = frozen.plan.copies;
+  return arms * (only ? simulated : simulated + live + human);
+}
+
+/** Refuses a plan too big to check here, before its table is made. */
+function mustFit(frozen: FrozenPlan): void {
+  const worlds = worldsOf(frozen);
+  if (worlds > CHECK_LIMITS.worlds) {
+    throw new PlanProblems([
+      `This plan has ${worlds} worlds. An upload's plan may have at most 10,000.`,
+    ]);
+  }
+}
 
 /** Loads one plan or sweep, as `validate` does, inside `dir`. */
 async function checkOne(dir: string, path: string, kind: "plan" | "sweep", data: unknown) {
@@ -119,13 +140,14 @@ async function checkOne(dir: string, path: string, kind: "plan" | "sweep", data:
   try {
     if (kind === "plan") {
       const frozen = await loadPlan(at, { within: dir });
+      mustFit(frozen);
       return {
         ...empty,
         line: frozen.plan.line,
         version: frozen.version,
         problems: [],
         warnings: warnings(frozen),
-        worlds: simulatedWorlds(frozen),
+        worlds: worldsOf(frozen, "simulated"),
         platform: frozen.plan.community.platform,
         rows: table(frozen),
       };
@@ -136,6 +158,14 @@ async function checkOne(dir: string, path: string, kind: "plan" | "sweep", data:
         "sweep: a sweep needs a norms line: its tables are the norm measures.",
       ]);
     }
+    mustFit(frozen);
+    // Counted before any is made: a few lines of grid can name millions of points.
+    const count = Object.values(sweep.grid).reduce((product, values) => product * values.length, 1);
+    if (count > CHECK_LIMITS.points) {
+      throw new PlanProblems([
+        `This sweep has ${count} points. An upload's sweep may have at most 1,000.`,
+      ]);
+    }
     const all = points(sweep, frozen);
     return {
       ...empty,
@@ -143,7 +173,7 @@ async function checkOne(dir: string, path: string, kind: "plan" | "sweep", data:
       version: frozen.version,
       problems: [],
       warnings: warnings(frozen),
-      worlds: all.reduce((sum, point) => sum + simulatedWorlds(point.frozen), 0),
+      worlds: all.reduce((sum, point) => sum + worldsOf(point.frozen, "simulated"), 0),
       platform: frozen.plan.community.platform,
       rows: table(frozen),
     };

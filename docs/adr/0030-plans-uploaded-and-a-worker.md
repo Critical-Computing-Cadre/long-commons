@@ -31,11 +31,16 @@ He chose a worker of its own over running jobs in the app's process.
   as a browser gives a picked folder. Every `.yaml` with a top-level `line` and `community` is a
   plan, and one with `plan` and `grid` is a sweep; each is loaded as `validate` loads it, with the
   upload's folder as its edge: a file it points to outside the folder is a problem, and is never
-  read. The browser unpacks a zip, so the server reads no zip format.
+  read. A sweep's path can't go through `__proto__`, `prototype` or `constructor`. The check runs
+  in the app's own process, so it counts before it builds: a plan of more than 10,000 worlds, or a
+  sweep of more than 1,000 points, is a problem, and its table is never made. The browser unpacks a
+  zip, so the server reads no zip format.
 - **A job is a row in `jobs`:** a simulation or a sweep of a file in an upload, `waiting`,
   `running`, `done` or `failed`. Everything that could refuse it is checked when it's asked for:
   the file is there and is the right kind, it has no problems, its platform is `fake`, a run name
-  is free, and hosted, a sweep has at most 2,000 simulated worlds. A plan for Truman is refused
+  is free (no run has it, and no job that hasn't failed is making it: a unique index holds this
+  even when two people press Simulate at once), and hosted, a sweep has at most 2,000 simulated
+  worlds. A plan for Truman is refused
   with a line saying it starts from the app in part 3b. Running it on the fake platform anyway
   would make the run's frozen plan say one platform and its rows another.
 - **A worker runs jobs: `commons worker`,** a second service from the same image, as the app's own
@@ -43,7 +48,9 @@ He chose a worker of its own over running jobs in the app's process.
   function that returns only the job's id, lab and attempts. Everything after that is inside the
   job's lab. While it works a job it holds the job's advisory lock on a connection of its own. A
   job left `running` by a worker that stopped has no lock, and the next worker takes it again,
-  from the start. SIGTERM stops the worker at once: Postgres lets the lock go with the
+  from the start. A job left `running` three times stopped its worker each time, perhaps by
+  running it out of memory: `take_job()` ends it as failed, with that reason, so the jobs behind
+  it aren't held up for ever. SIGTERM stops the worker at once: Postgres lets the lock go with the
   connection, so a long sweep never outlasts a container's stop timeout.
 - **A job runs the command, not a copy of it.** The worker calls the command line's own code with
   the arguments a person would type: `simulate <plan> --out <run> --minds script`, then its

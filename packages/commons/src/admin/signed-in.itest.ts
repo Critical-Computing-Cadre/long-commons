@@ -483,9 +483,9 @@ test("the operator's labs show uploads and jobs waiting, running and failed toda
   });
   const owner = createDb(made.ownerUrl);
   try {
-    for (const state of ["waiting", "running", "failed", "failed"]) {
+    for (const [at, state] of ["waiting", "running", "failed", "failed"].entries()) {
       await owner.sql`insert into jobs (lab, upload, kind, path, run, by, state, finished_at)
-        values ('a', ${id}, 'simulate', 'plan.yaml', 'x-1', 'Ana', ${state},
+        values ('a', ${id}, 'simulate', 'plan.yaml', ${`x-${at + 1}`}, 'Ana', ${state},
           ${state === "failed" ? owner.sql`now()` : null})`;
     }
     // A failure from last week isn't today's.

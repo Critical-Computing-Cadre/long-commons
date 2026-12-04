@@ -138,3 +138,19 @@ test("an upload of another lab is refused as one that isn't there", async () => 
     "There's no such upload.",
   );
 });
+
+test("a run name a waiting job holds is refused, even when two ask at once, and a failed one frees it", async () => {
+  await ask({ kind: "simulate", path: "plan.yaml", run: "held-1" });
+  expect(await refusal({ kind: "simulate", path: "plan.yaml", run: "held-1" })).toBe(
+    "a already has a run called held-1. Give another name.",
+  );
+  const both = await Promise.allSettled([
+    ask({ kind: "simulate", path: "plan.yaml", run: "held-2" }),
+    ask({ kind: "simulate", path: "plan.yaml", run: "held-2" }),
+  ]);
+  expect(both.map((each) => each.status).sort()).toEqual(["fulfilled", "rejected"]);
+  const rejected = both.find((each) => each.status === "rejected");
+  expect(rejected?.status === "rejected" && rejected.reason).toBeInstanceOf(JobRefused);
+  await db.owner.sql`update jobs set state = 'failed' where run in ('held-1', 'held-2')`;
+  expect((await ask({ kind: "simulate", path: "plan.yaml", run: "held-1" })).state).toBe("waiting");
+});

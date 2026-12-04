@@ -96,3 +96,16 @@ test("take_job leaves no lock on a job it didn't take", async () => {
     where locktype = 'advisory' and objid = (hashtextextended(${`job:${other}`}, 0) & 4294967295)::oid`;
   expect(held?.n).toBe(0);
 });
+
+test("a job that stopped its worker three times fails, and the next job is taken", async () => {
+  const stuck = await waitingJob("a", 20);
+  const next = await waitingJob("b", 10);
+  await owner`update jobs set state = 'running', attempts = 3 where id = ${stuck}`;
+  expect(await take(worker())).toEqual({ id: next, lab: "b", attempts: 1 });
+  const [row] = await owner`select state, reason, finished_at from jobs where id = ${stuck}`;
+  expect(row?.state).toBe("failed");
+  expect(row?.reason).toBe(
+    "This job stopped its worker 3 times, so it isn't tried again. It may be too big to run here.",
+  );
+  expect(row?.finished_at).toBeInstanceOf(Date);
+});

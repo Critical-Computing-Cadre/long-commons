@@ -66,3 +66,45 @@ test("checkFolder shows a plan's problems relative to its folder", async () => {
   expect(problems.join("\n")).not.toContain(dir);
   expect(await readdir(dir)).toContain("plan.yaml");
 });
+
+test("checkFolder refuses a sweep of too many points without building them", async () => {
+  const dir = await copyOfExample(NORMS);
+  const values = (n: number) => `[${Array.from({ length: n }, (_, at) => at + 1).join(", ")}]`;
+  await writeFile(
+    join(dir, "huge.yaml"),
+    `plan: plan.yaml\ngrid:\n${[
+      "seed",
+      "worlds.size",
+      "worlds.days",
+      "batches",
+      "worlds.arrivalsCloseHours",
+      "copies.simulated",
+    ]
+      .map((path) => `  "plan.${path}": ${values(10)}`)
+      .join("\n")}\n`,
+  );
+  const started = performance.now();
+  const checked = await checkFolder(dir);
+  expect(performance.now() - started).toBeLessThan(5_000);
+  expect(checked.find((each) => each.path === "huge.yaml")?.problems).toEqual([
+    "This sweep has 1000000 points. An upload's sweep may have at most 1,000.",
+  ]);
+});
+
+test("checkFolder refuses a plan of too many worlds without building its table", async () => {
+  const dir = await copyOfExample(NORMS);
+  const plan = join(dir, "plan.yaml");
+  await writeFile(
+    plan,
+    (await readFile(plan, "utf8")).replace(
+      "copies: { simulated: 4 }",
+      "copies: { simulated: 10000000 }",
+    ),
+  );
+  const started = performance.now();
+  const checked = await checkFolder(dir);
+  expect(performance.now() - started).toBeLessThan(5_000);
+  expect(checked.find((each) => each.path === "plan.yaml")?.problems).toEqual([
+    "This plan has 30000000 worlds. An upload's plan may have at most 10,000.",
+  ]);
+});

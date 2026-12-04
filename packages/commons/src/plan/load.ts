@@ -673,6 +673,9 @@ const FILES = [
   "plan.violations",
 ];
 
+/** Keys a grid path may not walk: they reach what every object shares. */
+const UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
 /**
  * A copy of a frozen plan with values set at dotted paths, such as `rules.mix.samaritan` or
  * `plan.arms.few.residents`, or left out where the value is null, checked as `loadPlan` checks a plan and versioned again. Throws
@@ -697,12 +700,17 @@ export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>
       );
       continue;
     }
+    // A path walks only the plan's own keys: never an object's prototype, which every object shares.
+    if ([...keys, last].some((key) => UNSAFE_KEYS.has(key))) {
+      problems.push(`${path}: a path can't go through __proto__, prototype or constructor.`);
+      continue;
+    }
     let at: unknown = raw[part as PartName];
     let walked = part ?? "";
     for (const key of [undefined, ...keys]) {
       if (key !== undefined) {
         walked = `${walked}.${key}`;
-        at = (at as Record<string, unknown>)[key];
+        at = Object.hasOwn(at as object, key) ? (at as Record<string, unknown>)[key] : undefined;
       }
       if (at === null || typeof at !== "object") break;
     }
@@ -712,7 +720,8 @@ export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>
     }
     // Null leaves a key out, so a sweep can turn off what the plan has, such as its removal.
     if (value === null) delete (at as Record<string, unknown>)[last];
-    else (at as Record<string, unknown>)[last] = value;
+    // A copy: a grid value is shared by every point that has it, and a later path may change it.
+    else (at as Record<string, unknown>)[last] = structuredClone(value);
   }
   if (problems.length > 0) throw new PlanProblems(problems);
 

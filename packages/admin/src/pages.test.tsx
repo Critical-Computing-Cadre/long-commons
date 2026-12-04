@@ -32,7 +32,7 @@ import { PlanReport } from "./pages/PlanPage.tsx";
 import { ReviewList } from "./pages/ReviewPage.tsx";
 import { RunsTable, runsAbout } from "./pages/RunsPage.tsx";
 import { SignInForm } from "./pages/SignInPage.tsx";
-import { UploadReport } from "./pages/UploadPage.tsx";
+import { shownRun, UploadReport } from "./pages/UploadPage.tsx";
 import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
 import { MemberTable } from "./pages/YourLabPage.tsx";
@@ -641,4 +641,11 @@ test("a CSV table shows its header and rows", async () => {
   const text = seen(await render(<CsvTable csv={"arm,rate\nnone,0.5\n"} />));
   expect(text).toContain("arm");
   expect(text).toContain("0.5");
+});
+
+test("the run name follows the suggestion until the person types one, then keeps theirs", () => {
+  expect(shownRun(null, "norms-tipping-1")).toBe("norms-tipping-1");
+  expect(shownRun(null, "norms-tipping-2")).toBe("norms-tipping-2");
+  expect(shownRun("mine", "norms-tipping-2")).toBe("mine");
+  expect(shownRun("", "norms-tipping-2")).toBe("");
 });

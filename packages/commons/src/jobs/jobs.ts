@@ -123,14 +123,32 @@ export async function askJob(conn: Connection, lab: string, request: JobRequest)
     if (!isRunName(run)) throw new JobRefused(runNameProblem(run));
     if ((await databaseRuns(conn, lab)).includes(run)) throw new JobRefused(nameTaken(lab, run));
   }
-  return inLab(conn, lab, async (tx) => {
-    const [row] = await tx<JobRow[]>`
-      insert into jobs (lab, upload, kind, path, run, by)
-      values (${lab}, ${upload.id}, ${kind}, ${path}, ${run}, ${request.by})
-      returning ${tx.unsafe(JOB_COLUMNS)}`;
-    return toJob(row as JobRow);
-  });
+  try {
+    return await inLab(conn, lab, async (tx) => {
+      const [row] = await tx<JobRow[]>`
+        insert into jobs (lab, upload, kind, path, run, by)
+        values (${lab}, ${upload.id}, ${kind}, ${path}, ${run}, ${request.by})
+        returning ${tx.unsafe(JOB_COLUMNS)}`;
+      return toJob(row as JobRow);
+    });
+  } catch (error) {
+    // Another job that hasn't failed holds the name (the index jobs_run_held).
+    if (run !== null && isUniqueViolation(error, "jobs_run_held")) {
+      throw new JobRefused(nameTaken(lab, run));
+    }
+    throw error;
+  }
 }
+
+const isUniqueViolation = (error: unknown, constraint: string): boolean => {
+  const found = error as { code?: unknown; constraint_name?: unknown; cause?: unknown } | null;
+  if (found?.code === "23505" && found.constraint_name === constraint) return true;
+  return (
+    found?.cause !== undefined &&
+    found.cause !== error &&
+    isUniqueViolation(found.cause, constraint)
+  );
+};
 
 export { platformRefusal };
 

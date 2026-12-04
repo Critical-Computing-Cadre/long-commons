@@ -18,6 +18,9 @@ export const suggestedRun = (line: string, runs: RunSummary[]) =>
   `${line}-${runs.filter((run) => run.line === line).length + 1}`;
 
 /** Asking for a simulation: the run's name, offered, and the button. */
+/** The run name the field shows: the suggestion, until the person types their own. */
+export const shownRun = (typed: string | null, suggested: string) => typed ?? suggested;
+
 function SimulateForm({
   suggested,
   onSimulate,
@@ -25,7 +28,9 @@ function SimulateForm({
   suggested: string;
   onSimulate?: ((run: string) => void) | undefined;
 }) {
-  const [run, setRun] = useState(suggested);
+  // Null until the person types: the suggestion can change when the lab's runs arrive or refresh.
+  const [typed, setTyped] = useState<string | null>(null);
+  const run = shownRun(typed, suggested);
   return (
     <form
       className="flex items-end gap-2"
@@ -38,7 +43,7 @@ function SimulateForm({
         The run's name
         <input
           value={run}
-          onChange={(event) => setRun(event.target.value)}
+          onChange={(event) => setTyped(event.target.value)}
           className="mt-1 block w-64 rounded border border-slate-300 p-2 font-mono"
         />
       </label>
@@ -79,9 +84,7 @@ function Action({
   }
   const suggested = suggestedRun(each.line ?? "run", runs);
   return (
-    // Made again when the suggestion changes: the lab's runs may arrive after the upload does.
     <SimulateForm
-      key={suggested}
       suggested={suggested}
       onSimulate={(run) => onAsk?.({ kind: "simulate", path: each.path, run })}
     />

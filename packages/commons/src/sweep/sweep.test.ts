@@ -210,3 +210,35 @@ test("withChanges keeps a plan's content policy, and refuses a path to its file"
   expect(withChanges(frozen, { "plan.seed": 2 }).contentPolicy).toEqual(frozen.contentPolicy);
   expect(() => withChanges(frozen, { "plan.residents.contentCheck": null })).toThrow(PlanProblems);
 });
+
+test("a grid path through __proto__, prototype or constructor is a problem, and changes nothing else", async () => {
+  const frozen = await loadPlan(join(NORMS, "plan.yaml"));
+  for (const path of [
+    "plan.__proto__.polluted",
+    "plan.constructor.prototype.polluted",
+    "rules.__proto__",
+  ]) {
+    expect(() => withChanges(frozen, { [path]: "yes" }), path).toThrow(PlanProblems);
+  }
+  expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+});
+
+test("a grid value is the point's own: a later path doesn't change the value another point shows", async () => {
+  const frozen = await loadPlan(join(NORMS, "plan.yaml"));
+  const sweep = {
+    plan: "plan.yaml",
+    grid: {
+      "plan.arms": [{ none: { residents: 0 } }],
+      "plan.arms.none.values": [{}, { foldBelow: "-1" }],
+      "plan.removal": [null],
+      "plan.measures": [["participation", "norms"]],
+    },
+  };
+  const all = points(sweep, frozen);
+  expect(all.map((point) => point.changes["plan.arms"])).toEqual([
+    { none: { residents: 0 } },
+    { none: { residents: 0 } },
+  ]);
+  expect(all[0]?.frozen.plan.arms.none?.values).toEqual({});
+  expect(all[1]?.frozen.plan.arms.none?.values).toEqual({ foldBelow: "-1" });
+});
