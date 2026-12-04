@@ -10,7 +10,7 @@ import { startAdmin } from "./admin/serve.ts";
 import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
-import { checkRun, refuseSameFamily, reviewCsv, scoreChecker, toCheck } from "./judge/check.ts";
+import { checkRun, refuseSameFamily, scoreChecker, toCheck } from "./judge/check.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
@@ -30,6 +30,7 @@ import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
 import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
+import { carriedFile, writeRunFolder } from "./place/copy.ts";
 import { LabRefused } from "./place/database.ts";
 import { folderPlace } from "./place/folder.ts";
 import { closePlaces, openConnection, openPlace, PlaceProblem } from "./place/open.ts";
@@ -1404,30 +1405,14 @@ async function importRun(folder: string, flags: { as?: string }, io: Io): Promis
   return 0;
 }
 
-/**
- * A file of a run that isn't one of its rows, which an import or a folder export carries as it is:
- * its state, switches, alerts and measures. Rows, the lock and review.csv aren't.
- */
-function carriedFile(path: string): boolean {
-  if (path.startsWith("record/") || path.endsWith(".tmp") || path.includes(".stale")) return false;
-  if (["plan.json", "cursors.json", "run.lock", "review.csv"].includes(path)) return false;
-  if (!path.includes("/") && path.endsWith(".jsonl")) return path === "controls.jsonl";
-  return true;
-}
-
 /** Writes a run, from either place, as a run folder: everything it holds, so nothing is locked in. */
 async function exportFolder(name: string, folder: string, io: Io): Promise<number> {
   const from = await placeFor(name, io);
   const store = await runAt(from);
-  const to = folderPlace(folder);
-  if (await to.exists()) throw new Stop(`${folder} holds a run already. Give --folder a new one.`);
-  await to.save(store);
-  for (const path of await from.listFiles("")) {
-    if (!carriedFile(path)) continue;
-    await to.writeText(path, (await from.readText(path)) ?? "");
+  if (await folderPlace(folder).exists()) {
+    throw new Stop(`${folder} holds a run already. Give --folder a new one.`);
   }
-  if (store.checks.length > 0)
-    await to.writeText("review.csv", reviewCsv(store.checks, store.decisions, ""));
+  await writeRunFolder(from, store, folder);
   io.out(`Wrote ${name} as the run folder ${folder}.`);
   return 0;
 }
