@@ -2,6 +2,7 @@ import { type Connection, createDb } from "@long-commons/db";
 import { createTestDatabase } from "@long-commons/db/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { addMember, setUpLab } from "../accounts/index.ts";
+import { runCommand } from "../cli.ts";
 import { smallNorms } from "../jobs/testing.ts";
 import { workOne } from "../jobs/worker.ts";
 import { closePlaces } from "../place/open.ts";
@@ -165,7 +166,9 @@ async function simulated(): Promise<Json> {
     expect(asked.status).toBe(200);
     expect(asked.body).toMatchObject({ state: "waiting", by: "Di", run: "norms-1" });
     expect(asked.body.log).toBeUndefined();
-    expect(await workOne(conn, { DATABASE_URL: made.url }, { log: () => {} })).toBe("worked");
+    expect(
+      await workOne(conn, { DATABASE_URL: made.url }, { command: runCommand, log: () => {} }),
+    ).toBe("worked");
     worked = asked.body;
   }
   return worked;

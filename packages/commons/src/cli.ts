@@ -1072,6 +1072,7 @@ async function worker(io: Io): Promise<number> {
   await runWorker({
     conn,
     env: io.env,
+    command: runCommand,
     signal: io.signal ?? new AbortController().signal,
     log: io.err,
   });

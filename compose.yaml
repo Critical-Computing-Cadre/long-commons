@@ -1,5 +1,5 @@
-# The Long Commons on one machine: Postgres, a step that brings its tables up to date, and the
-# command line with the admin app. See docs/guides/self-hosting.md.
+# The Long Commons on one machine: Postgres, a step that brings its tables up to date, the
+# command line with the admin app, and a worker that runs the jobs labs ask for. See docs/guides/self-hosting.md.
 #
 # For developing, start only the database: docker compose up -d postgres
 # Every port is bound to 127.0.0.1, so other computers can't reach it.
@@ -63,6 +63,20 @@ services:
       retries: 30
       start_period: 30s
       start_interval: 2s
+
+  # Runs the simulations and sweeps labs ask for in the admin app, one at a time, with scripted
+  # minds: it calls no model (ADR 30). Same image, same login as the app. Start more for more at
+  # once: docker compose up -d --scale worker=2
+  worker:
+    build: .
+    command: ["worker"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://commons_app:${COMMONS_APP_PASSWORD:-commons-app}@postgres:5432/commons
+      HOSTED: ${HOSTED:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres-data:

@@ -11,4 +11,11 @@ export {
   jobsOf,
   platformRefusal,
 } from "./jobs.ts";
-export { jobArgv, POLL_MS, runWorker, WORKER_FAILED, workOne } from "./worker.ts";
+export {
+  jobArgv,
+  POLL_MS,
+  type RunCommand,
+  runWorker,
+  WORKER_FAILED,
+  workOne,
+} from "./worker.ts";

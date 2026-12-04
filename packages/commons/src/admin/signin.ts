@@ -177,10 +177,20 @@ export function signInRoutes({
         last_saved: string | null;
       }[]
     >`select * from lab_counts()`;
+    const activity = await conn.sql<
+      {
+        lab: string;
+        uploads: string;
+        jobs_waiting: string;
+        jobs_running: string;
+        jobs_failed_today: string;
+      }[]
+    >`select * from lab_activity()`;
     const labs = await listLabs(conn);
     return c.json(
       labs.map((lab) => {
         const found = counts.find((each) => each.lab === lab.slug);
+        const work = activity.find((each) => each.lab === lab.slug);
         return {
           ...lab,
           counts: {
@@ -188,6 +198,10 @@ export function signInRoutes({
             worlds: Number(found?.worlds ?? 0),
             modelCalls: Number(found?.model_calls ?? 0),
             lastSaved: found?.last_saved ? new Date(found.last_saved).toISOString() : null,
+            uploads: Number(work?.uploads ?? 0),
+            jobsWaiting: Number(work?.jobs_waiting ?? 0),
+            jobsRunning: Number(work?.jobs_running ?? 0),
+            jobsFailedToday: Number(work?.jobs_failed_today ?? 0),
           },
         };
       }),

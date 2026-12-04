@@ -2,7 +2,7 @@ import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Connection } from "@long-commons/db";
-import { type Io, runCommand } from "../cli.ts";
+import type { Io } from "../cli.ts";
 import { databaseRuns, inLab, LabRefused } from "../place/database.ts";
 import { type FrozenPlan, loadPlan, PlanProblems } from "../plan/load.ts";
 import { loadSweep } from "../sweep/sweep.ts";
@@ -52,6 +52,13 @@ function standIns(job: Job, frozen: FrozenPlan): string[] {
   return lines;
 }
 
+/**
+ * Runs a command as the command line would, and returns its exit code: the CLI's `runCommand`. It's
+ * given, not imported, because the CLI imports the worker: a module the CLI is still starting
+ * can't import the CLI back (ADR 30).
+ */
+export type RunCommand = (argv: string[], io: Io) => Promise<number>;
+
 /** A job's ending, as the worker records it. */
 interface Ending {
   state: "done" | "failed";
@@ -81,6 +88,7 @@ async function runJob(
   attempts: number,
   lines: string[],
   signal: AbortSignal | undefined,
+  runCommand: RunCommand,
 ): Promise<Ending> {
   const failed = (reason: string): Ending => ({ state: "failed", reason, files: [] });
   const refused = await labRefusal(conn, job.lab);
@@ -158,7 +166,7 @@ async function runJob(
 export async function workOne(
   conn: Connection,
   env: Record<string, string | undefined>,
-  opts: { signal?: AbortSignal; log?: (line: string) => void } = {},
+  opts: { command: RunCommand; signal?: AbortSignal; log?: (line: string) => void },
 ): Promise<"worked" | "idle"> {
   const log = opts.log ?? ((line: string) => console.error(line));
   const held = await conn.sql.reserve();
@@ -173,7 +181,7 @@ export async function workOne(
     try {
       const job = await inLab(conn, taken.lab, (tx) => jobIn(tx, taken.lab, taken.id));
       if (!job) throw new Error(`job ${taken.id} isn't in ${taken.lab}`);
-      ending = await runJob(conn, env, job, taken.attempts, lines, opts.signal);
+      ending = await runJob(conn, env, job, taken.attempts, lines, opts.signal, opts.command);
     } catch (error) {
       // The error is for whoever runs the worker. The job's page says only that it failed.
       log(`job ${taken.id} in ${taken.lab}: ${error instanceof Error ? error.stack : error}`);
@@ -203,18 +211,20 @@ export async function workOne(
 export async function runWorker({
   conn,
   env,
+  command,
   signal,
   pollMs = POLL_MS,
   log = (line: string) => console.error(line),
 }: {
   conn: Connection;
   env: Record<string, string | undefined>;
+  command: RunCommand;
   signal: AbortSignal;
   pollMs?: number;
   log?: (line: string) => void;
 }): Promise<void> {
   while (!signal.aborted) {
-    const result = await workOne(conn, env, { signal, log });
+    const result = await workOne(conn, env, { command, signal, log });
     if (result === "idle" && !signal.aborted) {
       await new Promise<void>((done) => {
         const timer = setTimeout(done, pollMs);

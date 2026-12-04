@@ -184,7 +184,17 @@ export interface OperatorLab {
   status: "pending" | "approved" | "suspended";
   application: { institution?: string; web?: string; study?: string } | null;
   owners: { name: string; email: string }[];
-  counts: { runs: number; worlds: number; modelCalls: number; lastSaved: string | null };
+  counts: {
+    runs: number;
+    worlds: number;
+    modelCalls: number;
+    lastSaved: string | null;
+    uploads: number;
+    jobsWaiting: number;
+    jobsRunning: number;
+    /** Jobs that failed in the last day. */
+    jobsFailedToday: number;
+  };
 }
 
 /** What loading one plan or sweep in an upload found (ADR 30). */

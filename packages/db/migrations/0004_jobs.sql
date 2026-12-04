@@ -57,16 +57,18 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION take_job() FROM PUBLIC;
 --> statement-breakpoint
--- The operator's counts of uploads and jobs: numbers for each lab, never a file's text.
+-- The operator's counts of uploads and jobs: numbers for each lab, never a file's text. Failures are
+-- the last day's, so a lab in trouble now stands out.
 CREATE FUNCTION lab_activity()
-  RETURNS TABLE (lab text, uploads bigint, jobs_waiting bigint, jobs_running bigint, jobs_failed bigint)
+  RETURNS TABLE (lab text, uploads bigint, jobs_waiting bigint, jobs_running bigint, jobs_failed_today bigint)
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
   SELECT l.lab,
     (SELECT count(*) FROM uploads u WHERE u.lab = l.lab)::bigint,
     (SELECT count(*) FROM jobs j WHERE j.lab = l.lab AND j.state = 'waiting')::bigint,
     (SELECT count(*) FROM jobs j WHERE j.lab = l.lab AND j.state = 'running')::bigint,
-    (SELECT count(*) FROM jobs j WHERE j.lab = l.lab AND j.state = 'failed')::bigint
+    (SELECT count(*) FROM jobs j WHERE j.lab = l.lab AND j.state = 'failed'
+      AND j.finished_at > now() - interval '1 day')::bigint
   FROM (SELECT u.lab FROM uploads u UNION SELECT j.lab FROM jobs j) l
 $$;
 --> statement-breakpoint

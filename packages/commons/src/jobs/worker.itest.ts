@@ -1,9 +1,10 @@
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDb } from "@long-commons/db";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
-import { main } from "../cli.ts";
+import { main, runCommand } from "../cli.ts";
 import { databasePlace } from "../place/database.ts";
 import { closePlaces } from "../place/open.ts";
 import { askJob, jobFilesOf, jobOf } from "./jobs.ts";
@@ -26,7 +27,8 @@ afterAll(async () => {
   await db.close();
 });
 
-const work = () => workOne(db.conn, db.env, { log: (line) => workerLog.push(line) });
+const work = () =>
+  workOne(db.conn, db.env, { command: runCommand, log: (line) => workerLog.push(line) });
 
 async function asked(kind: "simulate" | "sweep", path: string, run?: string, upload = db.norms) {
   return askJob(db.conn, "a", {
@@ -152,7 +154,10 @@ test("two workers take two jobs, never one twice", async () => {
   const other = createDb(db.made.url);
   try {
     expect(
-      await Promise.all([work(), workOne(other, db.env, { log: (line) => workerLog.push(line) })]),
+      await Promise.all([
+        work(),
+        workOne(other, db.env, { command: runCommand, log: (line) => workerLog.push(line) }),
+      ]),
     ).toEqual(["worked", "worked"]);
   } finally {
     await other.close();
@@ -175,4 +180,22 @@ test("commons worker starts, and stops when told to", async () => {
   await expect.poll(() => out).toContain("Worker started. Waiting for jobs.");
   stop.abort();
   expect(await running).toBe(0);
+});
+
+test("commons worker, run as a process, starts, and on SIGTERM stops at once with 0", async () => {
+  const child = spawn(process.execPath, [join(import.meta.dirname, "../cli.ts"), "worker"], {
+    env: { ...process.env, DATABASE_URL: db.made.url, COMMONS_LAB: "a" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  child.stdout.on("data", (chunk) => {
+    out += String(chunk);
+  });
+  const ended = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
+  try {
+    await expect.poll(() => out, { timeout: 15_000 }).toContain("Worker started.");
+  } finally {
+    child.kill("SIGTERM");
+  }
+  expect(await ended).toBe(0);
 });

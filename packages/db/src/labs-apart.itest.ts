@@ -150,7 +150,7 @@ test("lab_activity counts uploads and jobs for each lab, and nothing of a row", 
     uploads: "1",
     jobs_waiting: "1",
     jobs_running: "0",
-    jobs_failed: "0",
+    jobs_failed_today: "0",
   });
   expect(JSON.stringify(rows)).not.toContain(MARK);
 });

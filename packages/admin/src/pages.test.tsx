@@ -434,7 +434,16 @@ test("the operator table lists pending labs first, with owners and counts", asyn
     status,
     application: { institution: "Somewhere U", study: "Norms" },
     owners: [{ name: `Owner ${slug}`, email: `${slug}@x.org` }],
-    counts: { runs: 2, worlds: 6, modelCalls: 40, lastSaved: "2027-01-02T03:04:05.000Z" },
+    counts: {
+      runs: 2,
+      worlds: 6,
+      modelCalls: 40,
+      lastSaved: "2027-01-02T03:04:05.000Z",
+      uploads: 3,
+      jobsWaiting: 1,
+      jobsRunning: 1,
+      jobsFailedToday: 2,
+    },
   });
   const text = seen(
     await render(
@@ -447,6 +456,7 @@ test("the operator table lists pending labs first, with owners and counts", asyn
   expect(text).toContain("Approve");
   expect(text).toContain("Suspend");
   expect(text).toMatch(/2 runs.*6 worlds.*40 model calls/);
+  expect(text).toMatch(/3 uploads.*1 job waiting.*1 running.*2 failed today/);
 });
 
 test("the Shell shows the signed-in name, the lab, Sign out, and Operator only for an operator; for run folders it says on this computer only", async () => {

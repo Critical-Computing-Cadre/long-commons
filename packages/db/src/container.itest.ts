@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { afterAll, expect, test } from "vitest";
 
 /**
@@ -37,7 +38,7 @@ const cli = (...args: string[]) =>
 test.skipIf(!hasDocker)(
   "compose builds the Long Commons, migrates its database, makes a lab, and serves its run to its owner once signed in",
   async () => {
-    compose("up", "-d", "--build", "--wait", "commons");
+    compose("up", "-d", "--build", "--wait", "commons", "worker");
     // A run from before there were labs, as a part 1 install has.
     const simulated = cli("simulate", "examples/agent-share/plan.yaml", "--out", "demo-1");
     expect(simulated).toContain("Run written to demo-1");
@@ -82,6 +83,49 @@ test.skipIf(!hasDocker)(
     expect(response.status).toBe(200);
     const runs = (await response.json()) as { name: string }[];
     expect(runs.map((each) => each.name)).toEqual(["demo-1"]);
+
+    // A plan folder uploaded in the app, simulated by the worker service (ADR 30).
+    const folder = join(ROOT, "examples/norms-tipping");
+    const names = (await readdir(folder, { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(folder, join(entry.parentPath, entry.name)));
+    const files = await Promise.all(
+      names.map(async (path) => ({ path, text: await readFile(join(folder, path), "utf8") })),
+    );
+    const post = (path: string, body: unknown) =>
+      fetch(`${base}/api/labs/test-lab${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify(body),
+      });
+    const uploaded = await post("/uploads", { name: "norms-tipping", files });
+    expect(uploaded.status).toBe(200);
+    const { id } = (await uploaded.json()) as { id: string };
+    const asked = await post("/jobs", {
+      upload: id,
+      kind: "simulate",
+      path: "plan.yaml",
+      run: "norms-tipping-1",
+    });
+    expect(asked.status).toBe(200);
+    const job = (await asked.json()) as { id: string };
+    let state = "waiting";
+    let reason: string | null = null;
+    for (let tries = 0; tries < 120 && (state === "waiting" || state === "running"); tries++) {
+      await new Promise((done) => setTimeout(done, 1000));
+      const read = (await (
+        await fetch(`${base}/api/labs/test-lab/jobs/${job.id}`, { headers: { cookie } })
+      ).json()) as { state: string; reason: string | null };
+      state = read.state;
+      reason = read.reason;
+    }
+    expect([state, reason]).toEqual(["done", null]);
+    const measures = (await (
+      await fetch(`${base}/api/labs/test-lab/runs/norms-tipping-1/measures`, {
+        headers: { cookie },
+      })
+    ).json()) as { name: string }[];
+    expect(measures.map((each) => each.name)).toContain("participation");
   },
   600_000,
 );
