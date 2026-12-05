@@ -112,6 +112,24 @@ export function trumanHarness(settings: TrumanSettings): PlatformUnderTest {
 
   const linkWorlds = new Map<string, string[]>();
 
+  /** As a person this harness brought in, sends JSON to one of Truman's participant routes. */
+  async function asPerson(pseudonym: string, path: string, body: Record<string, unknown>) {
+    const person = people.get(pseudonym);
+    if (!person) throw new Error(`${pseudonym} isn't someone this harness brought in.`);
+    const response = await fetch(`${settings.url}${path}`, {
+      method: "POST",
+      headers: { cookie: person.cookie, "content-type": "application/json" },
+      body: JSON.stringify({
+        ...body,
+        clientEventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`Truman refused ${path}: ${response.status} ${await response.text()}`);
+    }
+  }
+
   return {
     // The tests make join links themselves and hand over only the address. Which worlds a link
     // covers is noted here as it's made, so an arrival can be found in the right records.
@@ -176,5 +194,19 @@ export function trumanHarness(settings: TrumanSettings): PlatformUnderTest {
 
     writeAction: { name: "post", input: { text: "hello from the contract" } },
     feedAction: { name: "read_feed", input: {} },
+    replyAction: (to) => ({ name: "comment", input: { on: to, text: "hello again" } }),
+
+    // The civic door (Truman ADR 122). A stand-in votes and raises motions with these acts; a
+    // person does it through the routes the Community page uses.
+    civic: {
+      voteAction: (vote, item, choice) => ({ name: "cast_vote", input: { vote, item, choice } }),
+      motionAction: (motion) => ({ name: "raise_motion", input: { motion } }),
+      castVote: (_worldId, pseudonym, voteId, itemId, choiceId) =>
+        asPerson(pseudonym, `/votes/${encodeURIComponent(voteId)}/choose`, { itemId, choiceId }),
+      raiseMotion: (_worldId, pseudonym, motionId) =>
+        asPerson(pseudonym, `/motions/${encodeURIComponent(motionId)}/raise`, {}),
+    },
+    // The scheduled door (Truman ADR 120): two of the study's own items, from watched.csv.
+    watchable: ["w1", "w2"],
   };
 }
