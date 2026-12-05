@@ -4,7 +4,8 @@ slug: commons-check
 title: Commons check
 site: { name: Check }
 length: { days: 4 }
-worlds: { made: on-request }
+# Every door: civic (ADR 122) and scheduled (ADR 120), and the clock on a simulation copy.
+worlds: { made: on-request, scheduled: true, civic: true }
 entry: { idParam: PID, idLabel: ID, source: test }
 conditions:
   assignment: { method: uniform }
