@@ -18,7 +18,16 @@ can't import them. When they are, Truman should run them itself.
   the same request a browser sends.
 - **A person is withdrawn** with `pnpm study withdraw <slug> <recruitment ID> contract-check`,
   run in a Truman checkout pointed at the same database.
-- A seat writes with `post` (`{ text }`) and looks with `read_feed` (`{}`).
+- A seat writes with `post` (`{ text }`), looks with `read_feed` (`{}`), and replies with
+  `comment` (`{ on, text }`).
+- **A person votes** with `POST /votes/<id>/choose` (`{ itemId, choiceId }`) and **raises a
+  motion** with `POST /motions/<id>/raise`, as JSON with `clientEventId` and `occurredAt`, the
+  requests the Community page sends. A stand-in does both with `cast_vote` (`{ vote, item, choice }`)
+  and `raise_motion` (`{ motion }`). Truman ADR 122.
+- **The study's own items** are `w1` and `w2` in `studies/commons-check/watched.csv`, for the
+  scheduled door's tests. Truman ADR 120.
+
+`commons-check` turns on every door: `worlds: { made: on-request, scheduled: true, civic: true }`.
 
 ## Running it
 
@@ -50,6 +59,12 @@ A run makes close to 600 calls, and Truman allows a grant 600 a minute. Wait a m
 or most of the second one fails with "Too many calls".
 
 ## Where Truman 3 stands
+
+**2026-12-04, every door,** against a simulation copy of Truman 3's `main` at `8c74e3b`
+(3.0.0-beta.3, contract 0.4, migrations to 0094), with the civic and scheduled hooks: **76 pass,
+0 fail, none skipped.** That's 17 tests of the civic door, 8 of the scheduled door, and the clock's.
+The copy's database needs its base to exist first: `createdb <name>` for the database
+`DATABASE_URL` names, then `pnpm simulation`.
 
 **2026-11-29, with the clock,** against a simulation copy of Truman 3 (`pnpm simulation`, its
 pull request 215, ADR 116), contract 0.2: **49 pass, 0 fail, none skipped.** Truman has every door
