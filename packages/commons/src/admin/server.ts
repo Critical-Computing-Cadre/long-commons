@@ -1,9 +1,11 @@
-import { lstat, realpath } from "node:fs/promises";
-import { isAbsolute, join, sep } from "node:path";
+import { lstat, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative, sep } from "node:path";
 import type { Connection } from "@long-commons/db";
 import { Hono } from "hono";
 import { z } from "zod";
 import { labsOf } from "../accounts/index.ts";
+import { writeRunFolder } from "../place/copy.ts";
 import { labShelf } from "../place/open.ts";
 import { folderShelf, inside, type RunShelf } from "../place/shelf.ts";
 import { loadPlan, PlanProblems } from "../plan/load.ts";
@@ -16,8 +18,9 @@ import { liveView } from "./live.ts";
 import { memberRoutes } from "./members.ts";
 import { decide, reviewQueue } from "./review.ts";
 import { type AdminEnv, accountOf, signInRoutes } from "./signin.ts";
-import type { RunSummary } from "./types.ts";
+import type { ExportFile, Measure, RunSummary } from "./types.ts";
 import { lineView, mandateHistory, runSummary } from "./views.ts";
+import { workRoutes } from "./work.ts";
 
 /**
  * A decision, with its item in the body: an item's id holds slashes (an event, then a model whose
@@ -125,6 +128,42 @@ export function runRoutes(now: () => Date): Hono<AdminEnv> {
       return c.json({ error: error instanceof Error ? error.message : String(error) }, 404);
     }
     return c.json(reviewQueue(found.store));
+  });
+
+  app.get("/runs/:run/measures", async (c) => {
+    const place = await runAt(c.get("scope").shelf, c.req.param("run"));
+    if (!place) return c.notFound();
+    const measures: Measure[] = [];
+    for (const path of await place.listFiles("measures/")) {
+      if (!path.endsWith(".csv")) continue;
+      measures.push({
+        name: path.slice("measures/".length, -".csv".length),
+        csv: (await place.readText(path)) ?? "",
+      });
+    }
+    return c.json(measures);
+  });
+
+  // The run as `export --folder` writes it, made by the same code in a folder of its own.
+  app.get("/runs/:run/export", async (c) => {
+    const found = await withRun(c.get("scope").shelf, c.req.param("run"));
+    if (!found) return c.notFound();
+    const dir = await mkdtemp(join(tmpdir(), "commons-export-"));
+    try {
+      const folder = join(dir, "run");
+      await writeRunFolder(found.place, found.store, folder);
+      const names = (await readdir(folder, { recursive: true, withFileTypes: true }))
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(folder, join(entry.parentPath, entry.name)).split(sep).join("/"))
+        .sort();
+      const files: ExportFile[] = [];
+      for (const path of names) {
+        files.push({ path, text: await readFile(join(folder, path), "utf8") });
+      }
+      return c.json(files);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   /** A live or launched run as it goes. A run without `state.json` has none. */
@@ -305,6 +344,7 @@ export function createAdminApp(opts: {
   });
   lab.route("/", runRoutes(now));
   lab.route("/", memberRoutes(conn));
+  lab.route("/", workRoutes(conn, hosted));
   app.route("/api/labs/:lab", lab);
   return app;
 }

@@ -52,6 +52,32 @@ function SignedIn() {
   );
 }
 
+/**
+ * Where plans are: over the database, a lab's uploads and the jobs run from them (ADR 30); for run
+ * folders, a plan's table read from this computer.
+ */
+function PlanLinks() {
+  const { me, lab } = useSession();
+  if (me.mode === "signed-in" && lab !== null) {
+    return (
+      <>
+        <Link to="/plans" className="text-sm hover:text-primary [&.active]:text-primary">
+          Plans
+        </Link>
+        <Link to="/jobs" className="text-sm hover:text-primary [&.active]:text-primary">
+          Jobs
+        </Link>
+      </>
+    );
+  }
+  if (me.mode === "signed-in") return null;
+  return (
+    <Link to="/plan" className="text-sm hover:text-primary [&.active]:text-primary">
+      A plan's table
+    </Link>
+  );
+}
+
 /** The frame every page sits in: where you are, and where else you can go. */
 export function Shell({ children }: { children: ReactNode }) {
   return (
@@ -62,9 +88,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Link to="/" className="text-sm hover:text-primary [&.active]:text-primary">
             Runs
           </Link>
-          <Link to="/plan" className="text-sm hover:text-primary [&.active]:text-primary">
-            A plan's table
-          </Link>
+          <PlanLinks />
           <SignedIn />
         </nav>
       </header>

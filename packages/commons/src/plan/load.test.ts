@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
@@ -662,4 +662,29 @@ test("live copies of a norms line are still refused", async () => {
     ),
   );
   expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).toMatch(/norms: .*live/);
+});
+
+test("a plan that points outside its folder has a problem, and the outside file isn't read", async () => {
+  const dir = await copyOfExample(NORMS);
+  const outside = join(dir, "..", `outside-${Date.now()}.yaml`);
+  await writeFile(outside, "SECRET-WORDS: [1, 2]\n");
+  for (const pointer of [`../${outside.split("/").at(-1)}`, outside]) {
+    await edit(join(dir, "plan.yaml"), (text) =>
+      text.replace(/rules: [^,}\n]+/, `rules: ${JSON.stringify(pointer)}`),
+    );
+    let problems: string[] = [];
+    try {
+      await loadPlan(join(dir, "plan.yaml"), { within: dir });
+    } catch (error) {
+      if (!(error instanceof PlanProblems)) throw error;
+      problems = error.problems;
+    }
+    expect(problems.join("\n")).toContain("is outside the plan's folder");
+    expect(problems.join("\n")).not.toContain("SECRET-WORDS");
+    // Without `within`, it's read as before: here its keys are wrong for a rules file.
+    expect((await problemsOf(join(dir, "plan.yaml"))).join("\n")).not.toContain(
+      "outside the plan's folder",
+    );
+  }
+  await rm(outside);
 });

@@ -146,6 +146,9 @@ See [Human worlds](../guides/human-worlds.md).
 - **Labs, each kept apart.** People sign in to the admin app and see only their own lab's runs, as
   an owner, an editor or a viewer. Postgres itself keeps one lab's rows from another's. Hosted,
   labs apply and an operator approves them.
+- **Plans uploaded, and run from the app.** A lab uploads a plan folder, sees its problems and
+  table, and runs its simulations and sweeps through a worker, with scripted minds. It reads the
+  measures and a sweep's table in the app, and downloads them (ADR 30).
 
 See [Running the Long Commons yourself](../guides/self-hosting.md).
 
@@ -153,9 +156,10 @@ See [Running the Long Commons yourself](../guides/self-hosting.md).
 
 - **Run the pilot on Truman 3.** It waits on Truman 3's shared reactions, folding, and seats reading
   a post's comments.
-- **Use each lab's own model keys.** Every run uses the server's keys until Phase 5, part 2b.
-- **Start a line from the admin app.** It watches runs, pauses residents and records decisions.
-  Starting a run stays on the command line until Phase 5, part 3.
+- **Use each lab's own model keys.** Every run uses the server's keys until Phase 5, part 3b.
+- **Start a run with models, or a live or human world, from the admin app.** The app uploads plans
+  and runs their simulations and sweeps with scripted minds on the fake platform. Anything with a
+  model, or on Truman, starts from the command line until Phase 5, part 3b.
 - **Steer residents or schedule violations on Truman 3.** Its civic and scheduled doors are
   designed, not built. Steering lines run on the fake platform today.
 - **Let a visiting agent connect.** Residents are housed by the Long Commons for now. Visiting

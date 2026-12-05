@@ -1,6 +1,6 @@
-import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import {
   type CommonsClient,
   createCommonsClient,
@@ -30,6 +30,23 @@ export async function copyOfExample(from: string = EXAMPLE): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "commons-plan-"));
   await cp(from, dir, { recursive: true });
   return dir;
+}
+
+/** Every file under `dir`, as an upload sends them, under `top/` if given. */
+export async function filesOf(
+  dir: string,
+  top?: string,
+): Promise<{ path: string; text: string }[]> {
+  const names = (await readdir(dir, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)))
+    .sort();
+  return Promise.all(
+    names.map(async (name) => ({
+      path: top ? `${top}/${name}` : name,
+      text: await readFile(join(dir, name), "utf8"),
+    })),
+  );
 }
 
 export async function edit(path: string, change: (text: string) => string): Promise<void> {

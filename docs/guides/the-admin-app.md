@@ -75,18 +75,20 @@ top bar.
 
 What you can do depends on your role in the lab:
 
-- a **viewer** reads its runs, plans and review queue;
-- an **editor** also decides on the review queue and changes a run's switches;
+- a **viewer** reads its runs, plans, jobs and review queue;
+- an **editor** also uploads plans, starts simulations and sweeps, decides on the review queue,
+  and changes a run's switches;
 - an **owner** also adds people, changes their roles and takes them out, on the **Your lab** page.
   A new account's password is shown there once, to pass on.
 
-Every decision and change records the name of the person signed in. A lab's plans are read from
-its own folder, `plans/<lab>/`, beside the server.
+Every upload, job, decision and change records the name of the person signed in. A lab's plans
+are the ones it uploads (below).
 
 On a hosted Long Commons, a lab can apply from the sign-in page. It can sign in at once, and waits
 for an operator to approve it. The **Operator** page lists every lab, those waiting first, with
-what each said when it applied, its owners, and counts of its runs, worlds and model calls. It
-never shows a run. An operator approves, suspends and reinstates labs there. A suspended lab's runs
+what each said when it applied, its owners, and counts: its runs, worlds and model calls, its
+uploads, and its jobs waiting, running and failed in the last day. It never shows a run or a
+plan. An operator approves, suspends and reinstates labs there. A suspended lab's runs
 stop at their next turn; its members can still read and export them.
 
 With run folders there's no sign-in: the app is on this computer only, and asks your name for
@@ -115,8 +117,32 @@ decisions.
   counts as a decision by `review.csv`, on a flag nobody has decided in the app. Any other word you
   write there is kept in the file, but isn't counted. Decisions are added a line at a time, so a
   `check`, `code` or `sync` running on the same run doesn't lose them.
-- **A plan's table:** give a plan's path under the same folder, and see its problems, its
-  warnings, and every world it would make, as `validate` and `table` print them.
+- **A plan's table** (run folders): give a plan's path under the same folder, and see its
+  problems, its warnings, and every world it would make, as `validate` and `table` print them.
+
+## Plans and jobs
+
+Over a database, a lab's plans are uploaded in the app, and the worker runs them (ADR 30).
+
+- **Plans:** the lab's uploads, newest first, with each plan's and sweep's version, or that it has
+  problems. An editor or owner uploads a plan folder there: pick the folder, or a zip of it. Send
+  the plan and every file it points to; a file it points to outside the folder is a problem, and
+  is never read. At most 200 files, 1 MB a file and 5 MB in all. An upload is kept as it was sent:
+  to change a plan, edit it on your computer and upload it again.
+- **An upload:** each plan and sweep in it, with its problems, warnings and table, as `validate`
+  and `table` give them. Beside a plan with no problems is **Simulate**, which asks for the run's
+  name. Beside a sweep is **Sweep**. A plan for Truman says it starts from the app in part 3b.
+- **Jobs:** what the lab asked for, newest first, with its state: waiting, running, done or
+  failed, and why it failed. The page refreshes while one is going. A job's page shows what its
+  command printed. A simulation's links to its run, which has its measures as tables and a
+  download of the whole run, as `export --folder` writes it, in a zip. A sweep's shows
+  `steady.csv` as a table, with its three files to download.
+
+A job does what `simulate --minds script` or `sweep` does on the fake platform, and never calls a
+model: the script stands in for residents, for reading amendments, and for a content check, which
+passes every line. Its log says so in its first lines. Hosted, a sweep may have at most 2,000
+worlds. Plans for Truman, live and human worlds, and anything that calls a model start from the
+app in part 3b; until then, run them from the command line.
 
 ## What it won't show
 

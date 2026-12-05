@@ -184,5 +184,89 @@ export interface OperatorLab {
   status: "pending" | "approved" | "suspended";
   application: { institution?: string; web?: string; study?: string } | null;
   owners: { name: string; email: string }[];
-  counts: { runs: number; worlds: number; modelCalls: number; lastSaved: string | null };
+  counts: {
+    runs: number;
+    worlds: number;
+    modelCalls: number;
+    lastSaved: string | null;
+    uploads: number;
+    jobsWaiting: number;
+    jobsRunning: number;
+    /** Jobs that failed in the last day. */
+    jobsFailedToday: number;
+  };
 }
+
+/** What loading one plan or sweep in an upload found (ADR 30). */
+export interface Checked {
+  path: string;
+  kind: "plan" | "sweep";
+  /** The plan's line: a sweep's plan's. */
+  line: string | null;
+  version: string | null;
+  problems: string[];
+  warnings: string[];
+  /** The simulated worlds a job would run: every point's, for a sweep. */
+  worlds: number;
+  platform: string | null;
+  /** The plan's table: for a sweep, its plan's. */
+  rows: PlanAnswer["rows"];
+}
+
+/** A plan folder a lab uploaded. */
+export interface UploadSummary {
+  id: string;
+  name: string;
+  by: string;
+  createdAt: string;
+  checked: Checked[];
+}
+
+/** One file of a plan folder, as the app sends it. */
+export interface UploadFile {
+  path: string;
+  text: string;
+}
+
+/** A simulation or a sweep a lab asked for, run by a worker. */
+export interface Job {
+  id: string;
+  lab: string;
+  upload: string;
+  kind: "simulate" | "sweep";
+  path: string;
+  run: string | null;
+  by: string;
+  askedAt: string;
+  state: "waiting" | "running" | "done" | "failed";
+  attempts: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  reason: string | null;
+  /** The last lines its command printed: only on one job's own answer. */
+  log?: string;
+}
+
+/** What the app sends to ask for a job. */
+export interface JobAsk {
+  upload: string;
+  kind: "simulate" | "sweep";
+  path: string;
+  run?: string;
+}
+
+/** One of a run's measures, as its CSV. */
+export interface Measure {
+  name: string;
+  csv: string;
+}
+
+/** One file of a run as `export --folder` writes it. */
+export interface ExportFile {
+  path: string;
+  text: string;
+}
+
+/** Why a plan for another platform isn't run as a job: the API and the app say it alike. */
+export const platformRefusal = (platform: string) =>
+  `Jobs here run on the fake platform. This plan is for ${platform}, which starts from the app in part 3b.`;

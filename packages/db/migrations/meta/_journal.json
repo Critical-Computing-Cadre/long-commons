@@ -22,6 +22,20 @@
       "when": 1796321005495,
       "tag": "0002_labs_apart",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796406757482,
+      "tag": "0003_eager_cammi",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796406779039,
+      "tag": "0004_jobs",
+      "breakpoints": true
     }
   ]
 }

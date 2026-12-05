@@ -30,3 +30,10 @@ export function rememberLab(slug: string | null): void {
     // A browser that keeps nothing asks again next time.
   }
 }
+
+/** Whether the person may upload plans and start jobs: an editor or owner of an approved lab. */
+export function canRunJobs(session: Session): boolean {
+  if (session.me.mode !== "signed-in") return false;
+  const here = session.me.labs.find((each) => each.slug === session.lab);
+  return here !== undefined && here.status === "approved" && here.role !== "viewer";
+}

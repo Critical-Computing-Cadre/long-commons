@@ -10,7 +10,7 @@ import { startAdmin } from "./admin/serve.ts";
 import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
-import { checkRun, refuseSameFamily, reviewCsv, scoreChecker, toCheck } from "./judge/check.ts";
+import { checkRun, refuseSameFamily, scoreChecker, toCheck } from "./judge/check.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
 import { type CodebookFile, codebookId, readCodebook } from "./judge/codebook.ts";
 import { judgeModel } from "./judge/models.ts";
@@ -30,6 +30,7 @@ import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
 import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
+import { carriedFile, writeRunFolder } from "./place/copy.ts";
 import { LabRefused } from "./place/database.ts";
 import { folderPlace } from "./place/folder.ts";
 import { closePlaces, openConnection, openPlace, PlaceProblem } from "./place/open.ts";
@@ -59,7 +60,7 @@ import {
 } from "./worlds/status.ts";
 import { syncRun } from "./worlds/sync.ts";
 
-interface Io {
+export interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   env: Record<string, string | undefined>;
@@ -109,6 +110,9 @@ Commands:
                                   mandates, the review queue, and a plan's table. With
                                   DATABASE_URL set, it shows the database's runs
   import <dir> [--as <name>]      Copy a run folder into the database DATABASE_URL names
+  worker                          Run the simulations and sweeps labs ask for in the admin app,
+                                  one at a time, with scripted minds. Stops at once on ctrl-c or
+                                  SIGTERM, and the job in hand is taken again by the next worker
   db migrate                      Bring the database up to date, as DATABASE_OWNER_URL, and set
                                   out what commons_app can do (COMMONS_APP_PASSWORD makes it)
   --lab <lab>                     Which lab a database run is in, on any command that names one.
@@ -1054,6 +1058,27 @@ async function sweep(
   return 0;
 }
 
+/** Works the jobs labs ask for until it's told to stop (ADR 30). */
+async function worker(io: Io): Promise<number> {
+  if (!io.env.DATABASE_URL) {
+    throw new Stop("commons worker needs DATABASE_URL: jobs are kept in the database.");
+  }
+  const conn = await openConnection(io.env).catch((error: unknown) => {
+    if (error instanceof PlaceProblem) throw new Stop(error.message);
+    throw error;
+  });
+  const { runWorker } = await import("./jobs/worker.ts");
+  io.out("Worker started. Waiting for jobs.");
+  await runWorker({
+    conn,
+    env: io.env,
+    command: runCommand,
+    signal: io.signal ?? new AbortController().signal,
+    log: io.err,
+  });
+  return 0;
+}
+
 /** The one codebook a command was given. */
 async function oneCodebook(paths: string[] | undefined, command: string): Promise<CodebookFile> {
   const [path, ...more] = paths ?? [];
@@ -1381,30 +1406,14 @@ async function importRun(folder: string, flags: { as?: string }, io: Io): Promis
   return 0;
 }
 
-/**
- * A file of a run that isn't one of its rows, which an import or a folder export carries as it is:
- * its state, switches, alerts and measures. Rows, the lock and review.csv aren't.
- */
-function carriedFile(path: string): boolean {
-  if (path.startsWith("record/") || path.endsWith(".tmp") || path.includes(".stale")) return false;
-  if (["plan.json", "cursors.json", "run.lock", "review.csv"].includes(path)) return false;
-  if (!path.includes("/") && path.endsWith(".jsonl")) return path === "controls.jsonl";
-  return true;
-}
-
 /** Writes a run, from either place, as a run folder: everything it holds, so nothing is locked in. */
 async function exportFolder(name: string, folder: string, io: Io): Promise<number> {
   const from = await placeFor(name, io);
   const store = await runAt(from);
-  const to = folderPlace(folder);
-  if (await to.exists()) throw new Stop(`${folder} holds a run already. Give --folder a new one.`);
-  await to.save(store);
-  for (const path of await from.listFiles("")) {
-    if (!carriedFile(path)) continue;
-    await to.writeText(path, (await from.readText(path)) ?? "");
+  if (await folderPlace(folder).exists()) {
+    throw new Stop(`${folder} holds a run already. Give --folder a new one.`);
   }
-  if (store.checks.length > 0)
-    await to.writeText("review.csv", reviewCsv(store.checks, store.decisions, ""));
+  await writeRunFolder(from, store, folder);
   io.out(`Wrote ${name} as the run folder ${folder}.`);
   return 0;
 }
@@ -1508,6 +1517,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
 }
 
+/**
+ * `main` without closing the process's connection at the end: for the worker, which runs one
+ * command after another on it (ADR 30).
+ */
+export async function runCommand(argv: string[], io: Io): Promise<number> {
+  return command(argv, io);
+}
+
 async function command(argv: string[], given: Io): Promise<number> {
   let io = given;
   try {
@@ -1563,6 +1580,7 @@ async function command(argv: string[], given: Io): Promise<number> {
       return 0;
     }
     if (command === "admin") return await admin(values, io);
+    if (command === "worker") return await worker(io);
     if (command === "db" && target === "migrate") return await migrateDatabase(io);
     if (command === "import" && target) return await importRun(target, values, io);
     if (!command || !target) throw new Stop(USAGE);
@@ -1640,6 +1658,15 @@ async function command(argv: string[], given: Io): Promise<number> {
 
 if (import.meta.main) {
   const stop = new AbortController();
+  // A worker stops at once, and its job is taken again: its lock goes with its connection.
+  if (process.argv[2] === "worker") {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      process.once(signal, () => {
+        console.error("Worker stopped. The job in hand, if any, will be taken again.");
+        process.exit(0);
+      });
+    }
+  }
   // Only a real-time run finishes up when stopped. Every other command ends at once, as usual.
   if (["live", "launch", "resume"].includes(process.argv[2] ?? "")) {
     process.once("SIGINT", () => {

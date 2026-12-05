@@ -67,6 +67,11 @@ export function OperatorTable({
               <>, last saved {lab.counts.lastSaved.slice(0, 16).replace("T", " ")}</>
             )}
           </p>
+          <p className="mt-1 text-slate-600">
+            {lab.counts.uploads} uploads, {lab.counts.jobsWaiting}{" "}
+            {lab.counts.jobsWaiting === 1 ? "job" : "jobs"} waiting, {lab.counts.jobsRunning}{" "}
+            running, {lab.counts.jobsFailedToday} failed today
+          </p>
         </li>
       ))}
     </ul>

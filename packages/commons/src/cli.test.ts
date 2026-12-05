@@ -1431,3 +1431,9 @@ test("measure counts a human norms run by the plan's codebook, and refuses anoth
   expect(refused.err).toContain("The objectors acted on norms@1");
   await rm(dir, { recursive: true });
 });
+
+test("worker needs the database", async () => {
+  const { code, err } = await run(["worker"], {});
+  expect(code).toBe(1);
+  expect(err).toBe("commons worker needs DATABASE_URL: jobs are kept in the database.");
+});

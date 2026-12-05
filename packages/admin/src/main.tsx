@@ -12,6 +12,8 @@ import { api, type Me, onSignedOut, setLab, setSignedIn } from "./api.ts";
 import { rememberedLab, rememberLab, type Session, SessionContext } from "./components/Session.tsx";
 import { Notice, Shell } from "./components/Shell.tsx";
 import "./index.css";
+import { JobPage } from "./pages/JobPage.tsx";
+import { JobsPage } from "./pages/JobsPage.tsx";
 import { LabList } from "./pages/LabsPage.tsx";
 import { LinePage } from "./pages/LinePage.tsx";
 import { OperatorPage } from "./pages/OperatorPage.tsx";
@@ -19,6 +21,8 @@ import { PlanPage } from "./pages/PlanPage.tsx";
 import { ReviewPage } from "./pages/ReviewPage.tsx";
 import { RunsPage } from "./pages/RunsPage.tsx";
 import { SignInPage } from "./pages/SignInPage.tsx";
+import { UploadPage } from "./pages/UploadPage.tsx";
+import { UploadsPage } from "./pages/UploadsPage.tsx";
 import { WorldPage } from "./pages/WorldPage.tsx";
 import { YourLabPage } from "./pages/YourLabPage.tsx";
 
@@ -56,6 +60,26 @@ const review = createRoute({
   },
 });
 
+// Uploads and jobs are a lab's, over the database (ADR 30).
+const plans = createRoute({ getParentRoute: () => root, path: "/plans", component: UploadsPage });
+const upload = createRoute({
+  getParentRoute: () => root,
+  path: "/plans/$upload",
+  component: function Upload() {
+    const params = upload.useParams();
+    return <UploadPage id={params.upload} />;
+  },
+});
+const jobs = createRoute({ getParentRoute: () => root, path: "/jobs", component: JobsPage });
+const job = createRoute({
+  getParentRoute: () => root,
+  path: "/jobs/$job",
+  component: function Job() {
+    const params = job.useParams();
+    return <JobPage id={params.job} />;
+  },
+});
+
 const yourLab = createRoute({ getParentRoute: () => root, path: "/lab", component: YourLabPage });
 const operator = createRoute({
   getParentRoute: () => root,
@@ -64,7 +88,19 @@ const operator = createRoute({
 });
 
 const router = createRouter({
-  routeTree: root.addChildren([runs, plan, line, world, review, yourLab, operator]),
+  routeTree: root.addChildren([
+    runs,
+    plan,
+    plans,
+    upload,
+    jobs,
+    job,
+    line,
+    world,
+    review,
+    yourLab,
+    operator,
+  ]),
 });
 
 declare module "@tanstack/react-router" {

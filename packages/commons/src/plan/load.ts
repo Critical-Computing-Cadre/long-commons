@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { counts, RulesFile } from "@long-commons/norms";
 import { parse } from "yaml";
 import type { z } from "zod";
@@ -103,12 +103,25 @@ export function versionOf(parts: Omit<FrozenPlan, "version">): string {
     .slice(0, 12);
 }
 
-async function readInto<S extends z.ZodType>(
+/** Whether `path` leaves the folder `within`. */
+export function isOutside(path: string, within: string): boolean {
+  const rel = relative(resolve(within), resolve(path));
+  return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
+async function readFileInto<S extends z.ZodType>(
   path: string,
   shown: string,
   schema: S,
   problems: string[],
+  within?: string,
 ): Promise<z.output<S> | undefined> {
+  if (within !== undefined && isOutside(path, within)) {
+    // Shown as the plan names it, and never read: an upload's plan may not reach the server's files.
+    const named = /\((.*)\)$/.exec(shown)?.[1] ?? path;
+    problems.push(`${shown.replace(/ \(.*\)$/, "")}: ${named} is outside the plan's folder.`);
+    return undefined;
+  }
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -135,9 +148,21 @@ async function readInto<S extends z.ZodType>(
   return undefined;
 }
 
-/** Reads a plan and the files it points to. Throws `PlanProblems` listing everything wrong. */
-export async function loadPlan(path: string): Promise<FrozenPlan> {
+/**
+ * Reads a plan and the files it points to. Throws `PlanProblems` listing everything wrong. With
+ * `within`, a file outside that folder is a problem and is never read (an upload's plans, ADR 30).
+ */
+export async function loadPlan(
+  path: string,
+  { within }: { within?: string } = {},
+): Promise<FrozenPlan> {
   const problems: string[] = [];
+  const readInto = <S extends z.ZodType>(
+    at: string,
+    shown: string,
+    schema: S,
+    found: string[],
+  ): Promise<z.output<S> | undefined> => readFileInto(at, shown, schema, found, within);
   const plan = await readInto(path, "plan", Plan, problems);
   if (!plan) throw new PlanProblems(problems);
   const beside = (file: string) => resolve(dirname(path), file);
@@ -648,6 +673,9 @@ const FILES = [
   "plan.violations",
 ];
 
+/** Keys a grid path may not walk: they reach what every object shares. */
+const UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
 /**
  * A copy of a frozen plan with values set at dotted paths, such as `rules.mix.samaritan` or
  * `plan.arms.few.residents`, or left out where the value is null, checked as `loadPlan` checks a plan and versioned again. Throws
@@ -672,12 +700,17 @@ export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>
       );
       continue;
     }
+    // A path walks only the plan's own keys: never an object's prototype, which every object shares.
+    if ([...keys, last].some((key) => UNSAFE_KEYS.has(key))) {
+      problems.push(`${path}: a path can't go through __proto__, prototype or constructor.`);
+      continue;
+    }
     let at: unknown = raw[part as PartName];
     let walked = part ?? "";
     for (const key of [undefined, ...keys]) {
       if (key !== undefined) {
         walked = `${walked}.${key}`;
-        at = (at as Record<string, unknown>)[key];
+        at = Object.hasOwn(at as object, key) ? (at as Record<string, unknown>)[key] : undefined;
       }
       if (at === null || typeof at !== "object") break;
     }
@@ -687,7 +720,8 @@ export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>
     }
     // Null leaves a key out, so a sweep can turn off what the plan has, such as its removal.
     if (value === null) delete (at as Record<string, unknown>)[last];
-    else (at as Record<string, unknown>)[last] = value;
+    // A copy: a grid value is shared by every point that has it, and a later path may change it.
+    else (at as Record<string, unknown>)[last] = structuredClone(value);
   }
   if (problems.length > 0) throw new PlanProblems(problems);
 

@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { RUN_TABLES } from "./schema.ts";
+import { LAB_TABLES, RUN_TABLES } from "./schema.ts";
 import { createTestDatabase } from "./testing.ts";
 
 let made: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -29,6 +29,16 @@ async function runIn(lab: string): Promise<number> {
         values (${lab}, ${id}, 'w', ${owner.json({ text: MARK })})`;
     }
   }
+  const [upload] = await owner<{ id: string }[]>`
+    insert into uploads (lab, name, by, checked) values (${lab}, 'norms', 'Ada', ${owner.json([])})
+    returning id`;
+  await owner`insert into upload_files (upload, lab, path, text)
+    values (${upload?.id ?? ""}, ${lab}, 'plan.yaml', ${MARK})`;
+  const [job] = await owner<{ id: string }[]>`
+    insert into jobs (lab, upload, kind, path, by) values (${lab}, ${upload?.id ?? ""}, 'sweep', 'sweep.yaml', 'Ada')
+    returning id`;
+  await owner`insert into job_files (job, lab, path, text)
+    values (${job?.id ?? ""}, ${lab}, 'steady.csv', ${MARK})`;
   return id;
 }
 
@@ -52,8 +62,8 @@ const inLab = <T>(lab: string, work: (tx: postgres.TransactionSql) => Promise<T>
     return work(tx);
   }) as Promise<T>;
 
-test("with no lab set, the app sees no row of any run table", async () => {
-  for (const table of RUN_TABLES) {
+test("with no lab set, the app sees no row of any lab's table", async () => {
+  for (const table of LAB_TABLES) {
     const [row] = await app<{ n: number }[]>`select count(*)::int as n from ${app(table)}`;
     expect([table, row?.n]).toEqual([table, 0]);
   }
@@ -113,4 +123,34 @@ test("the app's login can't bypass row-level security", async () => {
   const [row] = await app<{ bypass: boolean }[]>`
     select rolbypassrls as bypass from pg_roles where rolname = current_user`;
   expect(row?.bypass).toBe(false);
+});
+
+test("every table with a lab column is under row-level security, but lab_members", async () => {
+  // lab_members is read across labs, to find the labs a person is in. It holds no lab's work.
+  const tables = await owner<{ table: string; secured: boolean; policies: number }[]>`
+    select c.table_name as table, k.relrowsecurity as secured,
+      (select count(*)::int from pg_policies p
+        where p.schemaname = 'public' and p.tablename = c.table_name) as policies
+    from information_schema.columns c
+    join pg_class k on k.relname = c.table_name
+    join pg_namespace n on n.oid = k.relnamespace and n.nspname = 'public'
+    where c.table_schema = 'public' and c.column_name = 'lab' and c.table_name <> 'lab_members'
+    order by c.table_name`;
+  expect(tables.length).toBeGreaterThanOrEqual(LAB_TABLES.length);
+  for (const row of tables) {
+    expect([row.table, row.secured, row.policies > 0]).toEqual([row.table, true, true]);
+  }
+  expect(tables.map((row) => row.table).sort()).toEqual([...LAB_TABLES].sort());
+});
+
+test("lab_activity counts uploads and jobs for each lab, and nothing of a row", async () => {
+  const rows = await app`select * from lab_activity() order by lab`;
+  expect(rows.map((row) => row.lab)).toEqual(["a", "b"]);
+  expect(rows[0]).toMatchObject({
+    uploads: "1",
+    jobs_waiting: "1",
+    jobs_running: "0",
+    jobs_failed_today: "0",
+  });
+  expect(JSON.stringify(rows)).not.toContain(MARK);
 });

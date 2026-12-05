@@ -12,6 +12,7 @@ import { databasePlace } from "../place/database.ts";
 import { loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
 import { copyOfExample, fakeClient, WHO_STEERS_PLAN } from "../testing.ts";
+import { saveUpload } from "../uploads/index.ts";
 import { runLine } from "../worlds/manager.ts";
 import { createAdminApp } from "./server.ts";
 
@@ -472,4 +473,38 @@ test("hosted, the rate limit counts the address the proxy added, not one the cli
     });
   for (let n = 0; n < 10; n += 1) expect((await attempt(n)).status).toBe(401);
   expect((await attempt(99)).status).toBe(429);
+});
+
+test("the operator's labs show uploads and jobs waiting, running and failed today", async () => {
+  const { id } = await saveUpload(conn, "a", {
+    name: "norms",
+    by: "Ana",
+    files: [{ path: "plan.yaml", text: `# ${MARK}\nline: x\ncommunity: {}\n` }],
+  });
+  const owner = createDb(made.ownerUrl);
+  try {
+    for (const [at, state] of ["waiting", "running", "failed", "failed"].entries()) {
+      await owner.sql`insert into jobs (lab, upload, kind, path, run, by, state, finished_at)
+        values ('a', ${id}, 'simulate', 'plan.yaml', ${`x-${at + 1}`}, 'Ana', ${state},
+          ${state === "failed" ? owner.sql`now()` : null})`;
+    }
+    // A failure from last week isn't today's.
+    await owner.sql`insert into jobs (lab, upload, kind, path, run, by, state, finished_at)
+      values ('a', ${id}, 'simulate', 'plan.yaml', 'x-1', 'Ana', 'failed', now() - interval '7 days')`;
+  } finally {
+    await owner.close();
+  }
+  const listed = await call("/api/operator/labs", { cookie: await as("op") });
+  const a = listed.body.find((lab: { slug: string }) => lab.slug === "a");
+  expect(a.counts).toMatchObject({
+    uploads: 1,
+    jobsWaiting: 1,
+    jobsRunning: 1,
+    jobsFailedToday: 2,
+  });
+  expect(listed.body.find((lab: { slug: string }) => lab.slug === "b").counts).toMatchObject({
+    uploads: 0,
+    jobsWaiting: 0,
+  });
+  expect(JSON.stringify(listed.body)).not.toContain(MARK);
 });
