@@ -188,9 +188,9 @@ export function payerOf(source: PayingSource, opts: PayingOptions): Payer {
 }
 
 /**
- * A payer for one lab's run: its keys from its secrets, its starter budget from `labs`, and what
- * the host has paid from `host_spending`, each read in the lab's own transaction (ADR 29). With no
- * sealer, the lab's keys can't be opened, so it has none.
+ * A payer for one lab's run: its keys from its secrets, its starter budget from `labs` (none for a
+ * lab with no row), and what the host has paid from `host_spending`, each read in the lab's own
+ * transaction (ADR 29). With no sealer, the lab's keys can't be opened, so it has none.
  */
 export function labPayer(
   conn: Connection,
@@ -209,9 +209,11 @@ export function labPayer(
             select starter_budget_usd as budget from labs where slug = ${lab}`;
           const [spent] = await tx<{ used: string }[]>`
             select coalesce(sum(cost_usd), 0) as used from host_spending where lab = ${lab}`;
-          const budget = row?.budget ?? null;
+          // Null is no limit, for a lab made on the server, which always has a row. A lab with no
+          // row has no starter budget at all, so the host pays nothing for it.
+          if (!row) return { budget: 0, used: Number(spent?.used ?? 0) };
           return {
-            budget: budget === null ? null : Number(budget),
+            budget: row.budget === null ? null : Number(row.budget),
             used: Number(spent?.used ?? 0),
           };
         }),

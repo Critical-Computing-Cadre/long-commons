@@ -64,7 +64,8 @@ test("the host pays within the starter budget, records each cost, and stops when
 });
 
 test("the lab's own key, read from its secrets, comes before the host's", async () => {
-  await owner.sql`insert into labs (slug, name, starter_budget_usd) values ('a', 'A', 5.00)`;
+  await owner.sql`insert into labs (slug, name, starter_budget_usd)
+    values ('a', 'A', 5.00), ('b', 'B', 5.00)`;
   await setSecret(conn, "a", "anthropic", { value: "sk-ant-lab-own-key", by: "Ana" }, seal);
   expect(await labPayer(conn, options).keyFor(HAIKU, "residents")).toEqual({
     key: "sk-ant-lab-own-key",
@@ -83,5 +84,11 @@ test("a lab with a null starter budget isn't limited", async () => {
     values ('a', 'old', 'claude-haiku-4-5', 1000)`;
   expect(await labPayer(conn, options).keyFor(HAIKU, "residents")).toMatchObject({
     paidBy: "host",
+  });
+});
+
+test("hosted, a lab with no labs row is refused the host's key", async () => {
+  expect(await labPayer(conn, { ...options, lab: "nobody" }).keyFor(HAIKU, "residents")).toEqual({
+    refused: "Your lab's starter budget of $0 is used up. Add your lab's own keys.",
   });
 });
