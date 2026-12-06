@@ -12,6 +12,7 @@ import { expect, test } from "vitest";
 import type {
   Checked,
   Job,
+  LaunchView,
   LineRow,
   LiveView,
   PlanAnswer,
@@ -28,7 +29,7 @@ import { Shell } from "./components/Shell.tsx";
 import { JobReport } from "./pages/JobPage.tsx";
 import { JobsTable } from "./pages/JobsPage.tsx";
 import { LabList } from "./pages/LabsPage.tsx";
-import { LineTable, RunMeasures } from "./pages/LinePage.tsx";
+import { endNameMatches, LaunchPanel, LineTable, RunMeasures } from "./pages/LinePage.tsx";
 import { OperatorTable } from "./pages/OperatorPage.tsx";
 import { PlanReport } from "./pages/PlanPage.tsx";
 import { ReviewList } from "./pages/ReviewPage.tsx";
@@ -258,6 +259,7 @@ const LIVE: LiveView = {
   notices: [{ kind: "control", text: "Ana paused few-h1/objector-1: Repeating itself." }],
   prices: true,
   switches: { line: false, worlds: [], residents: ["few-h1/objector-1"] },
+  launch: null,
 };
 
 test("the live section shows health, each batch with its link, each world's spend, and each quiet resident's reason", async () => {
@@ -786,4 +788,86 @@ test("the run name follows the suggestion until the person types one, then keeps
   expect(shownRun(null, "norms-tipping-2")).toBe("norms-tipping-2");
   expect(shownRun("mine", "norms-tipping-2")).toBe("mine");
   expect(shownRun("", "norms-tipping-2")).toBe("");
+});
+
+const LAUNCH = (over: Partial<LaunchView>): LaunchView => ({
+  job: "33333333-3333-3333-3333-333333333333",
+  state: "running",
+  question: null,
+  reason: null,
+  note: null,
+  ...over,
+});
+const NOW = () => {};
+
+test("a stopped run shows its question and both answers", async () => {
+  const launch = LAUNCH({
+    state: "stopped",
+    question: "I can't tell whether Truman made world few-h1.",
+  });
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={launch} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  const text = seen(html);
+  expect(text).toContain("Stopped.");
+  expect(text).toContain("I can't tell whether Truman made world few-h1.");
+  expect(html).toContain(">Nothing was made</button>");
+  expect(html).toContain(">It was made</button>");
+  expect(html).toContain("Id of what was made");
+  expect(html).not.toContain(">Carry on</button>");
+  expect(html).not.toContain(">Stop</button>");
+});
+
+test("a run stopped for another reason shows the reason and Carry on", async () => {
+  const launch = LAUNCH({ state: "stopped", reason: "Stopped by Di: Looks wrong" });
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={launch} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  expect(seen(html)).toContain("Stopped by Di: Looks wrong");
+  expect(html).toContain(">Carry on</button>");
+  expect(html).not.toContain(">Nothing was made</button>");
+});
+
+test("a running run offers Stop with a reason box", async () => {
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={LAUNCH({})} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  expect(html).toContain(">Stop</button>");
+  expect(seen(html)).toContain("Why you're stopping it");
+});
+
+test("End needs the run's name typed", async () => {
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={LAUNCH({})} mayAct mayEnd onAsk={NOW} />,
+  );
+  const text = seen(html);
+  expect(text).toContain("Type the run's name, pilot-1, to end it.");
+  expect(text).toContain("People in open worlds lose them");
+  expect(text).toContain("research team's and the IRB's decision");
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>End<\/button>/);
+  expect(endNameMatches("pilot-1", "pilot-1")).toBe(true);
+  expect(endNameMatches("pilot-", "pilot-1")).toBe(false);
+  expect(endNameMatches("Pilot-1", "pilot-1")).toBe(false);
+  expect(endNameMatches("", "")).toBe(false);
+});
+
+test("an editor sees Stop but no End", async () => {
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={LAUNCH({})} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  expect(html).toContain(">Stop</button>");
+  expect(seen(html)).not.toContain("to end it");
+});
+
+test("a viewer sees no buttons", async () => {
+  for (const launch of [
+    LAUNCH({}),
+    LAUNCH({ state: "stopped", question: "Which seat?" }),
+    LAUNCH({ state: "stopped", reason: "Stopped by Di." }),
+  ]) {
+    const html = await render(
+      <LaunchPanel run="pilot-1" launch={launch} mayAct={false} mayEnd={false} onAsk={NOW} />,
+    );
+    expect(html).not.toContain("<button");
+  }
 });

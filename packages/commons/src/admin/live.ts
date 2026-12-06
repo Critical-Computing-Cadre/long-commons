@@ -66,5 +66,6 @@ export async function liveView(place: RunPlace, now: Date): Promise<LiveView> {
     notices: (await notices(place)).reverse().map(({ kind, text }) => ({ kind, text })),
     prices: pricesMissing(store.frozen, state.flags ?? {}).length === 0,
     switches: { line: controls.line, worlds: controls.worlds, residents: controls.residents },
+    launch: null,
   };
 }

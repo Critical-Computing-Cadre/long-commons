@@ -1,10 +1,12 @@
 import type { Connection, TransactionSql } from "@long-commons/db";
-import { platformRefusal } from "../admin/types.ts";
+import { type LaunchView, platformRefusal } from "../admin/types.ts";
 import { databaseRuns, inLab } from "../place/database.ts";
 import { isRunName, runNameProblem } from "../place/open.ts";
 import { loadPlan } from "../plan/load.ts";
 import { isId, isoTime, uploadOf, withUpload } from "../uploads/index.ts";
 import { launchSignoff } from "./launch.ts";
+
+export const NO_SUCH_JOB = "There's no such job.";
 
 /** A job that can't be asked for: the person's to fix, shown as a 400. */
 export class JobRefused extends Error {}
@@ -238,4 +240,164 @@ export async function jobFilesOf(
     (tx) => tx<{ path: string; text: string }[]>`
       select path, text from job_files where lab = ${lab} and job = ${id} order by path`,
   );
+}
+
+/** What a launched run's page shows of its launch job. */
+export type Launch = LaunchView;
+
+/** A run's launch job, the newest by that name, or null if it wasn't launched here. */
+export async function launchOf(conn: Connection, lab: string, run: string): Promise<Launch | null> {
+  const [row] = await inLab(
+    conn,
+    lab,
+    (tx) => tx<
+      {
+        id: string;
+        state: JobState;
+        question: string | null;
+        reason: string | null;
+        note: string | null;
+      }[]
+    >`
+      select id, state, question, reason, note from jobs
+      where lab = ${lab} and kind = 'launch' and run = ${run}
+      order by asked_at desc limit 1`,
+  );
+  return row
+    ? { job: row.id, state: row.state, question: row.question, reason: row.reason, note: row.note }
+    : null;
+}
+
+/** The most a reason, or a made world's or seat's id, may be. */
+const WHY_MAX = 500;
+const ID_MAX = 200;
+
+/** A line for a job's log: when, who, and what they did. */
+const logged = (now: Date, by: string, what: string) => `${now.toISOString()} ${by} ${what}`;
+
+/** A launch job in the lab, or a refusal for a job that isn't one. */
+async function launchJobIn(tx: TransactionSql, lab: string, id: string): Promise<Job> {
+  const job = isId(id) ? await jobIn(tx, lab, id) : null;
+  if (!job) throw new JobRefused(NO_SUCH_JOB);
+  if (job.kind !== "launch") throw new JobRefused("Only a launched run can be stopped or ended.");
+  return job;
+}
+
+const tidy = (why: string) => why.trim().slice(0, WHY_MAX);
+
+/**
+ * Asks a running launched run to stop: the runs worker lets it finish its turn, then the job is
+ * `stopped`, and Carry on resumes it.
+ */
+export async function askStop(
+  conn: Connection,
+  lab: string,
+  id: string,
+  { by, why }: { by: string; why: string },
+  now: Date = new Date(),
+): Promise<Job> {
+  const reason = tidy(why);
+  return inLab(conn, lab, async (tx) => {
+    const job = await launchJobIn(tx, lab, id);
+    if (job.state !== "running") {
+      throw new JobRefused(
+        `${job.run} isn't going, so there's nothing to stop.${job.state === "stopped" ? " It's stopped already." : ""}`,
+      );
+    }
+    if (job.ask === "end") throw new JobRefused(`${job.run} is being ended.`);
+    const line = logged(now, by, reason ? `stopped the run: ${reason}` : "stopped the run.");
+    await tx`
+      update jobs set ask = 'stop', asked_by = ${by}, asked_why = ${reason || null},
+        log = case when log = '' then ${line} else log || E'\n' || ${line} end
+      where lab = ${lab} and id = ${id} and state = 'running'`;
+    return (await jobIn(tx, lab, id)) as Job;
+  });
+}
+
+/** What End asks for, word for word. */
+export const typeTheName = (run: string) => `Type the run's name, ${run}, to end it.`;
+
+/**
+ * Asks for a launched run to be ended: every world it opened closed, the run finished and
+ * measured. It can't be undone, so the person types the run's name. A running job is asked; a
+ * stopped or waiting one goes to `waiting` for the runs worker to run `end`.
+ */
+export async function askEnd(
+  conn: Connection,
+  lab: string,
+  id: string,
+  { by, why, name }: { by: string; why: string; name: string },
+  now: Date = new Date(),
+): Promise<Job> {
+  const reason = tidy(why);
+  return inLab(conn, lab, async (tx) => {
+    const job = await launchJobIn(tx, lab, id);
+    if (name !== job.run) throw new JobRefused(typeTheName(job.run ?? ""));
+    if (job.state === "done" || job.state === "failed") {
+      throw new JobRefused(`${job.run} has already ${job.state === "done" ? "ended" : "failed"}.`);
+    }
+    const line = logged(now, by, reason ? `ended the run: ${reason}` : "ended the run.");
+    await tx`
+      update jobs set ask = 'end', asked_by = ${by}, asked_why = ${reason || null},
+        state = case when state = 'running' then state else 'waiting' end,
+        question = null, takes = '{}', next_flags = '[]'::jsonb,
+        log = case when log = '' then ${line} else log || E'\n' || ${line} end
+      where lab = ${lab} and id = ${id} and state in ('running', 'stopped', 'waiting')`;
+    return (await jobIn(tx, lab, id)) as Job;
+  });
+}
+
+/** A person's answer to a stopped run. */
+export type Answer =
+  | { by: string; made: string }
+  | { by: string; madeNothing: true }
+  | { by: string; carryOn: true };
+
+/** An id the run may be told was made: one word, not empty, not long. */
+const isMadeId = (id: string) => id.length > 0 && id.length <= ID_MAX && !/\s/.test(id);
+
+/**
+ * Answers a stopped launched run. "Made" and "made nothing" answer a question about something
+ * Truman may have made; Carry on answers a run stopped for another reason. The job goes back to
+ * `waiting`, to be taken as a `resume` with the answer as its flags. Its takes are cleared, or a
+ * Carry on within the hour would stop it again at once.
+ */
+export async function answer(
+  conn: Connection,
+  lab: string,
+  id: string,
+  given: Answer,
+  now: Date = new Date(),
+): Promise<Job> {
+  const made = "made" in given ? given.made : null;
+  if (made !== null && !isMadeId(made)) {
+    throw new JobRefused(
+      `Give the id of what was made: one word, at most ${ID_MAX} characters, with no spaces.`,
+    );
+  }
+  const flags = made !== null ? ["--made", made] : "madeNothing" in given ? ["--made-nothing"] : [];
+  const what =
+    made !== null
+      ? `answered: it was made, ${made}.`
+      : "madeNothing" in given
+        ? "answered: nothing was made."
+        : "chose to carry on.";
+  return inLab(conn, lab, async (tx) => {
+    const job = await launchJobIn(tx, lab, id);
+    if (job.state !== "stopped")
+      throw new JobRefused(`${job.run} isn't stopped, so it has nothing to answer.`);
+    if (flags.length > 0 && job.question === null) {
+      throw new JobRefused(`${job.run} has no question to answer. Carry on instead.`);
+    }
+    if (flags.length === 0 && job.question !== null) {
+      throw new JobRefused(`${job.run} is asking a question. Answer it.`);
+    }
+    const line = logged(now, given.by, what);
+    await tx`
+      update jobs set state = 'waiting', question = null, reason = null, ask = null,
+        takes = '{}', next_flags = ${JSON.stringify(flags)}::jsonb,
+        log = case when log = '' then ${line} else log || E'\n' || ${line} end
+      where lab = ${lab} and id = ${id} and state = 'stopped'`;
+    return (await jobIn(tx, lab, id)) as Job;
+  });
 }

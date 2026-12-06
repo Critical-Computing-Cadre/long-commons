@@ -2,11 +2,13 @@ import { lstat, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { Connection } from "@long-commons/db";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { labsOf } from "../accounts/index.ts";
+import { launchOf } from "../jobs/jobs.ts";
 import { writeRunFolder } from "../place/copy.ts";
 import { labShelf } from "../place/open.ts";
+import type { RunPlace } from "../place/place.ts";
 import { folderShelf, inside, type RunShelf } from "../place/shelf.ts";
 import { loadPlan, PlanProblems } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
@@ -20,7 +22,7 @@ import { memberRoutes } from "./members.ts";
 import { decide, reviewQueue } from "./review.ts";
 import { secretRoutes } from "./secrets.ts";
 import { type AdminEnv, accountOf, signInRoutes } from "./signin.ts";
-import type { ExportFile, Measure, RunSummary } from "./types.ts";
+import type { ExportFile, LaunchView, Measure, RunSummary } from "./types.ts";
 import { lineView, mandateHistory, runSummary } from "./views.ts";
 import { workRoutes } from "./work.ts";
 
@@ -71,8 +73,20 @@ function newApp(): Hono<AdminEnv> {
  * The routes for runs and plans, below `/api` for run folders or `/api/labs/:lab` for a lab. They
  * read what they may reach from the request's scope.
  */
-export function runRoutes(now: () => Date): Hono<AdminEnv> {
+export function runRoutes(
+  now: () => Date,
+  launchOf?: (lab: string, run: string) => Promise<LaunchView | null>,
+): Hono<AdminEnv> {
   const app = newApp();
+
+  /** A run as it goes, with its launch job's state when the app launched it. */
+  const liveOf = async (c: Context<AdminEnv>, place: RunPlace) => {
+    const view = await liveView(place, now());
+    const lab = c.get("membership")?.slug;
+    return lab && launchOf
+      ? { ...view, launch: await launchOf(lab, c.req.param("run") ?? "") }
+      : view;
+  };
 
   /** A run by its name on the shelf, or null. */
   const runAt = async (shelf: RunShelf, name: string) => {
@@ -177,7 +191,7 @@ export function runRoutes(now: () => Date): Hono<AdminEnv> {
 
   app.get("/runs/:run/live", async (c) => {
     const place = await liveAt(c.get("scope").shelf, c.req.param("run"));
-    return place ? c.json(await liveView(place, now())) : c.notFound();
+    return place ? c.json(await liveOf(c, place)) : c.notFound();
   });
 
   app.post("/runs/:run/controls", async (c) => {
@@ -213,7 +227,7 @@ export function runRoutes(now: () => Date): Hono<AdminEnv> {
         ? { dollars: change.dollars }
         : {}),
     });
-    return c.json(await liveView(place, now()));
+    return c.json(await liveOf(c, place));
   });
 
   app.get("/plans", async (c) => {
@@ -349,7 +363,10 @@ export function createAdminApp(opts: {
     });
     await next();
   });
-  lab.route("/", runRoutes(now));
+  lab.route(
+    "/",
+    runRoutes(now, (slug, run) => launchOf(conn, slug, run)),
+  );
   lab.route("/", memberRoutes(conn));
   const env = opts.database.env ?? process.env;
   lab.route("/", workRoutes(conn, hosted, env));

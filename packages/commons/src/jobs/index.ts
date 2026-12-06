@@ -1,5 +1,9 @@
 export {
+  type Answer,
+  answer,
+  askEnd,
   askJob,
+  askStop,
   HOSTED_SWEEP_WORLDS,
   type Job,
   type JobAsk,
@@ -10,6 +14,9 @@ export {
   jobFilesOf,
   jobOf,
   jobsOf,
+  type Launch,
+  launchOf,
+  NO_SUCH_JOB,
   planOf,
   platformRefusal,
 } from "./jobs.ts";

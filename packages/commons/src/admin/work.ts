@@ -3,12 +3,16 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import {
+  answer,
+  askEnd,
   askJob,
+  askStop,
   JobRefused,
   jobFilesOf,
   jobOf,
   jobsOf,
   launchSignoff,
+  NO_SUCH_JOB,
   planOf,
 } from "../jobs/index.ts";
 import type { Job } from "../jobs/jobs.ts";
@@ -22,6 +26,14 @@ const Upload = z.strictObject({
   name: z.string().trim().max(200),
   files: z.array(z.strictObject({ path: z.string().max(500), text: z.string() })).max(1000),
 });
+
+const Stop = z.strictObject({ why: z.string().max(500).default("") });
+const End = z.strictObject({ name: z.string().max(200), why: z.string().max(500).default("") });
+const Answer = z.union([
+  z.strictObject({ made: z.string().max(1000) }),
+  z.strictObject({ madeNothing: z.literal(true) }),
+  z.strictObject({ carryOn: z.literal(true) }),
+]);
 
 const Ask = z.strictObject({
   upload: z.string().max(100),
@@ -130,6 +142,50 @@ export function workRoutes(
   app.get("/jobs/:id", async (c) => {
     const job = await jobOf(conn, lab(c), c.req.param("id"));
     return job ? c.json(job) : notFound(c);
+  });
+
+  /** A person's change to a launched run's job: a refusal is a 400, and a job that isn't ours a 404. */
+  const control = async (c: Context<AdminEnv>, change: (id: string) => Promise<Job>) => {
+    try {
+      return c.json(await change(c.req.param("id") ?? ""));
+    } catch (error) {
+      if (error instanceof JobRefused) {
+        return c.json({ error: error.message }, error.message === NO_SUCH_JOB ? 404 : 400);
+      }
+      throw error;
+    }
+  };
+
+  app.post("/jobs/:id/stop", async (c) => {
+    const why = cant(c);
+    if (why) return c.json({ error: why }, 403);
+    const parsed = Stop.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "A stop is a reason, which may be empty." }, 400);
+    return control(c, (id) => askStop(conn, lab(c), id, { by: by(c), why: parsed.data.why }));
+  });
+
+  app.post("/jobs/:id/end", async (c) => {
+    if (c.get("membership").role !== "owner") {
+      return c.json({ error: "Only a lab's owners end a run." }, 403);
+    }
+    const why = cant(c);
+    if (why) return c.json({ error: why }, 403);
+    const parsed = End.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "Ending a run is its name and a reason." }, 400);
+    return control(c, (id) => askEnd(conn, lab(c), id, { by: by(c), ...parsed.data }));
+  });
+
+  app.post("/jobs/:id/answer", async (c) => {
+    const why = cant(c);
+    if (why) return c.json({ error: why }, 403);
+    const parsed = Answer.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json(
+        { error: "Answer with what was made, that nothing was made, or carry on." },
+        400,
+      );
+    }
+    return control(c, (id) => answer(conn, lab(c), id, { by: by(c), ...parsed.data }));
   });
 
   app.get("/jobs/:id/files", async (c) => {

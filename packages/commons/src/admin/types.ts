@@ -108,6 +108,18 @@ export interface PlanAnswer {
   warnings: string[];
 }
 
+/** What a launched run's job says: its state, and what it needs from a person. */
+export interface LaunchView {
+  job: string;
+  state: "waiting" | "running" | "stopped" | "done" | "failed";
+  /** What `resume` asked: which world or seat it can't account for. */
+  question: string | null;
+  /** Why it's stopped, when it isn't a question. */
+  reason: string | null;
+  /** Something the lab should know, such as a model nothing pays for. */
+  note: string | null;
+}
+
 /** A live or launched run as it goes: what the runner last saw, its switches, spend and notices. */
 export interface LiveView {
   /** Running, finished, waiting for you, or quiet, with what `status` says of it. */
@@ -141,6 +153,8 @@ export interface LiveView {
   prices: boolean;
   /** The switches as set by hand: each button follows its own. */
   switches: { line: boolean; worlds: string[]; residents: string[] };
+  /** The launch job behind the run, in a lab. Null for run folders and runs the app didn't launch. */
+  launch: LaunchView | null;
 }
 
 /** A change to a run's switches, from the page. */

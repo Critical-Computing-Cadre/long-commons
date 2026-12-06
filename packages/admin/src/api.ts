@@ -28,6 +28,7 @@ export type {
   JobAsk,
   LabSecret,
   LabSecrets,
+  LaunchView,
   LineRow,
   LiveView,
   MandateVersion,
@@ -152,6 +153,12 @@ export const api = {
   job: (id: string) => call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}`),
   jobFiles: (id: string) =>
     call<{ path: string; text: string }[]>(`${prefix}/jobs/${encodeURIComponent(id)}/files`),
+  stopJob: (id: string, body: { why: string }) =>
+    call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}/stop`, send("POST", body)),
+  endJob: (id: string, body: { name: string; why: string }) =>
+    call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}/end`, send("POST", body)),
+  answerJob: (id: string, body: { made: string } | { madeNothing: true } | { carryOn: true }) =>
+    call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}/answer`, send("POST", body)),
   control: (name: string, change: ControlRequest) =>
     call<LiveView>(`${run(name)}/controls`, {
       method: "POST",
