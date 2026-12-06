@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Connection, createDb } from "@long-commons/db";
 import { createTestDatabase } from "@long-commons/db/testing";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { addMember, members, setLabStatus, setOperator, setUpLab } from "../accounts/index.ts";
 import { checkRun } from "../judge/check.ts";
 import { scriptedModel } from "../judge/scripted.ts";
 import { scriptedMinds } from "../minds/scripted.ts";
-import { databasePlace } from "../place/database.ts";
+import { databasePlace, inLab } from "../place/database.ts";
 import { loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
 import { copyOfExample, fakeClient, WHO_STEERS_PLAN } from "../testing.ts";
@@ -512,6 +512,10 @@ test("the operator's labs show uploads and jobs waiting, running and failed toda
 });
 
 const PLAIN_KEY = "sk-ant-PLAINVALUE-7788";
+/** Each test below starts with lab a keeping nothing, so none depends on another. */
+beforeEach(async () => {
+  await inLab(conn, "a", (tx) => tx`delete from lab_secrets where lab = 'a'`);
+});
 const keyed = () =>
   appFor(false, {
     COMMONS_SECRET_KEY: randomBytes(32).toString("base64"),
@@ -541,6 +545,12 @@ test("an editor sees which secrets are set, and no last four", async () => {
 
 test("an editor can't set one (403)", async () => {
   const on = keyed();
+  await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: PLAIN_KEY },
+  });
   for (const who of ["di", "cy"] as const) {
     const put = await call("/api/labs/a/secrets/openai", {
       on,
@@ -578,6 +588,12 @@ test("without COMMONS_SECRET_KEY setting a secret is refused", async () => {
 test("an owner sets a grant, with the server's address by default, and clears it; a bad key is a 400", async () => {
   const on = keyed();
   const cookie = await as("ana");
+  await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie,
+    body: { value: PLAIN_KEY },
+  });
   const grant = await call(`/api/labs/a/secrets/${encodeURIComponent("truman:norms")}`, {
     on,
     method: "PUT",
@@ -608,6 +624,13 @@ test("an owner sets a grant, with the server's address by default, and clears it
 test("no response of the API carries a secret's value", async () => {
   const on = keyed();
   const seen: string[] = [];
+  const first = await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: PLAIN_KEY },
+  });
+  seen.push(JSON.stringify(first.body));
   for (const who of ["ana", "di", "cy"] as const) {
     const cookie = await as(who);
     for (const path of [
@@ -625,9 +648,42 @@ test("no response of the API carries a secret's value", async () => {
     cookie: await as("ana"),
     body: { value: "sk-ant-NEWPLAIN-4321" },
   });
-  seen.push(JSON.stringify(put.body), JSON.stringify(put.body));
+  seen.push(JSON.stringify(put.body));
   for (const text of seen) {
     expect(text).not.toContain("PLAINVALUE");
     expect(text).not.toContain("NEWPLAIN");
+  }
+});
+
+test("a webhook's address is a secret: no response carries it, and owners see its last four", async () => {
+  const on = keyed();
+  const address = "https://hooks.test/services/WEBHOOKPLAIN-5566";
+  const seen: string[] = [];
+  const put = await call("/api/labs/a/secrets/webhook", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: address },
+  });
+  expect(put.status).toBe(200);
+  seen.push(JSON.stringify(put.body));
+  expect(put.body.secrets).toEqual([
+    expect.objectContaining({ kind: "webhook", last4: "5566", url: null, setBy: "Ana" }),
+  ]);
+  for (const who of ["ana", "di", "cy"] as const) {
+    const read = await call("/api/labs/a/secrets", { on, cookie: await as(who) });
+    seen.push(JSON.stringify(read.body));
+  }
+  const bad = await call("/api/labs/a/secrets/webhook", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: "WEBHOOKPLAIN not an address" },
+  });
+  expect(bad.status).toBe(400);
+  seen.push(JSON.stringify(bad.body));
+  for (const text of seen) {
+    expect(text).not.toContain("WEBHOOKPLAIN");
+    expect(text).not.toContain("hooks.test");
   }
 });

@@ -62,13 +62,14 @@ export async function setSecret(
   }
   let url: string | null = request.url?.trim() || null;
   if (url === null && kind.startsWith("truman:")) url = defaults.trumanUrl || null;
-  if (kind === "webhook" || kind.startsWith("truman:")) {
+  if (kind === "webhook") {
+    // Anyone with the address can post to it, so the address is the secret and is sealed whole.
+    if (!isWebAddress(value))
+      throw new SecretProblem("A webhook is an address starting with https:// or http://.");
+    url = null;
+  } else if (kind.startsWith("truman:")) {
     if (url === null) {
-      throw new SecretProblem(
-        kind === "webhook"
-          ? "A webhook needs its address."
-          : "A grant needs the address of its Truman 3 server.",
-      );
+      throw new SecretProblem("A grant needs the address of its Truman 3 server.");
     }
   } else {
     url = null;

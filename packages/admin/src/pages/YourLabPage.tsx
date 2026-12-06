@@ -184,7 +184,7 @@ export function SecretsPanel({
     ...data.secrets.map((each) => each.kind).filter((kind) => kind.startsWith("truman:")),
   ];
   const kind = which === GRANT ? `truman:${study.trim()}` : which;
-  const wantsAddress = which === "webhook" || which === GRANT;
+  const wantsAddress = which === GRANT;
   return (
     <section aria-label="Keys and grants" className="mb-8">
       <h2 className="mb-2 text-lg font-semibold">Keys, grants and webhook</h2>
@@ -268,7 +268,7 @@ export function SecretsPanel({
               </label>
             )}
             <label>
-              {which === "webhook" ? "Token" : "Value"}
+              {which === "webhook" ? "Address" : "Value"}
               <input
                 type="password"
                 autoComplete="off"
@@ -280,10 +280,9 @@ export function SecretsPanel({
             </label>
             {wantsAddress && (
               <label>
-                Address
+                Server address
                 <input
                   type="url"
-                  required={which === "webhook"}
                   value={url}
                   onChange={(event) => setUrl(event.target.value)}
                   className={field}
