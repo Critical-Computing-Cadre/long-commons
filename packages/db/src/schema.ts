@@ -7,6 +7,8 @@ import {
   index,
   integer,
   json,
+  jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -158,6 +160,8 @@ export const labs = pgTable(
     status: text("status").notNull().default("approved"),
     /** What a lab said when it applied: its institution, a web page, what it wants to study. */
     application: json("application"),
+    /** What the host will pay for a lab's runs, in US dollars, for all time. Null is no limit. */
+    starterBudgetUsd: numeric("starter_budget_usd", { precision: 10, scale: 2 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [check("labs_status", sql`${table.status} in ('pending', 'approved', 'suspended')`)],
@@ -260,10 +264,24 @@ export const jobs = pgTable(
     reason: text("reason"),
     /** The last lines the command printed. */
     log: text("log").notNull().default(""),
+    /** What a launched run is waiting on: `stop` or `end`. */
+    ask: text("ask"),
+    askedBy: text("asked_by"),
+    askedWhy: text("asked_why"),
+    question: text("question"),
+    /** Flags for the run's next command. */
+    nextFlags: jsonb("next_flags").notNull().default(sql`'[]'::jsonb`),
+    /** When a runs worker took the job. Taking a launched run never fails it. */
+    takes: timestamp("takes", { withTimezone: true })
+      .array()
+      .notNull()
+      .default(sql`'{}'::timestamptz[]`),
+    note: text("note"),
   },
   (table) => [
-    check("jobs_kind", sql`${table.kind} in ('simulate', 'sweep')`),
-    check("jobs_state", sql`${table.state} in ('waiting', 'running', 'done', 'failed')`),
+    check("jobs_kind", sql`${table.kind} in ('simulate', 'sweep', 'launch')`),
+    check("jobs_state", sql`${table.state} in ('waiting', 'running', 'stopped', 'done', 'failed')`),
+    check("jobs_ask", sql`${table.ask} in ('stop', 'end')`),
     index("jobs_state_asked").on(table.state, table.askedAt),
   ],
 );
@@ -282,5 +300,46 @@ export const jobFiles = pgTable(
   (table) => [primaryKey({ columns: [table.job, table.path] })],
 );
 
+/**
+ * A key a lab keeps, sealed. `kind` is `anthropic`, `openai`, `webhook`, or `truman:<study>`. Only
+ * the last four characters are ever shown.
+ */
+export const labSecrets = pgTable(
+  "lab_secrets",
+  {
+    lab: text("lab").notNull(),
+    kind: text("kind").notNull(),
+    sealed: text("sealed").notNull(),
+    last4: text("last4").notNull(),
+    /** A webhook's address, or a Truman 3 grant's server. */
+    url: text("url"),
+    setBy: text("set_by").notNull(),
+    setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.lab, table.kind] })],
+);
+
+/** One model call the host paid for, so a lab's starter budget is one sum. */
+export const hostSpending = pgTable(
+  "host_spending",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    lab: text("lab").notNull(),
+    run: text("run").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    model: text("model").notNull(),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull(),
+  },
+  (table) => [index("host_spending_lab").on(table.lab)],
+);
+
 /** Every table that holds a lab's work, each under row-level security (ADR 29 and 30). */
-export const LAB_TABLES: string[] = [...RUN_TABLES, "uploads", "upload_files", "jobs", "job_files"];
+export const LAB_TABLES: string[] = [
+  ...RUN_TABLES,
+  "uploads",
+  "upload_files",
+  "jobs",
+  "job_files",
+  "lab_secrets",
+  "host_spending",
+];
