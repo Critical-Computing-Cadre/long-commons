@@ -15,6 +15,8 @@ export interface Model {
     answeredBy?: string;
     /** Why it stopped, in the provider's own word. */
     stopReason?: string | null;
+    /** Whose key paid for the call, when that was chosen for it (a launched run). */
+    paidBy?: "lab" | "host";
   }>;
 }
 
@@ -115,6 +117,7 @@ export function modelMind(model: Model, store: RunStore): Mind {
           output: answer.text,
           inputTokens: answer.inputTokens,
           outputTokens: answer.outputTokens,
+          ...(answer.paidBy ? { paidBy: answer.paidBy } : {}),
         });
         const move = readAnswer(answer.text);
         if (!move || move.done === true || typeof move.action !== "string") return;

@@ -73,6 +73,8 @@ export interface ModelCall {
   quotes?: string[];
   /** What made the call. A call from before this was recorded says so only in its prompt. */
   by?: "mind" | "coder" | "checker" | "translator" | "content";
+  /** Whose key paid, in a launched run: the lab's own, or the host's within its starter budget. */
+  paidBy?: "lab" | "host";
 }
 
 /** A proposal to change a resident's limits, in someone's words, and what came of it. */
