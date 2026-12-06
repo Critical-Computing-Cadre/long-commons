@@ -14,12 +14,12 @@ export type { Signoff };
 export const noGrant = (study: string) =>
   `This plan's study is ${study}. Add your lab's Truman grant for ${study} on Your lab.`;
 
-/** Why a launch is for a Truman plan only. */
+/** Why Launch won't take a plan on the fake platform. */
 export const fakePlatform = () =>
-  "Launch runs a plan's human worlds on a real platform. This plan is for the fake platform: Simulate runs it.";
+  "Launch is for a plan on Truman. This plan's platform is fake: use Simulate.";
 
-export const noContentModel =
-  "This plan checks every resident line, and names no model for it. Give residents.contentCheck a model in the plan.";
+export const noContentModel = () =>
+  "This plan checks residents' lines and names no model for it. Name one in the plan's residents.contentCheck.";
 
 const labRefusal = (lab: string, status: string | undefined) =>
   status === "pending"
@@ -53,7 +53,7 @@ export async function launchSignoff(
   if (!grant) refusals.push(noGrant(study));
 
   const asked = frozen.plan.residents.contentCheck;
-  if (asked && frozen.contentPolicy && !asked.model) refusals.push(noContentModel);
+  if (asked && frozen.contentPolicy && !asked.model) refusals.push(noContentModel());
 
   // No `onRefused`: that tells a running run's lab. A sign-off posts nothing.
   const payer = labPayer(conn, {

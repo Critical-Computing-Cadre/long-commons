@@ -117,7 +117,7 @@ test("a plan on the fake platform is refused first, with no human worlds second"
   const { frozen } = await frozenOf(files, "plan.yaml");
   const read = await signoff(frozen);
   expect(read.refusals.slice(0, 2)).toEqual([
-    "Launch runs a plan's human worlds on a real platform. This plan is for the fake platform: Simulate runs it.",
+    "Launch is for a plan on Truman. This plan's platform is fake: use Simulate.",
     "This plan has no human worlds. Give copies a human count.",
   ]);
 });
@@ -155,7 +155,7 @@ test("no grant, no key and no content model are each refused with their copy", a
       "This plan's study is commons. Add your lab's Truman grant for commons on Your lab.",
     );
     expect(read.refusals[1]).toBe(
-      "This plan checks every resident line, and names no model for it. Give residents.contentCheck a model in the plan.",
+      "This plan checks residents' lines and names no model for it. Name one in the plan's residents.contentCheck.",
     );
     expect(read.refusals.length).toBeGreaterThanOrEqual(3);
     expect(read.models.map((each) => each.paidBy)).toEqual([null, "host", "host"]);
@@ -250,7 +250,7 @@ test("confirming makes a launch job holding the run name; a taken name or a refu
     run: "pilot-2",
   });
   expect(refused.status).toBe(400);
-  expect(refused.body.error).toMatch(/^Launch runs a plan's human worlds on a real platform/);
+  expect(refused.body.error).toMatch(/^Launch is for a plan on Truman\./);
 });
 
 test("askJob refuses a launch with no run name", async () => {
