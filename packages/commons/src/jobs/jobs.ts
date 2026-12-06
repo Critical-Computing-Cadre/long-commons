@@ -2,7 +2,9 @@ import type { Connection, TransactionSql } from "@long-commons/db";
 import { platformRefusal } from "../admin/types.ts";
 import { databaseRuns, inLab } from "../place/database.ts";
 import { isRunName, runNameProblem } from "../place/open.ts";
-import { isId, isoTime, uploadOf } from "../uploads/index.ts";
+import { loadPlan } from "../plan/load.ts";
+import { isId, isoTime, uploadOf, withUpload } from "../uploads/index.ts";
+import { launchSignoff } from "./launch.ts";
 
 /** A job that can't be asked for: the person's to fix, shown as a 400. */
 export class JobRefused extends Error {}
@@ -55,7 +57,15 @@ export interface JobRequest {
   by: string;
   /** A hosted Long Commons limits a sweep's size. */
   hosted: boolean;
+  /** The host's keys and where its secrets are sealed, for a launch's checks. */
+  env?: Record<string, string | undefined>;
+  /** The machine's clock, for whether a launch's first batch is due already. */
+  now?: () => Date;
 }
+
+/** The plan at a path in an upload, loaded as the worker will load it. */
+export const planOf = (conn: Connection, lab: string, upload: string, path: string) =>
+  withUpload(conn, lab, upload, (dir) => loadPlan(`${dir}/${path}`, { within: dir }));
 
 const JOB_COLUMNS = `id, lab, upload, kind, path, run, by, state, attempts, reason, log,
   to_json(asked_at) #>> '{}' as asked_at, to_json(started_at) #>> '{}' as started_at,
@@ -129,7 +139,7 @@ export async function askJob(conn: Connection, lab: string, request: JobRequest)
   if (!upload) throw new JobRefused("There's no such upload.");
   const found = upload.checked.find((each) => each.path === path);
   if (!found) throw new JobRefused(`This upload has no plan or sweep at ${path}.`);
-  if (found.kind !== (kind === "simulate" ? "plan" : "sweep")) {
+  if (found.kind !== (kind === "sweep" ? "sweep" : "plan")) {
     throw new JobRefused(
       found.kind === "sweep"
         ? `${path} is a sweep, not a plan.`
@@ -139,7 +149,15 @@ export async function askJob(conn: Connection, lab: string, request: JobRequest)
   if (found.problems.length > 0) {
     throw new JobRefused(`${path} has problems. Fix them and upload again.`);
   }
-  if (found.platform !== "fake") {
+  if (kind === "launch") {
+    const signoff = await launchSignoff(conn, lab, await planOf(conn, lab, request.upload, path), {
+      env: request.env ?? {},
+      hosted: request.hosted,
+      now: (request.now ?? (() => new Date()))(),
+    });
+    const [first] = signoff.refusals;
+    if (first) throw new JobRefused(first);
+  } else if (found.platform !== "fake") {
     throw new JobRefused(platformRefusal(found.platform ?? "another platform"));
   }
   if (kind === "sweep" && request.hosted && found.worlds > HOSTED_SWEEP_WORLDS) {
@@ -148,9 +166,12 @@ export async function askJob(conn: Connection, lab: string, request: JobRequest)
     );
   }
   let run: string | null = null;
-  if (kind === "simulate") {
+  if (kind !== "sweep") {
     run = request.run?.trim() ?? "";
-    if (run === "") throw new JobRefused("A simulation needs a run name, such as norms-1.");
+    if (run === "")
+      throw new JobRefused(
+        `A ${kind === "launch" ? "launch" : "simulation"} needs a run name, such as norms-1.`,
+      );
     if (!isRunName(run)) throw new JobRefused(runNameProblem(run));
     if ((await databaseRuns(conn, lab)).includes(run)) throw new JobRefused(nameTaken(lab, run));
   }

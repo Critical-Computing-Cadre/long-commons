@@ -14,6 +14,7 @@ import type {
   PlanAnswer,
   ReviewQueue,
   RunSummary,
+  Signoff,
   UploadFile,
   UploadSummary,
 } from "@long-commons/commons/admin-types";
@@ -38,6 +39,7 @@ export type {
   ReviewItem,
   ReviewQueue,
   RunSummary,
+  Signoff,
   UploadFile,
   UploadSummary,
   WorldDay,
@@ -141,6 +143,10 @@ export const api = {
   upload: (id: string) => call<UploadSummary>(`${prefix}/uploads/${encodeURIComponent(id)}`),
   sendUpload: (name: string, files: UploadFile[]) =>
     call<UploadSummary>(`${prefix}/uploads`, send("POST", { name, files })),
+  signoff: (id: string, path: string) =>
+    call<Signoff>(
+      `${prefix}/uploads/${encodeURIComponent(id)}/launch?path=${encodeURIComponent(path)}`,
+    ),
   askJob: (request: JobAsk) => call<Job>(`${prefix}/jobs`, send("POST", request)),
   jobs: () => call<Job[]>(`${prefix}/jobs`),
   job: (id: string) => call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}`),

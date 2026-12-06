@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -16,6 +17,7 @@ import type {
   PlanAnswer,
   ReviewItem,
   RunSummary,
+  Signoff,
   UploadSummary,
 } from "./api.ts";
 import { type LabSecrets, reviewerName, setSignedIn } from "./api.ts";
@@ -32,7 +34,7 @@ import { PlanReport } from "./pages/PlanPage.tsx";
 import { ReviewList } from "./pages/ReviewPage.tsx";
 import { RunsTable, runsAbout } from "./pages/RunsPage.tsx";
 import { SignInForm } from "./pages/SignInPage.tsx";
-import { shownRun, UploadReport } from "./pages/UploadPage.tsx";
+import { LaunchSignoff, shownRun, UploadReport } from "./pages/UploadPage.tsx";
 import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
 import { MemberTable, SecretsPanel } from "./pages/YourLabPage.tsx";
@@ -598,14 +600,16 @@ test('the uploads list shows each plan\'s version or "has problems"', async () =
 
 test("an upload's page shows Simulate beside a plan with no problems, and Sweep beside a sweep, for an editor", async () => {
   const editor = seen(await render(<UploadReport upload={UPLOAD} runs={[RUN]} canRun />));
-  expect(editor.match(/Simulate/g)?.length).toBe(1);
+  const button = await render(<UploadReport upload={UPLOAD} runs={[RUN]} canRun />);
+  expect(button.match(/>Simulate<\/button>/g)?.length).toBe(1);
   expect(editor).toContain("Sweep");
   expect(editor).toContain("64 worlds");
   expect(editor).toContain("rules: missing.yaml is gone");
   const html = await render(<UploadReport upload={UPLOAD} runs={[RUN]} canRun />);
   expect(html).toContain('value="norms-tipping-1"');
   const viewer = seen(await render(<UploadReport upload={UPLOAD} runs={[]} canRun={false} />));
-  expect(viewer).not.toContain("Simulate");
+  expect(viewer).not.toContain("Simulate</button>");
+  expect(viewer).not.toMatch(/Simulate(?! runs)/);
   expect(viewer).not.toMatch(/\bSweep\b(?! file)/);
 });
 
@@ -613,9 +617,87 @@ test("a plan for another platform shows why it can't run here, without a Simulat
   const only = { ...UPLOAD, checked: [CHECKED({ path: "pilot.yaml", platform: "truman3" })] };
   const text = seen(await render(<UploadReport upload={only} runs={[]} canRun />));
   expect(text).toContain(
-    "Jobs here run on the fake platform. This plan is for truman3, which starts from the app in part 3b.",
+    "Simulate runs on the fake platform. This plan is for truman3: Launch runs its human worlds.",
   );
-  expect(text).not.toContain("Simulate");
+  const html = await render(<UploadReport upload={only} runs={[]} canRun />);
+  expect(html).not.toContain(">Simulate</button>");
+});
+
+const HUMAN_ROW = {
+  key: "few-h1",
+  arm: "few",
+  mode: "human",
+  standIns: 0,
+  residents: 1,
+  values: {},
+  batch: 1,
+  opensAt: "2027-06-01T15:00:00.000Z",
+  closesAt: "2027-06-04T15:00:00.000Z",
+};
+
+const PILOT = {
+  ...UPLOAD,
+  checked: [CHECKED({ path: "pilot.yaml", platform: "truman3", rows: [HUMAN_ROW] })],
+};
+
+const SIGNOFF = (over: Partial<Signoff> = {}): Signoff => ({
+  rows: [HUMAN_ROW],
+  batches: [{ batch: 1, opensAt: "2027-06-01T15:00:00.000Z" }],
+  warnings: ["residents write in live or human worlds with no budget: nothing stops their spend."],
+  models: [
+    { role: "residents", name: "claude-resident", paidBy: "lab" },
+    { role: "checker", name: "checker-placeholder", paidBy: "host" },
+    { role: "coder", name: "coder-placeholder", paidBy: null },
+  ],
+  grant: { study: "commons", url: "https://truman.test", last4: "6789" },
+  refusals: [],
+  ...over,
+});
+
+test("Launch shows the table and the models, and an owner confirms", async () => {
+  const owner = await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UploadReport upload={PILOT} runs={[]} canRun mayLaunch />
+    </QueryClientProvider>,
+  );
+  expect(owner).toContain(">Launch</button>");
+  const html = await render(<LaunchSignoff signoff={SIGNOFF()} suggested="pilot-1" />);
+  const text = seen(html);
+  expect(text).toContain("few-h1");
+  expect(text).toContain("Batch 1 opens at 2027-06-01T15:00:00.000Z.");
+  expect(text).toContain("nothing stops their spend.");
+  expect(text).toContain("Residents: claude-resident , paid by your lab's key");
+  expect(text).toContain("Checker: checker-placeholder , paid by the host's key");
+  expect(text).toContain("Coder: coder-placeholder , no key pays for it");
+  expect(text).toContain("Truman grant for commons, ending 6789 , at https://truman.test .");
+  expect(html).toContain('value="pilot-1"');
+  expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Confirm launch/);
+  expect(text).toContain("Confirm launch");
+});
+
+test("a sign-off with refusals lists them and can't be confirmed", async () => {
+  const html = await render(
+    <LaunchSignoff
+      signoff={SIGNOFF({
+        grant: null,
+        refusals: [
+          "This plan's study is commons. Add your lab's Truman grant for commons on Your lab.",
+        ],
+      })}
+      suggested="pilot-1"
+    />,
+  );
+  expect(seen(html)).toContain("Add your lab's Truman grant for commons on Your lab.");
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Confirm launch/);
+});
+
+test("an editor sees no Launch", async () => {
+  const editor = await render(<UploadReport upload={PILOT} runs={[]} canRun />);
+  expect(editor).not.toContain(">Launch</button>");
+  const viewer = await render(
+    <UploadReport upload={PILOT} runs={[]} canRun={false} mayLaunch={false} />,
+  );
+  expect(viewer).not.toContain(">Launch</button>");
 });
 
 test("the jobs list shows each job's state and reason", async () => {

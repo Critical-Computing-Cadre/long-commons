@@ -48,7 +48,7 @@ import { controlProblem, pricesMissing } from "./worlds/checks.ts";
 import { type ControlChange, changeControls } from "./worlds/controls.ts";
 import { runLive } from "./worlds/live.ts";
 import { type Minds, RunStopped, readRecord, runLine } from "./worlds/manager.ts";
-import { prepareRun, resumeRun, startRun, Unsure } from "./worlds/runner.ts";
+import { NO_HUMAN_WORLDS, prepareRun, resumeRun, startRun, Unsure } from "./worlds/runner.ts";
 import { hasState, readState, saveState } from "./worlds/state.ts";
 import {
   alert,
@@ -812,9 +812,7 @@ async function launch(
   if (!flags.out) throw new Stop("launch needs --out <dir>, a folder to write the run to.");
   const frozen = await loadPlan(planPath);
   const rows = table(frozen).filter((row) => row.mode === "human");
-  if (rows.length === 0) {
-    throw new Stop("This plan has no human worlds. Give copies a human count.");
-  }
+  if (rows.length === 0) throw new Stop(NO_HUMAN_WORLDS);
   for (const warning of warnings(frozen)) io.out(`warning: ${warning}`);
   io.out(formatTable(rows));
   if (!flags.yes) {

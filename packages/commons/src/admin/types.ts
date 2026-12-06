@@ -99,6 +99,8 @@ export interface PlanAnswer {
     standIns: number;
     residents: number;
     values: Record<string, string>;
+    /** A human world's batch, from 1. */
+    batch?: number;
     opensAt: string;
     closesAt: string;
   }[];
@@ -252,12 +254,12 @@ export interface Job {
   id: string;
   lab: string;
   upload: string;
-  kind: "simulate" | "sweep";
+  kind: "simulate" | "sweep" | "launch";
   path: string;
   run: string | null;
   by: string;
   askedAt: string;
-  state: "waiting" | "running" | "done" | "failed";
+  state: "waiting" | "running" | "stopped" | "done" | "failed";
   attempts: number;
   startedAt: string | null;
   finishedAt: string | null;
@@ -269,7 +271,7 @@ export interface Job {
 /** What the app sends to ask for a job. */
 export interface JobAsk {
   upload: string;
-  kind: "simulate" | "sweep";
+  kind: "simulate" | "sweep" | "launch";
   path: string;
   run?: string;
 }
@@ -286,6 +288,24 @@ export interface ExportFile {
   text: string;
 }
 
-/** Why a plan for another platform isn't run as a job: the API and the app say it alike. */
+/** Why Simulate won't run a plan for another platform: the API and the app say it alike. */
 export const platformRefusal = (platform: string) =>
-  `Jobs here run on the fake platform. This plan is for ${platform}, which starts from the app in part 3b.`;
+  `Simulate runs on the fake platform. This plan is for ${platform}: Launch runs its human worlds.`;
+
+/** What an owner reads before Launch makes a job: all that would be started, and what would stop it. */
+export interface Signoff {
+  /** The human worlds of the plan's table. */
+  rows: Checked["rows"];
+  batches: { batch: number; opensAt: string }[];
+  warnings: string[];
+  /** Each model the run calls, and whose key pays for it (null when none would). */
+  models: {
+    role: "residents" | "content" | "checker" | "coder";
+    name: string;
+    paidBy: "lab" | "host" | null;
+  }[];
+  /** The Truman grant it will use: never its value. */
+  grant: { study: string; url: string; last4: string } | null;
+  /** Everything that would refuse the launch, in order. Empty when it can go. */
+  refusals: string[];
+}

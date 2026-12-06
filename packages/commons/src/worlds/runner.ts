@@ -668,6 +668,24 @@ export async function runWorlds(opts: RunnerOptions): Promise<RunnerResult> {
   };
 }
 
+/** What `launch` says of a plan with nothing for people to join. */
+export const NO_HUMAN_WORLDS = "This plan has no human worlds. Give copies a human count.";
+
+/** What a launch says when its first batch was due to open before it could be made. */
+export const firstBatchPassed = (opensAt: string) =>
+  `The first batch was due to open at ${opensAt}, which has passed. Give the plan a later start.`;
+
+/**
+ * Why a plan's human worlds can't be launched now, or null: it has none, or its first batch was
+ * due to open already. `launch` and the app's Launch say it in the same words.
+ */
+export function launchRefusal(frozen: FrozenPlan, now: Date): string | null {
+  if (rowsFor(frozen, "human").length === 0) return NO_HUMAN_WORLDS;
+  const first = newState(frozen, "human", now).batches[0];
+  if (first && Date.parse(first.opensAt) <= now.getTime()) return firstBatchPassed(first.opensAt);
+  return null;
+}
+
 /**
  * Readies a run in a folder that holds none: its plan and its first state, with nothing made. A
  * human run whose first batch was due to open already is refused.
@@ -693,9 +711,7 @@ export async function prepareRun(opts: {
   if (opts.flags) state.flags = opts.flags;
   const first = state.batches[0];
   if (mode === "human" && first && Date.parse(first.opensAt) <= now.getTime()) {
-    throw new Error(
-      `The first batch was due to open at ${first.opensAt}, which has passed. Give the plan a later start.`,
-    );
+    throw new Error(firstBatchPassed(first.opensAt));
   }
   await saveState(place, state);
   await place.save(opts.store);

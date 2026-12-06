@@ -10,6 +10,7 @@ import { withUpload } from "../uploads/index.ts";
 import type { Prices } from "../worlds/spend.ts";
 import { alert, NEEDS_A_PERSON } from "../worlds/status.ts";
 import { type Job, jobIn } from "./jobs.ts";
+import { noGrant } from "./launch.ts";
 import { LOG_LINES, type RunCommand, WORKER_FAILED } from "./worker.ts";
 
 /** How long the runs worker waits before it looks for a launched run again. */
@@ -38,9 +39,6 @@ export const MAX_RUNS_PROBLEM = "COMMONS_MAX_RUNS is a whole number of runs, fro
 
 export const TOO_MANY_TAKES =
   "This run was started 3 times in an hour without saving, so it waits for you. Carry on when the cause is fixed.";
-
-const noGrant = (study: string) =>
-  `This plan's study is ${study}. Add your lab's Truman grant for ${study} on Your lab.`;
 
 /**
  * The command a held run is given, as a person would type it: `launch` the first time, with the

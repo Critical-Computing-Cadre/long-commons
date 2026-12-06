@@ -141,7 +141,7 @@ test("asking for a refused job answers 400 with the refusal", async () => {
   });
   expect([asked.status, asked.body.error]).toEqual([
     400,
-    "Jobs here run on the fake platform. This plan is for truman3, which starts from the app in part 3b.",
+    "Simulate runs on the fake platform. This plan is for truman3: Launch runs its human worlds.",
   ]);
 });
 

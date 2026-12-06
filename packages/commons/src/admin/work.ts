@@ -2,7 +2,15 @@ import type { Connection } from "@long-commons/db";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { askJob, JobRefused, jobFilesOf, jobOf, jobsOf } from "../jobs/index.ts";
+import {
+  askJob,
+  JobRefused,
+  jobFilesOf,
+  jobOf,
+  jobsOf,
+  launchSignoff,
+  planOf,
+} from "../jobs/index.ts";
 import type { Job } from "../jobs/jobs.ts";
 import { saveUpload, UploadProblem, uploadOf, uploadsOf } from "../uploads/index.ts";
 import type { AdminEnv } from "./signin.ts";
@@ -17,7 +25,7 @@ const Upload = z.strictObject({
 
 const Ask = z.strictObject({
   upload: z.string().max(100),
-  kind: z.enum(["simulate", "sweep"]),
+  kind: z.enum(["simulate", "sweep", "launch"]),
   path: z.string().max(500),
   run: z.string().max(200).optional(),
 });
@@ -29,7 +37,11 @@ const listed = ({ log: _log, ...job }: Job) => job;
  * A lab's uploads and jobs, under `/api/labs/:lab`, over the database only (ADR 30). Anyone in the
  * lab reads them; an editor or an owner of an approved lab uploads and asks for jobs.
  */
-export function workRoutes(conn: Connection, hosted: boolean): Hono<AdminEnv> {
+export function workRoutes(
+  conn: Connection,
+  hosted: boolean,
+  env: Record<string, string | undefined> = {},
+): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
   app.notFound((c) => c.json({ error: "Not found." }, 404));
   const lab = (c: Context<AdminEnv>) => c.get("membership").slug;
@@ -43,6 +55,22 @@ export function workRoutes(conn: Connection, hosted: boolean): Hono<AdminEnv> {
   app.get("/uploads/:id", async (c) => {
     const found = await uploadOf(conn, lab(c), c.req.param("id"));
     return found ? c.json(found) : notFound(c);
+  });
+
+  /** What an owner reads before Launch: the plan's human worlds, who pays, and what would refuse. */
+  app.get("/uploads/:id/launch", async (c) => {
+    if (c.get("membership").role !== "owner") {
+      return c.json({ error: "Only a lab's owners launch a plan." }, 403);
+    }
+    const path = c.req.query("path") ?? "";
+    const found = await uploadOf(conn, lab(c), c.req.param("id"));
+    const plan = found?.checked.find((each) => each.path === path && each.kind === "plan");
+    if (!found || !plan) return notFound(c);
+    if (plan.problems.length > 0) {
+      return c.json({ error: `${path} has problems. Fix them and upload again.` }, 400);
+    }
+    const frozen = await planOf(conn, lab(c), found.id, path);
+    return c.json(await launchSignoff(conn, lab(c), frozen, { env, hosted, now: new Date() }));
   });
 
   app.post(
@@ -81,12 +109,16 @@ export function workRoutes(conn: Connection, hosted: boolean): Hono<AdminEnv> {
       return c.json({ error: "A job is a simulate or a sweep of a file in an upload." }, 400);
     }
     const { run, ...rest } = parsed.data;
+    if (rest.kind === "launch" && c.get("membership").role !== "owner") {
+      return c.json({ error: "Only a lab's owners launch a plan." }, 403);
+    }
     try {
       const job = await askJob(conn, lab(c), {
         ...rest,
         ...(run === undefined ? {} : { run }),
         by: by(c),
         hosted,
+        env,
       });
       return c.json(listed(job));
     } catch (error) {

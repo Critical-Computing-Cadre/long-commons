@@ -59,7 +59,7 @@ test("asking for a simulation of plan.yaml makes a waiting job", async () => {
 
 test("each refusal says why", async () => {
   expect(await refusal({ kind: "simulate", path: "pilot.yaml", run: "p-1" })).toBe(
-    "Jobs here run on the fake platform. This plan is for truman3, which starts from the app in part 3b.",
+    "Simulate runs on the fake platform. This plan is for truman3: Launch runs its human worlds.",
   );
   expect(await refusal({ kind: "simulate", path: "nothing.yaml", run: "p-1" })).toBe(
     "This upload has no plan or sweep at nothing.yaml.",

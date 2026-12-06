@@ -351,8 +351,8 @@ export function createAdminApp(opts: {
   });
   lab.route("/", runRoutes(now));
   lab.route("/", memberRoutes(conn));
-  lab.route("/", workRoutes(conn, hosted));
   const env = opts.database.env ?? process.env;
+  lab.route("/", workRoutes(conn, hosted, env));
   lab.route("/", secretRoutes(conn, sealer(env), env.COMMONS_TRUMAN_URL || null));
   app.route("/api/labs/:lab", lab);
   return app;
