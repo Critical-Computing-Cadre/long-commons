@@ -177,6 +177,25 @@ export interface Member {
   role: "owner" | "editor" | "viewer";
 }
 
+/**
+ * One of a lab's keys, grants or its webhook, as the page shows it: set, and to owners only, the
+ * last four characters of it, who set it, and when. Never its value.
+ */
+export interface LabSecret {
+  /** `anthropic`, `openai`, `webhook`, or `truman:<study>`. */
+  kind: string;
+  last4?: string;
+  url?: string | null;
+  setBy?: string;
+  setAt?: string;
+}
+
+export interface LabSecrets {
+  /** False when the server has no COMMONS_SECRET_KEY, so it can't keep a key. */
+  canKeep: boolean;
+  secrets: LabSecret[];
+}
+
 /** A lab on the operator's page: what it said when it applied, its owners, and counts only. */
 export interface OperatorLab {
   slug: string;

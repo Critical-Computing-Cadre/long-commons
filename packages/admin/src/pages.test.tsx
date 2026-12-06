@@ -18,7 +18,7 @@ import type {
   RunSummary,
   UploadSummary,
 } from "./api.ts";
-import { reviewerName, setSignedIn } from "./api.ts";
+import { type LabSecrets, reviewerName, setSignedIn } from "./api.ts";
 import { CsvTable, parseCsv } from "./components/CsvTable.tsx";
 import { ControlStep, LiveRun } from "./components/Live.tsx";
 import { SessionContext } from "./components/Session.tsx";
@@ -35,7 +35,7 @@ import { SignInForm } from "./pages/SignInPage.tsx";
 import { shownRun, UploadReport } from "./pages/UploadPage.tsx";
 import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
-import { MemberTable } from "./pages/YourLabPage.tsx";
+import { MemberTable, SecretsPanel } from "./pages/YourLabPage.tsx";
 
 /** Renders a page's part inside a router, so its links work, and returns the HTML. */
 async function render(element: ReactNode): Promise<string> {
@@ -424,6 +424,62 @@ test("Your lab lists members with roles, and shows a new password once, in the a
   expect(seen(await table(null))).not.toContain("pw-shown-once");
   expect(seen(await table({ email: "ana@a.org", password: null }))).toContain(
     "already had an account",
+  );
+});
+
+test("Your lab shows each key and grant as set or not, and the form only to an owner", async () => {
+  const data: LabSecrets = {
+    canKeep: true,
+    secrets: [
+      {
+        kind: "anthropic",
+        last4: "1234",
+        url: null,
+        setBy: "Ana",
+        setAt: "2026-12-01T10:00:00.000Z",
+      },
+      {
+        kind: "truman:norms",
+        last4: "abcd",
+        url: "https://truman.test",
+        setBy: "Ana",
+        setAt: "2026-12-02T10:00:00.000Z",
+      },
+    ],
+  };
+  const panel = (shown: LabSecrets, owner: boolean) =>
+    render(
+      <SecretsPanel
+        data={shown}
+        owner={owner}
+        error={null}
+        busy={false}
+        onSet={() => {}}
+        onClear={() => {}}
+      />,
+    );
+  const owners = seen(await panel(data, true));
+  expect(owners).toContain("Anthropic key");
+  expect(owners).toMatch(/Anthropic key Set/);
+  expect(owners).toMatch(/OpenAI key Not set/);
+  expect(owners).toMatch(/Alert webhook Not set/);
+  expect(owners).toContain("Truman 3 grant: norms");
+  expect(owners).toContain("ends 1234");
+  expect(owners).toContain("set by Ana on 2026-12-01");
+  expect(owners).toContain("Save");
+  const editors = seen(
+    await panel(
+      { canKeep: true, secrets: [{ kind: "anthropic" }, { kind: "truman:norms" }] },
+      false,
+    ),
+  );
+  expect(editors).toMatch(/Anthropic key Set/);
+  expect(editors).toMatch(/OpenAI key Not set/);
+  expect(editors).not.toContain("ends ");
+  expect(editors).not.toContain("Save");
+  expect(editors).not.toContain("Clear");
+  expect(seen(await panel({ canKeep: false, secrets: [] }, true))).toContain(
+    "The server needs COMMONS_SECRET_KEY to keep keys. Ask whoever runs it.",
   );
 });
 

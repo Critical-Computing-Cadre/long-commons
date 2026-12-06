@@ -11,12 +11,14 @@ import { folderShelf, inside, type RunShelf } from "../place/shelf.ts";
 import { loadPlan, PlanProblems } from "../plan/load.ts";
 import { table } from "../plan/table.ts";
 import { warnings } from "../plan/warnings.ts";
+import { sealer } from "../secrets/index.ts";
 import { controlProblem } from "../worlds/checks.ts";
 import { changeControls } from "../worlds/controls.ts";
 import { hasState, readState } from "../worlds/state.ts";
 import { liveView } from "./live.ts";
 import { memberRoutes } from "./members.ts";
 import { decide, reviewQueue } from "./review.ts";
+import { secretRoutes } from "./secrets.ts";
 import { type AdminEnv, accountOf, signInRoutes } from "./signin.ts";
 import type { ExportFile, Measure, RunSummary } from "./types.ts";
 import { lineView, mandateHistory, runSummary } from "./views.ts";
@@ -271,7 +273,12 @@ export function createAdminApp(opts: {
    */
   hosts?: () => string[];
   /** Runs in the database, behind sign-in. `hosted` lets labs apply, and is behind HTTPS. */
-  database?: { conn: Connection; hosted: boolean };
+  database?: {
+    conn: Connection;
+    hosted: boolean;
+    /** Where COMMONS_SECRET_KEY and COMMONS_TRUMAN_URL are read: the process's, unless said. */
+    env?: Record<string, string | undefined>;
+  };
 }): Hono<AdminEnv> {
   const { root } = opts;
   const now = opts.now ?? (() => new Date());
@@ -345,6 +352,8 @@ export function createAdminApp(opts: {
   lab.route("/", runRoutes(now));
   lab.route("/", memberRoutes(conn));
   lab.route("/", workRoutes(conn, hosted));
+  const env = opts.database.env ?? process.env;
+  lab.route("/", secretRoutes(conn, sealer(env), env.COMMONS_TRUMAN_URL || null));
   app.route("/api/labs/:lab", lab);
   return app;
 }

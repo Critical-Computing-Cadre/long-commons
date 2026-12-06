@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,7 +79,8 @@ afterAll(async () => {
 // biome-ignore lint/suspicious/noExplicitAny: the tests read the API's JSON loosely.
 type Json = any;
 
-const appFor = (hosted = false) => createAdminApp({ root, database: { conn, hosted } });
+const appFor = (hosted = false, env: Record<string, string | undefined> = {}) =>
+  createAdminApp({ root, database: { conn, hosted, env } });
 /** The app most tests use, made once the database is there. */
 let shared: ReturnType<typeof appFor> | null = null;
 const app = () => {
@@ -507,4 +509,125 @@ test("the operator's labs show uploads and jobs waiting, running and failed toda
     jobsWaiting: 0,
   });
   expect(JSON.stringify(listed.body)).not.toContain(MARK);
+});
+
+const PLAIN_KEY = "sk-ant-PLAINVALUE-7788";
+const keyed = () =>
+  appFor(false, {
+    COMMONS_SECRET_KEY: randomBytes(32).toString("base64"),
+    COMMONS_TRUMAN_URL: "https://truman.test",
+  });
+
+test("an editor sees which secrets are set, and no last four", async () => {
+  const on = keyed();
+  const put = await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: PLAIN_KEY },
+  });
+  expect(put.status).toBe(200);
+  expect(put.body.secrets).toEqual([
+    expect.objectContaining({ kind: "anthropic", last4: "7788", setBy: "Ana" }),
+  ]);
+  const editor = await call("/api/labs/a/secrets", { on, cookie: await as("di") });
+  expect(editor.status).toBe(200);
+  expect(editor.body).toEqual({ canKeep: true, secrets: [{ kind: "anthropic" }] });
+  expect((await call("/api/labs/a/secrets", { on, cookie: await as("cy") })).status).toBe(200);
+  expect((await call("/api/labs/b/secrets", { on, cookie: await as("ana") })).status).toBe(404);
+  const owner = await call("/api/labs/a/secrets", { on, cookie: await as("ana") });
+  expect(owner.body.secrets[0].last4).toBe("7788");
+});
+
+test("an editor can't set one (403)", async () => {
+  const on = keyed();
+  for (const who of ["di", "cy"] as const) {
+    const put = await call("/api/labs/a/secrets/openai", {
+      on,
+      method: "PUT",
+      cookie: await as(who),
+      body: { value: "sk-openai-12345678" },
+    });
+    expect(put.status).toBe(403);
+    const del = await call("/api/labs/a/secrets/anthropic", {
+      on,
+      method: "DELETE",
+      cookie: await as(who),
+      body: {},
+    });
+    expect(del.status).toBe(403);
+  }
+  const still = await call("/api/labs/a/secrets", { on, cookie: await as("ana") });
+  expect(still.body.secrets.map((each: { kind: string }) => each.kind)).toEqual(["anthropic"]);
+});
+
+test("without COMMONS_SECRET_KEY setting a secret is refused", async () => {
+  const put = await call("/api/labs/a/secrets/openai", {
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: "sk-openai-12345678" },
+  });
+  expect(put.status).toBe(503);
+  expect(put.body.error).toBe(
+    "The server needs COMMONS_SECRET_KEY to keep keys. Ask whoever runs it.",
+  );
+  const read = await call("/api/labs/a/secrets", { cookie: await as("ana") });
+  expect(read.body.canKeep).toBe(false);
+});
+
+test("an owner sets a grant, with the server's address by default, and clears it; a bad key is a 400", async () => {
+  const on = keyed();
+  const cookie = await as("ana");
+  const grant = await call(`/api/labs/a/secrets/${encodeURIComponent("truman:norms")}`, {
+    on,
+    method: "PUT",
+    cookie,
+    body: { value: "grant-abcdef" },
+  });
+  expect(grant.status).toBe(200);
+  expect(grant.body.secrets).toContainEqual(
+    expect.objectContaining({ kind: "truman:norms", url: "https://truman.test" }),
+  );
+  const bad = await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie,
+    body: { value: "not-an-anthropic-key" },
+  });
+  expect(bad.status).toBe(400);
+  expect(bad.body.error).toBe("An Anthropic key starts with sk-ant-.");
+  const gone = await call(`/api/labs/a/secrets/${encodeURIComponent("truman:norms")}`, {
+    on,
+    method: "DELETE",
+    cookie,
+    body: {},
+  });
+  expect(gone.body.secrets.map((each: { kind: string }) => each.kind)).toEqual(["anthropic"]);
+});
+
+test("no response of the API carries a secret's value", async () => {
+  const on = keyed();
+  const seen: string[] = [];
+  for (const who of ["ana", "di", "cy"] as const) {
+    const cookie = await as(who);
+    for (const path of [
+      "/api/labs/a/secrets",
+      "/api/labs/a/members",
+      "/api/labs/a/runs",
+      "/api/me",
+    ]) {
+      seen.push(JSON.stringify((await call(path, { on, cookie })).body));
+    }
+  }
+  const put = await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: "sk-ant-NEWPLAIN-4321" },
+  });
+  seen.push(JSON.stringify(put.body), JSON.stringify(put.body));
+  for (const text of seen) {
+    expect(text).not.toContain("PLAINVALUE");
+    expect(text).not.toContain("NEWPLAIN");
+  }
 });

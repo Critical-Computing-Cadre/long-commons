@@ -3,6 +3,7 @@ import type {
   ExportFile,
   Job,
   JobAsk,
+  LabSecrets,
   LineRow,
   LiveView,
   MandateVersion,
@@ -24,6 +25,8 @@ export type {
   ExportFile,
   Job,
   JobAsk,
+  LabSecret,
+  LabSecrets,
   LineRow,
   LiveView,
   MandateVersion,
@@ -97,6 +100,11 @@ export const api = {
     person: string;
     password: string;
   }) => call<Me>("/api/apply", send("POST", application)),
+  secrets: () => call<LabSecrets>(`${prefix}/secrets`),
+  setSecret: (kind: string, body: { value: string; url?: string }) =>
+    call<LabSecrets>(`${prefix}/secrets/${encodeURIComponent(kind)}`, send("PUT", body)),
+  clearSecret: (kind: string) =>
+    call<LabSecrets>(`${prefix}/secrets/${encodeURIComponent(kind)}`, send("DELETE", {})),
   members: () => call<Member[]>(`${prefix}/members`),
   addMember: (member: { email: string; person: string; role: Member["role"] }) =>
     call<{ password: string | null; members: Member[] }>(`${prefix}/members`, send("POST", member)),
