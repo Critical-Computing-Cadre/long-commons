@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { type Io, runCommand } from "../cli.ts";
 import { closePlaces } from "../place/open.ts";
 import { sealer, setSecret } from "../secrets/index.ts";
-import { jobOf } from "./jobs.ts";
+import { answer, askEnd, askStop, jobOf } from "./jobs.ts";
 import { runRuns, TOO_MANY_TAKES } from "./runs.ts";
 import { jobsDatabase, smallNorms } from "./testing.ts";
 import { workOne } from "./worker.ts";
@@ -249,6 +249,58 @@ test("Stop ends the command's signal, and the job is stopped with who and why", 
     expect([job.reason, job.ask]).toEqual(["Stopped by Ada: a pause", null]);
     expect(await lockFree(id)).toBe(true);
   } finally {
+    await w.stop();
+  }
+});
+
+test("who stopped a run, why and when stays in its log after the worker saves and the run carries on", async () => {
+  const id = await launchJob("stoplog-1");
+  const { calls, command } = stub();
+  const w = worker(command);
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    calls[0]?.io.out("a line the run wrote");
+    await askStop(db.conn, "a", id, { by: "Di", why: "Looks wrong" });
+    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await answer(db.conn, "a", id, { by: "Di", carryOn: true });
+    const { log, reason } = await reread(id);
+    expect(reason).toBeNull();
+    expect(log).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z Di stopped the run: Looks wrong$/m);
+    expect(log).toContain("a line the run wrote");
+    expect(log).toMatch(/Z Di chose to carry on\.$/m);
+  } finally {
+    await w.stop();
+  }
+});
+
+test("an End asked while a Stop is pending isn't dropped: the job is ended through end", async () => {
+  const id = await launchJob("stopend-1");
+  await db.owner.sql`insert into runs (lab, name, plan) values ('a', 'stopend-1', '{}')`;
+  const calls: string[][] = [];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const command = (argv: string[], io: Io) =>
+    new Promise<number>((resolve) => {
+      calls.push(argv);
+      if (argv[0] === "end" || argv[0] === "status") return resolve(0);
+      io.signal?.addEventListener("abort", () => void gate.then(() => resolve(1)), { once: true });
+    });
+  const w = worker(command);
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    await askStop(db.conn, "a", id, { by: "Di", why: "pause" });
+    await expect.poll(async () => (await reread(id)).askedBy).toBe("Di");
+    // The worker has read the stop and holds the run's turn.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await askEnd(db.conn, "a", id, { by: "Ana", why: "over", name: "stopend-1" });
+    release();
+    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    expect(calls.map((argv) => argv[0])).toContain("end");
+    expect((await reread(id)).reason).toBe("Ended by Ana: over");
+  } finally {
+    release();
     await w.stop();
   }
 });

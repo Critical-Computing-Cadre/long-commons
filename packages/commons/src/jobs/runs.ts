@@ -153,7 +153,8 @@ async function holdRun(
   const job = await inLab(conn, lab, (tx) => jobIn(tx, lab, id));
   if (!job) throw new Error(`job ${id} isn't in ${lab}`);
   const run = job.run ?? "";
-  const lines = job.log === "" ? [] : job.log.split("\n");
+  // Only the lines this take adds: the row's log also holds what people wrote to it.
+  const fresh: string[] = [];
   // Every secret the run can see, so none is ever kept in its log.
   const secrets = new Set<string>(
     [env.ANTHROPIC_API_KEY, env.OPENAI_API_KEY, env.COMMONS_SECRET_KEY].filter(
@@ -170,17 +171,32 @@ async function holdRun(
   let lastError: string | null = null;
   let logChanged = false;
   const keep = (text: string) => {
-    for (const line of text.split("\n")) lines.push(hide(line));
-    if (lines.length > LOG_LINES) lines.splice(0, lines.length - LOG_LINES);
+    for (const line of text.split("\n")) fresh.push(hide(line));
     logChanged = true;
   };
+  /** Adds the new lines to the row's log, in SQL, so a line a person's Stop wrote there stays. */
   const saveLog = async () => {
     logChanged = false;
-    await inLab(
-      conn,
-      lab,
-      (tx) => tx`update jobs set log = ${lines.join("\n")} where lab = ${lab} and id = ${id}`,
-    );
+    const added = fresh.splice(0);
+    if (added.length === 0) return;
+    const text = added.join("\n");
+    try {
+      await inLab(conn, lab, async (tx) => {
+        await tx`
+          update jobs set log = case when log = '' then ${text} else log || E'\n' || ${text} end
+          where lab = ${lab} and id = ${id}`;
+        await tx`
+          update jobs set log = array_to_string(
+            (string_to_array(log, E'\n'))[cardinality(string_to_array(log, E'\n')) - ${LOG_LINES} + 1:],
+            E'\n')
+          where lab = ${lab} and id = ${id}
+            and cardinality(string_to_array(log, E'\n')) > ${LOG_LINES}`;
+      });
+    } catch (error) {
+      fresh.unshift(...added);
+      logChanged = true;
+      throw error;
+    }
   };
 
   if (job.ask === "stop")
@@ -351,7 +367,7 @@ async function holdRun(
     for (const timer of timers) clearInterval(timer);
     shutdown.removeEventListener("abort", onShutdown);
     await runConn.close();
-    if (logChanged || lines.length > 0) await saveLog().catch(() => {});
+    if (logChanged || fresh.length > 0) await saveLog().catch(() => {});
   }
 }
 
@@ -359,14 +375,18 @@ async function holdRun(
 async function record(conn: Connection, taken: { id: string; lab: string }, ending: Ending) {
   const { lab, id } = taken;
   if (ending.state === "running") return;
+  // A Stop is cleared once acted on. An End asked since stays: the job goes back to waiting, and
+  // the next take runs `end`.
+  const stop = ending.clearAsk === true;
   await inLab(
     conn,
     lab,
     (tx) => tx`
-      update jobs set state = ${ending.state}, reason = ${ending.reason},
-        question = ${ending.question ?? null},
+      update jobs set
+        state = case when ${stop} and ask = 'end' then 'waiting' else ${ending.state} end,
+        reason = ${ending.reason}, question = ${ending.question ?? null},
         finished_at = case when ${ending.state === "stopped"} then null else now() end,
-        ask = case when ${ending.clearAsk === true} then null else ask end
+        ask = case when ${stop} and ask = 'stop' then null else ask end
       where lab = ${lab} and id = ${id}`,
   );
 }
