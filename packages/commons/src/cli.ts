@@ -1,7 +1,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type CommonsClient, createCommonsClient } from "@long-commons/contract";
+import { type CommonsClient, CommonsRefusal, createCommonsClient } from "@long-commons/contract";
 import { applyAppRole, createDb, runMigrations } from "@long-commons/db";
 import { createFakePlatform } from "@long-commons/fake-platform";
 import { AccountProblem } from "./accounts/index.ts";
@@ -30,6 +30,7 @@ import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
 import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
+import type { Role } from "./paying/index.ts";
 import { carriedFile, writeRunFolder } from "./place/copy.ts";
 import { LabRefused } from "./place/database.ts";
 import { folderPlace } from "./place/folder.ts";
@@ -45,9 +46,9 @@ import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
 import { controlProblem, pricesMissing } from "./worlds/checks.ts";
 import { type ControlChange, changeControls } from "./worlds/controls.ts";
 import { runLive } from "./worlds/live.ts";
-import { type Minds, RunStopped, runLine } from "./worlds/manager.ts";
+import { type Minds, RunStopped, readRecord, runLine } from "./worlds/manager.ts";
 import { prepareRun, resumeRun, startRun, Unsure } from "./worlds/runner.ts";
-import { hasState, readState } from "./worlds/state.ts";
+import { hasState, readState, saveState } from "./worlds/state.ts";
 import {
   alert,
   describe,
@@ -66,8 +67,18 @@ export interface Io {
   env: Record<string, string | undefined>;
   /** Stops a real-time run after the turn in hand. Ctrl-c, from a terminal. */
   signal?: AbortSignal;
-  /** How `status` reaches a webhook. The platform's own fetch unless a test says. */
+  /** How `status` reaches a webhook, and a command reaches a real platform. The global fetch unless a test says. */
   fetch?: typeof globalThis.fetch;
+  /**
+   * Where a run's models come from, when its caller pays for them (the runs worker, with a lab's
+   * keys). Left out, a model comes from the environment's keys.
+   */
+  models?: (ref: ModelRef, role: Role) => Model;
+}
+
+/** The model a ref names, from the caller if it gives models, else from the environment. */
+function modelOf(ref: ModelRef, role: Role, io: Io): Model {
+  return io.models?.(ref, role) ?? modelFor(ref, io.env);
 }
 
 const USAGE = `With DATABASE_URL set, a run named without a slash (who-1) is kept in the database,
@@ -142,6 +153,8 @@ Commands:
       --out <file> [--n 100]
   agreement <dir> --codebook <f>  Kappa between the two people and the model, from a filled
       --sample <file>             sample
+  end <run> [--yes]               Close every world of a run for good, and measure it. Without
+      [--platform-url <url>]      --yes it only lists the worlds it would close
   sync <dir> [--platform-url <url>]
                                   Read a finished run's record again, so late withdrawals reach
                                   every copy it kept. Do it before an export
@@ -369,7 +382,7 @@ function connect(
   frozen: FrozenPlan,
   flags: { "platform-url"?: string },
   io: Io,
-  command: "simulate" | "live" | "launch" | "resume" | "sync",
+  command: "simulate" | "live" | "launch" | "resume" | "sync" | "end",
 ): CommonsClient {
   const { community } = frozen.plan;
   if (community.platform === "fake") {
@@ -394,7 +407,11 @@ function connect(
   }
   const grant = io.env.COMMONS_GRANT;
   if (!grant) throw new Stop("Set COMMONS_GRANT to the commons grant for this study.");
-  return createCommonsClient({ baseUrl, grant });
+  return createCommonsClient({
+    baseUrl,
+    grant,
+    ...(io.fetch ? { fetch: (request: Request) => io.fetch?.(request) as Promise<Response> } : {}),
+  });
 }
 
 async function simulate(
@@ -432,7 +449,7 @@ async function simulate(
     }
     if (flags.translator === "script") translator = scriptedTranslator();
     else {
-      const found = judgeModel(flags.translator, flags["base-url"], io.env);
+      const found = judgeModel(flags.translator, flags["base-url"], io, "content");
       if (!found)
         throw new Stop(
           "--translator is script, anthropic:<name>, or openai-compatible:<name> with --base-url.",
@@ -468,8 +485,8 @@ async function simulate(
       throw new Stop("--minds model needs a model in the residents file and the stand-ins file.");
     }
     minds = {
-      resident: modelMind(modelFor(residents.model, io.env), store),
-      standIn: modelMind(modelFor(standIns.model, io.env), store),
+      resident: modelMind(modelOf(residents.model, "residents", io), store),
+      standIn: modelMind(modelOf(standIns.model, "residents", io), store),
     };
     // A line with rules has its stand-ins follow them, whoever plays the residents.
     if (frozen.rules && frozen.lines) {
@@ -556,7 +573,7 @@ async function live(
   if (mindsFlag === "model") {
     if (!frozen.residents.model)
       throw new Stop("--minds model needs a model in the residents file.");
-    resident = modelMind(modelFor(frozen.residents.model, io.env), store);
+    resident = modelMind(modelOf(frozen.residents.model, "residents", io), store);
   }
 
   for (const warning of warnings(frozen)) io.out(`warning: ${warning}`);
@@ -613,6 +630,14 @@ async function live(
   return result.stillOpen.length > 0 || result.lost.length > 0 ? 1 : 0;
 }
 
+/**
+ * Whether a script plays the residents, whatever `--minds` says: a norms line's objectors. The runs
+ * worker leaves `--minds` out for them.
+ */
+export function playedByScript(frozen: FrozenPlan): boolean {
+  return frozen.residents.script === "objector";
+}
+
 /** The residents' mind a real-time command's flags ask for. */
 function residentMind(
   frozen: FrozenPlan,
@@ -626,7 +651,7 @@ function residentMind(
   }
   // A norms line's objectors are its script, beside people as in simulation. In a human world
   // they answer what the coder codes an offense, by the measure's own rule.
-  if (frozen.residents.script === "objector") {
+  if (playedByScript(frozen)) {
     if (mindsFlag === "model") {
       throw new Stop(
         "This line's objector residents are played by the objector script, so --minds model isn't for them.",
@@ -648,7 +673,7 @@ function residentMind(
   }
   if (mindsFlag === "script") return plainScript();
   if (!frozen.residents.model) throw new Stop("--minds model needs a model in the residents file.");
-  return modelMind(modelFor(frozen.residents.model, io.env), store);
+  return modelMind(modelOf(frozen.residents.model, "residents", io), store);
 }
 
 const CARRIED = ["minds", "platform-url", "content-check", "base-url"] as const;
@@ -747,7 +772,7 @@ function safety(
     ...(plan.checker
       ? {
           checker: {
-            model: modelFor(plan.checker.model, io.env),
+            model: modelOf(plan.checker.model, "checker", io),
             modelRef: plan.checker.model,
             everyMinutes: plan.checker.everyMinutes,
           },
@@ -755,7 +780,7 @@ function safety(
       : {}),
     // A norms line's human worlds code people's words as the run goes.
     ...(coder && frozen.codebook && plan.copies.human > 0
-      ? { coder: { model: modelFor(coder, io.env), codebook: frozen.codebook } }
+      ? { coder: { model: modelOf(coder, "coder", io), codebook: frozen.codebook } }
       : {}),
   };
 }
@@ -939,6 +964,74 @@ async function resume(
   }
 }
 
+/**
+ * Closes every world a run opened and hasn't closed, for good, and measures the run. A world the
+ * platform says is closed already counts as closed. Without --yes it only lists them.
+ */
+async function end(
+  dir: string,
+  flags: { yes?: boolean; "platform-url"?: string },
+  io: Io,
+): Promise<number> {
+  const place = await placeFor(dir, io);
+  if (!(await hasState(place))) {
+    throw new Stop(`${dir} has no state.json, so it isn't a run made by launch or live.`);
+  }
+  await notRunning(place, "ending it");
+  const store = await runAt(place);
+  const state = await readState(place);
+  const client = connect(store.frozen, flags, io, "end");
+  const open: { key: string; worldId: string }[] = [];
+  for (const [key, { worldId }] of Object.entries(state.worlds)) {
+    if (state.seen?.[key]?.state === "closed") continue;
+    const world = await client.readWorld(worldId).catch((error: Error) => {
+      throw new Stop(`${key} couldn't be read from the platform: ${error.message}`);
+    });
+    if (world.state === "closed") {
+      state.seen = { ...state.seen, [key]: { state: "closed", now: world.now } };
+    } else open.push({ key, worldId });
+  }
+  if (!flags.yes) {
+    if (open.length === 0) io.out("Every world of this run is closed already.");
+    else {
+      io.out(
+        `These worlds are open, and would be closed for good: ${open.map((o) => o.key).join(", ")}`,
+      );
+    }
+    io.out("To close them, run this again with --yes.");
+    return 0;
+  }
+  // Held for the writes, so a process that starts meanwhile finds the run taken.
+  const release = await place.lock().catch((error: Error) => {
+    throw new Stop(error.message);
+  });
+  try {
+    for (const { key, worldId } of open) {
+      const closed = await client.closeWorld(worldId).catch(async (error: unknown) => {
+        // Closed in the meantime, or by someone else: closed all the same.
+        if (error instanceof CommonsRefusal && error.code === "world-closed") {
+          return client.readWorld(worldId);
+        }
+        const why = error instanceof Error ? error.message : String(error);
+        throw new Stop(`${key} couldn't be closed (${why}). Run end again to close the rest.`);
+      });
+      state.seen = { ...state.seen, [key]: { state: "closed", now: closed.now } };
+      await saveState(place, state);
+      // What happened up to the close is kept in the record.
+      await readRecord(client, store, worldId);
+      await place.save(store);
+      io.out(`${key}: closed`);
+    }
+    state.finished = true;
+    await saveState(place, state);
+  } finally {
+    await release();
+  }
+  io.out(`Run written to ${place.name}`);
+  await measure(await place.read(), place, io);
+  return 0;
+}
+
 async function status(
   dir: string,
   flags: { alert?: string; "quiet-minutes"?: string },
@@ -1118,7 +1211,7 @@ function contentFrom(
     return modelContentCheck({ model: scriptedModel(), policy, calls: store.calls });
   }
   if (flag !== undefined) {
-    const found = judgeModel(flag, flags["base-url"], io.env);
+    const found = judgeModel(flag, flags["base-url"], io, "content");
     if (!found) {
       throw new Stop(
         "--content-check is script, anthropic:<name>, or openai-compatible:<name> with --base-url.",
@@ -1131,7 +1224,11 @@ function contentFrom(
       "This plan checks every resident line, and names no model for it: give --content-check (script, for a free dry run).",
     );
   }
-  return modelContentCheck({ model: modelFor(asked.model, io.env), policy, calls: store.calls });
+  return modelContentCheck({
+    model: modelOf(asked.model, "content", io),
+    policy,
+    calls: store.calls,
+  });
 }
 
 /**
@@ -1163,7 +1260,12 @@ function modelFrom(
   command: string,
 ): NonNullable<ReturnType<typeof judgeModel>> {
   if (!flags.model) throw new Stop(`${command} needs --model.`);
-  const found = judgeModel(flags.model, flags["base-url"], io.env);
+  const found = judgeModel(
+    flags.model,
+    flags["base-url"],
+    io,
+    command === "code" ? "coder" : "checker",
+  );
   if (!found) {
     throw new Stop(
       "--model is script, anthropic:<name>, or openai-compatible:<name> with --base-url <url>.",
@@ -1190,7 +1292,7 @@ async function code(
     codebookId(store.frozen.codebook) === codebookId(codebook);
   let model: Model;
   if (ours && flags.model === undefined) {
-    model = modelFor(planned, io.env);
+    model = modelOf(planned, "coder", io);
   } else {
     model = modelFrom(flags, io, "code").model;
     if (ours && model.name !== planned.name) {
@@ -1605,6 +1707,8 @@ async function command(argv: string[], given: Io): Promise<number> {
         return await launch(target, values, io);
       case "resume":
         return await resume(target, values, io);
+      case "end":
+        return await end(target, values, io);
       case "status":
         return await status(target, values, io);
       case "pause":

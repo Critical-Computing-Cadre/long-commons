@@ -1,18 +1,22 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { commons } from "@long-commons/fake-platform";
 import { expect, test } from "vitest";
 import { main } from "./cli.ts";
+import { openPlace } from "./place/open.ts";
 import {
   copyOfExample,
   EXAMPLE_PLAN,
   edit,
+  fakeClient,
   NORMS,
   STEERING,
   STEERING_PLAN,
   WHO_STEERS,
   WHO_STEERS_PLAN,
 } from "./testing.ts";
+import { readState } from "./worlds/state.ts";
 
 /** For a test that runs a whole line: seconds on a laptop, and more on a busy CI machine. */
 const LINE = 30_000;
@@ -1436,4 +1440,102 @@ test("worker needs the database", async () => {
   const { code, err } = await run(["worker"], {});
   expect(code).toBe(1);
   expect(err).toBe("commons worker needs DATABASE_URL: jobs are kept in the database.");
+});
+
+test("a run given io.models calls no model through the environment", async () => {
+  const dir = await copyOfExample();
+  const out = await mkdtemp(join(tmpdir(), "commons-models-"));
+  const roles: string[] = [];
+  const said: string[] = [];
+  const code = await main(["simulate", join(dir, "plan.yaml"), "--out", out, "--minds", "model"], {
+    out: (s) => said.push(s),
+    err: (s) => said.push(s),
+    env: {},
+    models: (ref, role) => {
+      roles.push(role);
+      return {
+        name: ref.name,
+        async complete() {
+          return { text: '{"done": true}', inputTokens: 0, outputTokens: 0 };
+        },
+      };
+    },
+  });
+  expect(said.join("\n")).not.toMatch(/ANTHROPIC_API_KEY/);
+  expect(code).toBe(0);
+  expect(new Set(roles)).toEqual(new Set(["residents"]));
+  await rm(dir, { recursive: true });
+  await rm(out, { recursive: true });
+});
+
+/** A prepared human run whose state says it made two worlds, which exist on a fake platform. */
+async function runWithWorlds() {
+  const dir = await humanExample();
+  const out = await mkdtemp(join(tmpdir(), "commons-end-"));
+  await run(["launch", join(dir, "plan.yaml"), "--out", out, "--yes", "--service"]);
+  const { platform, client } = fakeClient();
+  const made = [];
+  for (const arm of ["few", "none"]) {
+    made.push(
+      await client.makeWorld({
+        studyVersion: commons.version,
+        arm,
+        size: 4,
+        opensAt: "2027-01-04T00:00:00Z",
+        arrivalsCloseAt: "2027-01-04T12:00:00Z",
+        closesAt: "2027-01-07T00:00:00Z",
+        simulated: true,
+      }),
+    );
+  }
+  const state = JSON.parse(await readFile(join(out, "state.json"), "utf8"));
+  state.worlds = {
+    "few-h1": { worldId: made[0]?.id },
+    "none-h1": { worldId: made[1]?.id },
+  };
+  for (const batch of state.batches) batch.status = "made";
+  await writeFile(join(out, "state.json"), JSON.stringify(state));
+  await rm(dir, { recursive: true });
+  const via = (async (url: unknown, init?: RequestInit) =>
+    platform.app.fetch(new Request(url as Request, init))) as typeof globalThis.fetch;
+  return { out, client, made, via, env: { COMMONS_GRANT: platform.grantFor(commons.study) } };
+}
+
+test("end without --yes lists the open worlds and closes none", async () => {
+  const { out, client, made, via, env } = await runWithWorlds();
+  const result = await run(["end", out, ...REAL], env, via);
+  expect(result.code).toBe(0);
+  expect(result.out).toContain("few-h1");
+  expect(result.out).toContain("none-h1");
+  expect(result.out).toContain("--yes");
+  expect((await client.readWorld(made[0]?.id as string)).state).not.toBe("closed");
+  expect((await readState(await openPlace(out, {}))).finished).toBe(false);
+  await rm(out, { recursive: true });
+});
+
+test("end --yes closes every open world on the fake platform, and the run is finished and measured", async () => {
+  const { out, client, made, via, env } = await runWithWorlds();
+  // One is closed already, on the platform's own say.
+  await client.closeWorld(made[1]?.id as string);
+  const result = await run(["end", out, "--yes", ...REAL], env, via);
+  expect(result.code).toBe(0);
+  for (const world of made) expect((await client.readWorld(world.id)).state).toBe("closed");
+  const state = await readState(await openPlace(out, {}));
+  expect(state.finished).toBe(true);
+  expect(Object.values(state.seen ?? {}).map((seen) => seen.state)).toEqual(["closed", "closed"]);
+  expect(result.out).toMatch(/Run written|measure|arm/i);
+  const again = await run(["end", out, "--yes", ...REAL], env, via);
+  expect(again.code).toBe(0);
+  await rm(out, { recursive: true });
+});
+
+test("end refuses a run that's still running", async () => {
+  const { out, client, made, via, env } = await runWithWorlds();
+  const release = await (await openPlace(out, {})).lock();
+  const result = await run(["end", out, "--yes", ...REAL], env, via);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("still running");
+  expect((await client.readWorld(made[0]?.id as string)).state).not.toBe("closed");
+  await release();
+  await rm(out, { recursive: true });
 });
