@@ -1539,3 +1539,15 @@ test("end refuses a run that's still running", async () => {
   await release();
   await rm(out, { recursive: true });
 });
+
+test("end uses the platform address the run was launched with, when none is given", async () => {
+  const { out, client, made, via, env } = await runWithWorlds();
+  const state = JSON.parse(await readFile(join(out, "state.json"), "utf8"));
+  state.flags = { ...state.flags, "platform-url": "http://127.0.0.1:9" };
+  await writeFile(join(out, "state.json"), JSON.stringify(state));
+  const result = await run(["end", out, "--yes"], env, via);
+  expect(result.err).toBe("");
+  expect(result.code).toBe(0);
+  for (const world of made) expect((await client.readWorld(world.id)).state).toBe("closed");
+  await rm(out, { recursive: true });
+});

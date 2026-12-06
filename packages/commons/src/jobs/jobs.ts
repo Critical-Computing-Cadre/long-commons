@@ -7,8 +7,11 @@ import { isId, isoTime, uploadOf } from "../uploads/index.ts";
 /** A job that can't be asked for: the person's to fix, shown as a 400. */
 export class JobRefused extends Error {}
 
-export type JobKind = "simulate" | "sweep";
-export type JobState = "waiting" | "running" | "done" | "failed";
+export type JobKind = "simulate" | "sweep" | "launch";
+/** `stopped` is a launched run waiting for a person: a question to answer, or Carry on. */
+export type JobState = "waiting" | "running" | "stopped" | "done" | "failed";
+/** What a person asked of a launched run while it goes. */
+export type JobAsk = "stop" | "end";
 
 export interface Job {
   id: string;
@@ -27,6 +30,18 @@ export interface Job {
   finishedAt: string | null;
   reason: string | null;
   log: string;
+  /** Stop or End, asked of a launched run, until the runs worker acts on it. */
+  ask: JobAsk | null;
+  askedBy: string | null;
+  askedWhy: string | null;
+  /** What a launched run needs a person to say, when it's stopped for that. */
+  question: string | null;
+  /** The flags the next `resume` of a launched run is given: a person's answer. */
+  nextFlags: string[];
+  /** When a runs worker took the job, each time. */
+  takes: string[];
+  /** Something a launched run's lab should know, such as a model nothing pays for. */
+  note: string | null;
 }
 
 /** The most simulated worlds a sweep may have on a hosted Long Commons (ADR 30). */
@@ -44,7 +59,9 @@ export interface JobRequest {
 
 const JOB_COLUMNS = `id, lab, upload, kind, path, run, by, state, attempts, reason, log,
   to_json(asked_at) #>> '{}' as asked_at, to_json(started_at) #>> '{}' as started_at,
-  to_json(finished_at) #>> '{}' as finished_at`;
+  to_json(finished_at) #>> '{}' as finished_at, ask, asked_by, asked_why, question, next_flags,
+  array(select to_json(t.at) #>> '{}' from unnest(takes) with ordinality as t(at, n)
+    order by t.n) as takes, note`;
 
 interface JobRow {
   id: string;
@@ -61,6 +78,13 @@ interface JobRow {
   asked_at: string;
   started_at: string | null;
   finished_at: string | null;
+  ask: JobAsk | null;
+  asked_by: string | null;
+  asked_why: string | null;
+  question: string | null;
+  next_flags: unknown;
+  takes: string[];
+  note: string | null;
 }
 
 const toJob = (row: JobRow): Job => ({
@@ -78,6 +102,13 @@ const toJob = (row: JobRow): Job => ({
   finishedAt: isoTime(row.finished_at),
   reason: row.reason,
   log: row.log,
+  ask: row.ask,
+  askedBy: row.asked_by,
+  askedWhy: row.asked_why,
+  question: row.question,
+  nextFlags: Array.isArray(row.next_flags) ? row.next_flags.map(String) : [],
+  takes: row.takes.map((at) => isoTime(at) ?? at),
+  note: row.note,
 });
 
 /** One job, in a transaction already in its lab. */

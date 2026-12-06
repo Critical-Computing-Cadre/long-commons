@@ -1,5 +1,6 @@
 # The Long Commons on one machine: Postgres, a step that brings its tables up to date, the
-# command line with the admin app, and a worker that runs the jobs labs ask for. See docs/guides/self-hosting.md.
+# command line with the admin app, a worker that runs the jobs labs ask for, and a runs worker that
+# keeps launched runs going. See docs/guides/self-hosting.md.
 #
 # For developing, start only the database: docker compose up -d postgres
 # Every port is bound to 127.0.0.1, so other computers can't reach it.
@@ -51,6 +52,10 @@ services:
       HOSTED: ${HOSTED:-}
       COMMONS_GRANT: ${COMMONS_GRANT:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # 32 bytes, base64: seals each lab's keys, grants and webhook. Keep it; without it they're lost.
+      COMMONS_SECRET_KEY: ${COMMONS_SECRET_KEY:-}
+      # The Truman address a grant gets when an owner leaves it out.
+      COMMONS_TRUMAN_URL: ${COMMONS_TRUMAN_URL:-}
     ports:
       - "127.0.0.1:${COMMONS_PORT:-5190}:5190"
     depends_on:
@@ -74,6 +79,28 @@ services:
     environment:
       DATABASE_URL: postgres://commons_app:${COMMONS_APP_PASSWORD:-commons-app}@postgres:5432/commons
       HOSTED: ${HOSTED:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Keeps the runs labs launch from the admin app going, for days, each with its lab's grant and
+  # keys, or the host's keys within a starter budget. On a stop each run finishes its turn first,
+  # and the next runs worker resumes it.
+  runs:
+    build: .
+    command: ["worker", "--runs"]
+    restart: unless-stopped
+    stop_grace_period: 2m
+    environment:
+      DATABASE_URL: postgres://commons_app:${COMMONS_APP_PASSWORD:-commons-app}@postgres:5432/commons
+      HOSTED: ${HOSTED:-}
+      COMMONS_SECRET_KEY: ${COMMONS_SECRET_KEY:-}
+      # The host's price list, a file in the shape of a plan's prices. The host pays for no other model.
+      COMMONS_HOST_PRICES: ${COMMONS_HOST_PRICES:-}
+      # The host's keys, used within each lab's starter budget when hosted.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      COMMONS_TRUMAN_URL: ${COMMONS_TRUMAN_URL:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -2,6 +2,7 @@ export {
   askJob,
   HOSTED_SWEEP_WORLDS,
   type Job,
+  type JobAsk,
   type JobKind,
   JobRefused,
   type JobRequest,
@@ -11,6 +12,7 @@ export {
   jobsOf,
   platformRefusal,
 } from "./jobs.ts";
+export { runArgv, runRuns, TOO_MANY_TAKES, tooManyTakes } from "./runs.ts";
 export {
   jobArgv,
   POLL_MS,

@@ -750,3 +750,11 @@ export function withChanges(frozen: FrozenPlan, changes: Record<string, unknown>
   const kept = frozen.contentPolicy ? { ...next, contentPolicy: frozen.contentPolicy } : next;
   return { ...kept, version: versionOf(kept) };
 }
+
+/**
+ * Whether a script plays the residents, whatever `--minds` says: a norms line's objectors. The runs
+ * worker leaves `--minds` out for them.
+ */
+export function playedByScript(frozen: FrozenPlan): boolean {
+  return frozen.residents.script === "objector";
+}

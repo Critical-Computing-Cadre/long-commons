@@ -2,7 +2,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type CommonsClient, CommonsRefusal, createCommonsClient } from "@long-commons/contract";
-import { applyAppRole, createDb, runMigrations } from "@long-commons/db";
+import { applyAppRole, type Connection, createDb, runMigrations } from "@long-commons/db";
 import { createFakePlatform } from "@long-commons/fake-platform";
 import { AccountProblem } from "./accounts/index.ts";
 import { writeReviewCsv } from "./admin/review.ts";
@@ -30,17 +30,18 @@ import { plainScript } from "./minds/plain-script.ts";
 import { modelFor } from "./minds/providers.ts";
 import { scriptedMinds } from "./minds/scripted.ts";
 import { answeredBy, offenseTest, thresholdMind } from "./minds/threshold.ts";
-import type { Role } from "./paying/index.ts";
+import { loadHostPrices, type Role } from "./paying/index.ts";
 import { carriedFile, writeRunFolder } from "./place/copy.ts";
 import { LabRefused } from "./place/database.ts";
 import { folderPlace } from "./place/folder.ts";
 import { closePlaces, openConnection, openPlace, PlaceProblem } from "./place/open.ts";
 import type { RunPlace } from "./place/place.ts";
 import { folderShelf } from "./place/shelf.ts";
-import { type FrozenPlan, loadPlan, PlanProblems } from "./plan/load.ts";
+import { type FrozenPlan, loadPlan, PlanProblems, playedByScript } from "./plan/load.ts";
 import type { ModelRef } from "./plan/schema.ts";
 import { formatTable, table } from "./plan/table.ts";
 import { warnings } from "./plan/warnings.ts";
+import { sealer } from "./secrets/index.ts";
 import { type RunStore, RunStore as Store } from "./store.ts";
 import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
 import { controlProblem, pricesMissing } from "./worlds/checks.ts";
@@ -74,6 +75,12 @@ export interface Io {
    * keys). Left out, a model comes from the environment's keys.
    */
   models?: (ref: ModelRef, role: Role) => Model;
+  /**
+   * The database connection a command keeps its run on, when its caller gives one: the runs worker
+   * gives each run it holds its own, so one run's end never closes another's. Left out, it's the
+   * process's own, for DATABASE_URL.
+   */
+  conn?: Connection;
 }
 
 /** The model a ref names, from the caller if it gives models, else from the environment. */
@@ -124,6 +131,9 @@ Commands:
   worker                          Run the simulations and sweeps labs ask for in the admin app,
                                   one at a time, with scripted minds. Stops at once on ctrl-c or
                                   SIGTERM, and the job in hand is taken again by the next worker
+  worker --runs                   Hold every run labs launch from the admin app, each with its
+                                  lab's grant and keys, for as long as it goes. On SIGTERM each
+                                  finishes its turn, and the next runs worker resumes it.
   db migrate                      Bring the database up to date, as DATABASE_OWNER_URL, and set
                                   out what commons_app can do (COMMONS_APP_PASSWORD makes it)
   --lab <lab>                     Which lab a database run is in, on any command that names one.
@@ -630,13 +640,7 @@ async function live(
   return result.stillOpen.length > 0 || result.lost.length > 0 ? 1 : 0;
 }
 
-/**
- * Whether a script plays the residents, whatever `--minds` says: a norms line's objectors. The runs
- * worker leaves `--minds` out for them.
- */
-export function playedByScript(frozen: FrozenPlan): boolean {
-  return frozen.residents.script === "objector";
-}
+export { playedByScript };
 
 /** The residents' mind a real-time command's flags ask for. */
 function residentMind(
@@ -980,7 +984,14 @@ async function end(
   await notRunning(place, "ending it");
   const store = await runAt(place);
   const state = await readState(place);
-  const client = connect(store.frozen, flags, io, "end");
+  // The run's own platform address, as resume uses, unless one is given.
+  const platformUrl = flags["platform-url"] ?? state.flags?.["platform-url"];
+  const client = connect(
+    store.frozen,
+    platformUrl === undefined ? {} : { "platform-url": platformUrl },
+    io,
+    "end",
+  );
   const open: { key: string; worldId: string }[] = [];
   for (const [key, { worldId }] of Object.entries(state.worlds)) {
     if (state.seen?.[key]?.state === "closed") continue;
@@ -1151,8 +1162,12 @@ async function sweep(
   return 0;
 }
 
-/** Works the jobs labs ask for until it's told to stop (ADR 30). */
-async function worker(io: Io): Promise<number> {
+/**
+ * Works the jobs labs ask for until it's told to stop (ADR 30). With --runs, holds the runs labs
+ * launch from the app instead, each until it ends.
+ */
+async function worker(args: string[], io: Io): Promise<number> {
+  if (args.some((arg) => arg !== "--runs")) throw new Stop(USAGE);
   if (!io.env.DATABASE_URL) {
     throw new Stop("commons worker needs DATABASE_URL: jobs are kept in the database.");
   }
@@ -1160,6 +1175,7 @@ async function worker(io: Io): Promise<number> {
     if (error instanceof PlaceProblem) throw new Stop(error.message);
     throw error;
   });
+  if (args.includes("--runs")) return runsWorker(io.env.DATABASE_URL, io);
   const { runWorker } = await import("./jobs/worker.ts");
   io.out("Worker started. Waiting for jobs.");
   await runWorker({
@@ -1169,6 +1185,36 @@ async function worker(io: Io): Promise<number> {
     signal: io.signal ?? new AbortController().signal,
     log: io.err,
   });
+  return 0;
+}
+
+/** Holds every launched run it can take, each with its lab's grant and keys, until stopped. */
+async function runsWorker(url: string, io: Io): Promise<number> {
+  if (!sealer(io.env)) {
+    throw new Stop(
+      "commons worker --runs needs COMMONS_SECRET_KEY: a lab's grant and keys are sealed with it.",
+    );
+  }
+  const hostPrices = await loadHostPrices(io.env).catch((error: Error) => {
+    throw new Stop(error.message);
+  });
+  const { runRuns, MAX_HELD } = await import("./jobs/runs.ts");
+  // A pool of its own: each run it holds keeps one connection here for its job's lock.
+  const conn = createDb(url, { poolSize: MAX_HELD + 5 });
+  io.out("Runs worker started. Waiting for launched runs.");
+  try {
+    await runRuns({
+      conn,
+      env: io.env,
+      command: runCommand,
+      signal: io.signal ?? new AbortController().signal,
+      log: io.err,
+      hostPrices,
+    });
+  } finally {
+    await conn.close();
+  }
+  io.out("Runs worker stopped. The runs it held are left running, for the next runs worker.");
   return 0;
 }
 
@@ -1236,7 +1282,7 @@ function contentFrom(
  * the database, and anything with a slash is a folder (ADR 28).
  */
 async function placeFor(name: string, io: Io): Promise<RunPlace> {
-  return openPlace(name, io.env).catch((error: unknown) => {
+  return openPlace(name, io.env, io.conn).catch((error: unknown) => {
     if (error instanceof PlaceProblem) throw new Stop(error.message);
     throw error;
   });
@@ -1630,6 +1676,8 @@ export async function runCommand(argv: string[], io: Io): Promise<number> {
 async function command(argv: string[], given: Io): Promise<number> {
   let io = given;
   try {
+    // Before the flags are read: --runs is a folder's flag to admin, and a switch to worker.
+    if (argv[0] === "worker") return await worker(argv.slice(1), io);
     const { positionals, values } = parseArgs({
       args: argv,
       allowPositionals: true,
@@ -1682,7 +1730,6 @@ async function command(argv: string[], given: Io): Promise<number> {
       return 0;
     }
     if (command === "admin") return await admin(values, io);
-    if (command === "worker") return await worker(io);
     if (command === "db" && target === "migrate") return await migrateDatabase(io);
     if (command === "import" && target) return await importRun(target, values, io);
     if (!command || !target) throw new Stop(USAGE);
@@ -1762,8 +1809,17 @@ async function command(argv: string[], given: Io): Promise<number> {
 
 if (import.meta.main) {
   const stop = new AbortController();
+  // The runs worker lets each run it holds finish the turn in hand, then leaves it for the next.
+  if (process.argv[2] === "worker" && process.argv.includes("--runs")) {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      process.once(signal, () => {
+        console.error("Stopping after each run's turn in hand.");
+        stop.abort();
+      });
+    }
+  }
   // A worker stops at once, and its job is taken again: its lock goes with its connection.
-  if (process.argv[2] === "worker") {
+  else if (process.argv[2] === "worker") {
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
       process.once(signal, () => {
         console.error("Worker stopped. The job in hand, if any, will be taken again.");

@@ -175,16 +175,19 @@ function checkName(name: string): void {
 /**
  * Where a run named on the command line is kept (ADR 28). With DATABASE_URL set, a bare name such
  * as `who-1` is a run in the database. A name with a slash, such as `./try`, is always a folder,
- * and so is every name without DATABASE_URL.
+ * and so is every name without DATABASE_URL. A connection given is used in place of the one the
+ * process opens for DATABASE_URL.
  */
 export async function openPlace(
   name: string,
   env: Record<string, string | undefined>,
+  /** A connection of the caller's, used instead of the process's own: the runs worker's, one a run. */
+  given?: Connection,
 ): Promise<RunPlace> {
   const url = env.DATABASE_URL;
   if (!url || name.includes("/") || name.includes("\\")) return folderPlace(name);
   checkName(name);
-  const conn = await connection(url);
+  const conn = given ?? (await connection(url));
   return databasePlace(conn, { lab: await resolveLab(conn, env.COMMONS_LAB), name });
 }
 
