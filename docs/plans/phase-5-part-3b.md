@@ -1,4 +1,5 @@
 ---
+
 type: note
 project: Long Commons
 status: draft
@@ -111,12 +112,14 @@ dependency: encryption is `node:crypto`.
 ### Task 1: The tables, the functions, and the job states
 
 **Files:**
+
 - Create: `packages/db/migrations/0005_*.sql` (drizzle-kit generates the tables; the functions,
   policies and constraints are hand-written below its output, as in `0004_jobs.sql`)
 - Modify: `packages/db/src/schema.ts`
 - Test: `packages/db/src/hosting.itest.ts`
 
 **Interfaces:**
+
 - Produces (schema):
   - `lab_secrets (lab, kind, sealed text, last4 text, url text null, set_by text, set_at
     timestamptz)`, primary key `(lab, kind)`. `kind` is `anthropic`, `openai`, `webhook`, or
@@ -147,17 +150,18 @@ dependency: encryption is `node:crypto`.
   - `lab_hosting gives each lab's starter budget, host spend, and runs going and stopped`;
   - `a job may be stopped, and a launch job holds its run name while stopped`.
 - [ ] **Step 2: Run** `TEST_DATABASE_URL=… pnpm test:db packages/db/src/hosting.itest.ts`.
-  Expected: FAIL, the tables and functions don't exist.
+      Expected: FAIL, the tables and functions don't exist.
 - [ ] **Step 3: Write the schema and migration.** Run `pnpm --filter @long-commons/db generate`,
-  then add the policies, the constraints, `take_job()`, `take_run()`, `lab_hosting()` and the
-  `REVOKE ALL … FROM PUBLIC` lines by hand.
+      then add the policies, the constraints, `take_job()`, `take_run()`, `lab_hosting()` and the
+      `REVOKE ALL … FROM PUBLIC` lines by hand.
 - [ ] **Step 4: Run** the new test file, `migration-safety.test.ts`, and the 3a jobs tests.
-  Expected: PASS, the migration reported safe.
+      Expected: PASS, the migration reported safe.
 - [ ] **Step 5: Commit** `Tables for lab secrets and the host's spending, and launch jobs`.
 
 ### Task 2: Secrets, sealed, and Your lab's keys, grants and webhook
 
 **Files:**
+
 - Create: `packages/commons/src/secrets/seal.ts`, `secrets.ts`, `index.ts`, and tests
   `seal.test.ts`, `secrets.itest.ts`
 - Modify: `packages/commons/src/admin/members.ts` (or a new `admin/secrets.ts` mounted beside
@@ -165,6 +169,7 @@ dependency: encryption is `node:crypto`.
   `packages/admin/src/pages.test.tsx`, `packages/commons/src/admin/signed-in.itest.ts`
 
 **Interfaces:**
+
 - Produces:
   - `sealer(env): Sealer | null`, where `Sealer = { seal(text, context): string; open(sealed,
     context): string }`. `context` is `<lab>/<kind>`, bound as AES-GCM's additional data, so a
@@ -195,13 +200,14 @@ dependency: encryption is `node:crypto`.
     owner.
 - [ ] **Step 2: Run** them. Expected: FAIL, the modules don't exist.
 - [ ] **Step 3: Implement** with `node:crypto` `aes-256-gcm`, a 12-byte random iv. Each change
-  records `set_by` and `set_at`.
+      records `set_by` and `set_at`.
 - [ ] **Step 4: Run** them and `pnpm check && pnpm typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `A lab's keys, grants and webhook, sealed, and kept by its owners`.
 
 ### Task 3: Whose key pays
 
 **Files:**
+
 - Create: `packages/commons/src/paying/paying.ts`, `host-prices.ts`, `index.ts`, tests
   `paying.test.ts`, `paying.itest.ts`
 - Modify: `packages/commons/src/minds/model.ts` (the `Model` result gains `paidBy?`),
@@ -210,6 +216,7 @@ dependency: encryption is `node:crypto`.
   copy `paidBy` when the result has it.
 
 **Interfaces:**
+
 - Consumes: `openSecret`, `sealer` (Task 2).
 - Produces:
   - `type Role = "residents" | "content" | "checker" | "coder"`.
@@ -233,7 +240,7 @@ dependency: encryption is `node:crypto`.
     for Launch's sign-off and the job's checks.
 
 - [ ] **Step 1: Write the failing tests** (`paying.test.ts`, stub `fetch`, stub secrets source;
-  `paying.itest.ts` for the budget in Postgres):
+      `paying.itest.ts` for the budget in Postgres):
   - `the lab's own key pays when it has one`;
   - `hosted, the host's key pays for an Anthropic model on the host's list`;
   - `hosted, the host's OpenAI key goes only to https://api.openai.com/v1` with the four
@@ -250,18 +257,20 @@ dependency: encryption is `node:crypto`.
   - `$<n> is written with no more than two decimals`.
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Implement.** The budget check reads `starter_budget_usd` and
-  `sum(host_spending.cost_usd)` inside `inLab` before a host-paid call. Several calls at once may
-  overshoot by a call or two; that's accepted (spec).
+      `sum(host_spending.cost_usd)` inside `inLab` before a host-paid call. Several calls at once may
+      overshoot by a call or two; that's accepted (spec).
 - [ ] **Step 4: Run** them and the minds and judge tests. Expected: PASS.
 - [ ] **Step 5: Commit** `Whose key pays for each model: the lab's, or the host's within a starter budget`.
 
 ### Task 4: The command line takes its models from its caller, and `end`
 
 **Files:**
+
 - Modify: `packages/commons/src/cli.ts`, `packages/commons/src/judge/models.ts`
 - Test: `packages/commons/src/cli.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `Io.models?: (ref: ModelRef, role: Role) => Model`. A helper `modelOf(ref, role, io)` is
     `io.models?.(ref, role) ?? modelFor(ref, io.env)`. Every `modelFor(…, io.env)` in `cli.ts`
@@ -282,18 +291,20 @@ dependency: encryption is `node:crypto`.
   - `end refuses a run that's still running`.
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Implement.** `end` reaches the platform through `connect`, so it needs
-  `COMMONS_GRANT` like `resume`. Add `end` to `USAGE`.
+      `COMMONS_GRANT` like `resume`. Add `end` to `USAGE`.
 - [ ] **Step 4: Run** `pnpm test packages/commons`. Expected: PASS.
 - [ ] **Step 5: Commit** `The command line takes its models from its caller, and end closes a run's worlds`.
 
 ### Task 5: The runs worker
 
 **Files:**
+
 - Create: `packages/commons/src/jobs/runs.ts`, `runs.test.ts`, `runs.itest.ts`
 - Modify: `packages/commons/src/jobs/jobs.ts` (kind `launch`, state `stopped`, the new columns
   on `Job`), `packages/commons/src/cli.ts` (`worker --runs`), `compose.yaml`
 
 **Interfaces:**
+
 - Consumes: `take_run()` (Task 1), `openSecret` (Task 2), `labPayer`, `payingModel` (Task 3),
   `Io.models`, `playedByScript`, `end` (Task 4), `RunCommand` (3a).
 - Produces:
@@ -319,9 +330,9 @@ dependency: encryption is `node:crypto`.
     `COMMONS_SECRET_KEY` and `COMMONS_TRUMAN_URL`.
 
 - [ ] **Step 1: Write the failing tests.** `runs.test.ts` (pure): `runArgv` for a first take, a
-  later one with `--made-nothing`, an objector plan, and `end`; `tooManyTakes` at 2 and 3 takes,
-  over and within an hour, with and without a save. `runs.itest.ts`, with a stub `command` that
-  records its argv and `io`, and resolves when told:
+      later one with `--made-nothing`, an objector plan, and `end`; `tooManyTakes` at 2 and 3 takes,
+      over and within an hour, with and without a save. `runs.itest.ts`, with a stub `command` that
+      records its argv and `io`, and resolves when told:
   - `a launch job is taken, run with the lab's grant in its environment, and ends done`;
   - `the 3a worker never takes it`;
   - `two runs workers hold two runs, never one twice`;
@@ -334,22 +345,24 @@ dependency: encryption is `node:crypto`.
   - `commons worker --runs, as a process, starts, and on SIGTERM stops with 0`.
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Implement.** Each held run gets its own reserved connection holding its job's
-  advisory lock, as `workOne` does. The run's own lock (ADR 28) is taken by `launch`/`resume`, as
-  now. Check that nothing the command line keeps at module level (the places' connection pool,
-  `closePlaces`) is shared between runs in a way that one run's end closes another's: if it is,
-  give each run its own, and add a test with two runs where one ends.
+      advisory lock, as `workOne` does. The run's own lock (ADR 28) is taken by `launch`/`resume`, as
+      now. Check that nothing the command line keeps at module level (the places' connection pool,
+      `closePlaces`) is shared between runs in a way that one run's end closes another's: if it is,
+      give each run its own, and add a test with two runs where one ends.
 - [ ] **Step 4: Run** them, the 3a worker tests, and `pnpm test`. Expected: PASS.
 - [ ] **Step 5: Commit** `commons worker --runs: launched runs kept going for days`.
 
 ### Task 6: Launch from the app
 
 **Files:**
+
 - Create: `packages/commons/src/jobs/launch.ts`, `launch.itest.ts`
 - Modify: `packages/commons/src/jobs/jobs.ts` (`askJob` takes `kind: "launch"`),
   `packages/commons/src/admin/work.ts`, `packages/admin/src/api.ts`,
   `packages/admin/src/pages/UploadPage.tsx`, `packages/admin/src/pages.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `payingRefusals`, `modelsOf`, `labPayer` (Task 3), `openSecret` (Task 2).
 - Produces:
   - `launchSignoff(conn, lab, frozen, { env, hosted, now }): Promise<Signoff>`, where
@@ -376,13 +389,14 @@ dependency: encryption is `node:crypto`.
     sign-off with refusals lists them and can't be confirmed`, `an editor sees no Launch`.
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Implement.** Pull `launch`'s own refusals (no human worlds, a first batch due)
-  into one exported function both use, so the copy is shared.
+      into one exported function both use, so the copy is shared.
 - [ ] **Step 4: Run** them and `pnpm test`. Expected: PASS.
 - [ ] **Step 5: Commit** `Launch a plan's human worlds from the app, after its sign-off`.
 
 ### Task 7: Stop, End, Carry on and answers on a run's page
 
 **Files:**
+
 - Modify: `packages/commons/src/jobs/jobs.ts`, `packages/commons/src/admin/work.ts`,
   `packages/commons/src/admin/types.ts` (a run's view gains `launch`),
   `packages/admin/src/api.ts`, `packages/admin/src/pages/LinePage.tsx` (a run's page),
@@ -390,6 +404,7 @@ dependency: encryption is `node:crypto`.
 - Test: `packages/commons/src/jobs/controls.itest.ts`
 
 **Interfaces:**
+
 - Produces:
   - `askStop(conn, lab, jobId, { by, why })`: a `running` launch job gets `ask = 'stop'`.
   - `askEnd(conn, lab, jobId, { by, why, name })`: `name` must be the run's (copy exact). A
@@ -407,8 +422,8 @@ dependency: encryption is `node:crypto`.
     people in open worlds lose them and that it may be the research team's and IRB's decision.
 
 - [ ] **Step 1: Write the failing tests:** each function's state change, who may call it (403s),
-  the End name check, `an answer to a job that isn't stopped is refused`, and in
-  `pages.test.tsx`: `a stopped run shows its question and both answers`, `End needs the run's
+      the End name check, `an answer to a job that isn't stopped is refused`, and in
+      `pages.test.tsx`: `a stopped run shows its question and both answers`, `End needs the run's
   name typed`, `a viewer sees no buttons`.
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Implement.**
@@ -418,12 +433,14 @@ dependency: encryption is `node:crypto`.
 ### Task 8: The starter budget, for the operator and the lab
 
 **Files:**
+
 - Modify: `packages/commons/src/accounts/accounts.ts` (`setLabStatus` gives a hosted lab $5 the
   first time it's approved), `packages/commons/src/admin/signin.ts` (operator routes),
   `packages/admin/src/pages/OperatorPage.tsx`, `YourLabPage.tsx`, `api.ts`, `pages.test.tsx`
 - Test: `packages/commons/src/admin/signed-in.itest.ts`
 
 **Interfaces:**
+
 - Produces:
   - `POST /api/operator/labs/:lab/starter-budget` `{ usd: number | null }`, `usd >= 0`.
   - `GET /api/operator/labs` gains `starterBudgetUsd`, `hostUsedUsd`, `runsGoing`,
@@ -431,10 +448,10 @@ dependency: encryption is `node:crypto`.
   - Your lab shows `Starter budget: $<used> of $<budget> used`, or nothing when `null`.
 
 - [ ] **Step 1: Write the failing tests:** `approving a hosted lab gives it $5, once` (approving
-  again after a suspension keeps what the operator set), `self-hosted labs get no starter budget`,
-  `the operator sets a lab's starter budget`, `a non-operator can't (404, as the operator's other
+      again after a suspension keeps what the operator set), `self-hosted labs get no starter budget`,
+      `the operator sets a lab's starter budget`, `a non-operator can't (404, as the operator's other
   routes)`, `the operator's labs list has the hosting counts and no run's content`, and the two
-  pages.
+      pages.
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** them and `pnpm test`. Expected: PASS.
@@ -443,6 +460,7 @@ dependency: encryption is `node:crypto`.
 ### Task 9: ADR 31, the guides, and the roadmap
 
 **Files:**
+
 - Create: `docs/adr/0031-lab-keys-and-launched-runs.md`
 - Modify: `docs/start/roadmap.md` (3b done; the pilot waits on Truman), `docs/guides/self-hosting.md`
   (`COMMONS_SECRET_KEY` and how to make one, `COMMONS_HOST_PRICES`, `COMMONS_TRUMAN_URL`, the
@@ -451,15 +469,15 @@ dependency: encryption is `node:crypto`.
   them; check them here).
 
 - [ ] **Step 1:** Write ADR 31 from the spec: context, the decisions as built, alternatives (A and
-  C for the worker; a monthly budget; checking a key when saved), and any ledger rulings.
+      C for the worker; a monthly budget; checking a key when saved), and any ledger rulings.
 - [ ] **Step 2:** Update the guides and roadmap. Plain words.
 - [ ] **Step 3: Run** `pnpm check && pnpm typecheck && pnpm test` and
-  `TEST_DATABASE_URL=… pnpm test:db`. Expected: PASS.
+      `TEST_DATABASE_URL=… pnpm test:db`. Expected: PASS.
 - [ ] **Step 4: End to end, by hand** (scratchpad, fresh clone): `docker compose up` with
-  `HOSTED=true`, a `COMMONS_SECRET_KEY`, a host price list and no model keys; serve the fake
-  platform over HTTP as the "Truman" address; make and approve a lab; store a grant; upload the
-  human example with a start a few minutes ahead and `platform: truman3`; see the sign-off refuse
-  the residents' model (no key); switch the plan to the objector example that calls no model;
-  Launch; watch the job go `running` and a batch link appear; `docker compose restart runs` and
-  see it resume; Stop, Carry on, End. Record the result in the ledger.
+      `HOSTED=true`, a `COMMONS_SECRET_KEY`, a host price list and no model keys; serve the fake
+      platform over HTTP as the "Truman" address; make and approve a lab; store a grant; upload the
+      human example with a start a few minutes ahead and `platform: truman3`; see the sign-off refuse
+      the residents' model (no key); switch the plan to the objector example that calls no model;
+      Launch; watch the job go `running` and a batch link appear; `docker compose restart runs` and
+      see it resume; Stop, Carry on, End. Record the result in the ledger.
 - [ ] **Step 5: Commit** `ADR 31, and the guides: lab keys, Launch, and the runs worker`.
