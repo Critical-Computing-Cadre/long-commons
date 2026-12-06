@@ -18,11 +18,23 @@ export const RUN_POLL_MS = 2_000;
 export const ASK_MS = 5_000;
 /** How often it checks each held run's health, and posts what's new to the lab's webhook. */
 export const STATUS_MS = 300_000;
-/** The most runs one runs worker holds at once. */
-export const MAX_HELD = 50;
-/** Connections in each held run's own pool: one keeps the run's lock, the rest its reads and saves. */
-const RUN_POOL = 4;
+/** The most runs one runs worker holds at once, unless COMMONS_MAX_RUNS says. */
+export const MAX_RUNS = 20;
+/**
+ * Connections in each held run's own pool: one keeps the run's lock, one its reads and saves. With
+ * the one keeping its job's lock, a held run uses 3, so a runs worker uses about 3 × its most runs.
+ */
+const RUN_POOL = 2;
+
+/** The most runs a runs worker holds: COMMONS_MAX_RUNS, a whole number from 1, else 20. Null if it isn't one. */
+export function maxRuns(env: Record<string, string | undefined>): number | null {
+  const text = env.COMMONS_MAX_RUNS;
+  if (text === undefined || text === "") return MAX_RUNS;
+  return /^[1-9]\d*$/.test(text) ? Number(text) : null;
+}
 const HOUR_MS = 3_600_000;
+
+export const MAX_RUNS_PROBLEM = "COMMONS_MAX_RUNS is a whole number of runs, from 1.";
 
 export const TOO_MANY_TAKES =
   "This run was started 3 times in an hour without saving, so it waits for you. Carry on when the cause is fixed.";
@@ -65,6 +77,12 @@ export function tooManyTakes(takes: string[], lastSavedAt: string | null, now: D
   const first = Date.parse(takes[takes.length - 3] as string);
   if (now.getTime() - first > HOUR_MS) return false;
   return lastSavedAt === null || Date.parse(lastSavedAt) <= first;
+}
+
+/** The worker's environment for a run, without the host's model keys. */
+function runEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const { ANTHROPIC_API_KEY: _a, OPENAI_API_KEY: _o, ...rest } = env;
+  return rest;
 }
 
 /** How a held run ended: recorded on its job, or, stopped by SIGTERM, left running for another. */
@@ -249,7 +267,8 @@ async function holdRun(
           keep(text);
           lastError = hide(text);
         },
-        env: { ...env, COMMONS_GRANT: grant.value, COMMONS_LAB: lab },
+        // The host's model keys stay with the payer: every model comes through io.models.
+        env: { ...runEnv(env), COMMONS_GRANT: grant.value, COMMONS_LAB: lab },
         signal: stop.signal,
         models: (ref, role) => payingModel(ref, payer, role),
         conn: runConn,
@@ -309,11 +328,13 @@ async function holdRun(
 
       const code = await command(argv, io);
       for (const timer of timers) clearInterval(timer);
-      if (code === 0) {
+      if (code === NEEDS_A_PERSON) return { state: "stopped", reason: null, question: lastError };
+      // Stopped by the worker, the run's exit says nothing: one stopped while it waits for a batch
+      // has nothing open, and exits 0. An `end` isn't stopped by a signal, so its exit is its own.
+      const stoppedFor = argv[0] === "end" ? null : (why as Why | null);
+      if (stoppedFor === null && code === 0) {
         return { state: "done", reason: argv[0] === "end" ? byWhom("Ended", job) : null };
       }
-      if (code === NEEDS_A_PERSON) return { state: "stopped", reason: null, question: lastError };
-      const stoppedFor = why as Why | null;
       if (stoppedFor === "end") {
         // The run let go of its lock with its turn. Now every world it opened is closed.
         const { signal: _, ...rest } = io;
@@ -396,7 +417,10 @@ export async function runRuns({
     statusMs,
     fetch,
   };
+  const most = maxRuns(env);
+  if (most === null) throw new Error(MAX_RUNS_PROBLEM);
   const held = new Set<Promise<void>>();
+  let saidFull = false;
 
   /** Takes one run, if one is free, and starts holding it. */
   async function takeOne(): Promise<boolean> {
@@ -445,11 +469,17 @@ export async function runRuns({
 
   while (!signal.aborted) {
     let took = false;
-    if (held.size < MAX_HELD) {
+    if (held.size < most) {
+      saidFull = false;
       took = await takeOne().catch((error: Error) => {
         log(`taking a run: ${error.message}`);
         return false;
       });
+    } else if (!saidFull) {
+      saidFull = true;
+      log(
+        `This runs worker holds ${most} runs, its most (COMMONS_MAX_RUNS). It takes no more until one ends.`,
+      );
     }
     if (!took) await sleep(pollMs, signal);
   }

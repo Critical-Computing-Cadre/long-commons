@@ -71,15 +71,15 @@ interface Call {
  * A command that records what it was given and waits to be told how it ends. A signal ends it as
  * launch ends when stopped early: 1. Commands in `at once` end at once with their code.
  */
-function stub(atOnce: Record<string, number> = { end: 0, status: 0 }) {
+function stub(atOnce: Record<string, number> = { end: 0, status: 0 }, stopped = 1) {
   const calls: Call[] = [];
   const command = (argv: string[], io: Io) =>
     new Promise<number>((resolve) => {
       calls.push({ argv, io, finish: resolve });
       const code = atOnce[argv[0] ?? ""];
       if (code !== undefined) return resolve(code);
-      if (io.signal?.aborted) return resolve(1);
-      io.signal?.addEventListener("abort", () => resolve(1), { once: true });
+      if (io.signal?.aborted) return resolve(stopped);
+      io.signal?.addEventListener("abort", () => resolve(stopped), { once: true });
     });
   return { calls, command };
 }
@@ -341,7 +341,7 @@ test("no key or grant appears in the job's log or row", async () => {
   try {
     await expect.poll(() => calls.length).toBe(1);
     const io = calls[0]?.io as Io;
-    io.out(`grant ${io.env.COMMONS_GRANT} key ${KEY} host ${io.env.ANTHROPIC_API_KEY}`);
+    io.out(`grant ${io.env.COMMONS_GRANT} key ${KEY} host sk-ant-host-0123456789`);
     io.err(`webhook ${WEBHOOK}`);
     calls[0]?.finish(1);
     await expect.poll(async () => (await reread(id)).state).toBe("failed");
@@ -409,6 +409,89 @@ test("a held run's health is posted to the lab's webhook by status", async () =>
   } finally {
     await w.stop();
     await db.owner.sql`delete from lab_secrets where kind = 'webhook'`;
+  }
+});
+
+// A real launch or resume stopped while it waits for a batch has nothing open, and exits 0.
+test("SIGTERM while a run waits, so it exits 0, leaves the job running and unlocked", async () => {
+  const id = await launchJob("wait-term-1");
+  const { calls, command } = stub({ end: 0, status: 0 }, 0);
+  const w = worker(command);
+  await expect.poll(() => calls.length).toBe(1);
+  await w.stop();
+  expect((await reread(id)).state).toBe("running");
+  expect(await lockFree(id)).toBe(true);
+});
+
+test("Stop while a run waits, so it exits 0, stops the job", async () => {
+  const id = await launchJob("wait-stop-1");
+  const { calls, command } = stub({ end: 0, status: 0 }, 0);
+  const w = worker(command);
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    await db.owner.sql`update jobs set ask = 'stop', asked_by = 'Ada', asked_why = 'a pause'
+      where id = ${id}`;
+    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    expect((await reread(id)).reason).toBe("Stopped by Ada: a pause");
+  } finally {
+    await w.stop();
+  }
+});
+
+test("End while a run waits, so it exits 0, runs end, and the job is done", async () => {
+  const id = await launchJob("wait-end-1");
+  const { calls, command } = stub({ end: 0, status: 0 }, 0);
+  const w = worker(command);
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    await db.owner.sql`update jobs set ask = 'end', asked_by = 'Ada', asked_why = 'over'
+      where id = ${id}`;
+    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    expect(calls[1]?.argv).toEqual(["end", "wait-end-1", "--yes"]);
+    expect((await reread(id)).reason).toBe("Ended by Ada: over");
+  } finally {
+    await w.stop();
+  }
+});
+
+test("a runs worker at its limit takes no more runs, and says so once", async () => {
+  await launchJob("limit-a");
+  await launchJob("limit-b");
+  const { calls, command } = stub();
+  const w = worker(command, { env: { ...env(), COMMONS_MAX_RUNS: "1" } });
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    await new Promise((done) => setTimeout(done, 300));
+    expect(calls.length).toBe(1);
+    expect(w.log.filter((line) => line.includes("holds 1 runs, its most"))).toHaveLength(1);
+    calls[0]?.finish(0);
+    await expect.poll(() => calls.length).toBe(2);
+    expect(calls[1]?.argv[3]).toBe("limit-b");
+    calls[1]?.finish(0);
+  } finally {
+    await w.stop();
+  }
+});
+
+test("a held run's environment has no host model key: its models come through io.models", async () => {
+  await launchJob("nokeys-1");
+  const { calls, command } = stub();
+  const w = worker(command, {
+    env: {
+      ...env(),
+      ANTHROPIC_API_KEY: "sk-ant-host-0123456789",
+      OPENAI_API_KEY: "sk-openai-0123456789",
+    },
+  });
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    const given = calls[0]?.io.env ?? {};
+    expect("ANTHROPIC_API_KEY" in given).toBe(false);
+    expect("OPENAI_API_KEY" in given).toBe(false);
+    expect(given.COMMONS_GRANT).toBe(GRANT);
+    calls[0]?.finish(0);
+  } finally {
+    await w.stop();
   }
 });
 

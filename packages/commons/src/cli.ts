@@ -1198,9 +1198,11 @@ async function runsWorker(url: string, io: Io): Promise<number> {
   const hostPrices = await loadHostPrices(io.env).catch((error: Error) => {
     throw new Stop(error.message);
   });
-  const { runRuns, MAX_HELD } = await import("./jobs/runs.ts");
+  const { runRuns, maxRuns, MAX_RUNS_PROBLEM } = await import("./jobs/runs.ts");
+  const most = maxRuns(io.env);
+  if (most === null) throw new Stop(MAX_RUNS_PROBLEM);
   // A pool of its own: each run it holds keeps one connection here for its job's lock.
-  const conn = createDb(url, { poolSize: MAX_HELD + 5 });
+  const conn = createDb(url, { poolSize: most + 5 });
   io.out("Runs worker started. Waiting for launched runs.");
   try {
     await runRuns({

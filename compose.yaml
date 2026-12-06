@@ -85,7 +85,9 @@ services:
 
   # Keeps the runs labs launch from the admin app going, for days, each with its lab's grant and
   # keys, or the host's keys within a starter budget. On a stop each run finishes its turn first,
-  # and the next runs worker resumes it.
+  # and the next runs worker resumes it. Each run it holds uses 3 database connections, and the
+  # worker 5 more, so COMMONS_MAX_RUNS × 3 + 5, with the app and the other worker, must stay under
+  # Postgres's max_connections (100 unless changed). 20 runs, the default, use 65.
   runs:
     build: .
     command: ["worker", "--runs"]
@@ -101,6 +103,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       COMMONS_TRUMAN_URL: ${COMMONS_TRUMAN_URL:-}
+      # The most runs it holds at once. More wait until one ends.
+      COMMONS_MAX_RUNS: ${COMMONS_MAX_RUNS:-20}
     depends_on:
       migrate:
         condition: service_completed_successfully

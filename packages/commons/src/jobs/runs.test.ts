@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { loadPlan } from "../plan/load.ts";
 import { EXAMPLE_PLAN, NORMS_PLAN } from "../testing.ts";
-import { runArgv, TOO_MANY_TAKES, tooManyTakes } from "./runs.ts";
+import { maxRuns, runArgv, TOO_MANY_TAKES, tooManyTakes } from "./runs.ts";
 
 const job = (more: { ask?: "stop" | "end" | null; nextFlags?: string[] } = {}) => ({
   path: "lines/plan.yaml",
@@ -89,4 +89,12 @@ test("the three takes' copy", () => {
   expect(TOO_MANY_TAKES).toBe(
     "This run was started 3 times in an hour without saving, so it waits for you. Carry on when the cause is fixed.",
   );
+});
+
+test("the most runs a runs worker holds: COMMONS_MAX_RUNS, else 20", () => {
+  expect(maxRuns({})).toBe(20);
+  expect(maxRuns({ COMMONS_MAX_RUNS: "" })).toBe(20);
+  expect(maxRuns({ COMMONS_MAX_RUNS: "5" })).toBe(5);
+  for (const bad of ["0", "-1", "2.5", "many"])
+    expect(maxRuns({ COMMONS_MAX_RUNS: bad })).toBeNull();
 });
