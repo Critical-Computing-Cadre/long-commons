@@ -108,13 +108,14 @@ test("End needs the run's name, copied exactly", async () => {
   expect((await reread(id)).ask).toBeNull();
 });
 
-test("an answer sends a stopped job back to waiting with its flags, clears the question and the takes, and is logged", async () => {
+test("an answer sends a stopped job back to waiting with its flags, keeps the question for the worker, clears the takes, and is logged", async () => {
   const takes = 3;
   const made = await launchJob("stopped", { question: "Did world few-h1 make a seat?", takes });
   await answer(conn, "a", made, { by: "Di", made: "world-77" });
+  // Kept until the runs worker takes the answer, so an answer resume refuses asks it again.
   expect(await reread(made)).toMatchObject({
     state: "waiting",
-    question: null,
+    question: "Did world few-h1 make a seat?",
     nextFlags: ["--made", "world-77"],
     takes: [],
     ask: null,
@@ -125,7 +126,7 @@ test("an answer sends a stopped job back to waiting with its flags, clears the q
   await answer(conn, "a", nothing, { by: "Di", madeNothing: true });
   expect(await reread(nothing)).toMatchObject({
     state: "waiting",
-    question: null,
+    question: "Which seat?",
     nextFlags: ["--made-nothing"],
     takes: [],
   });
@@ -155,6 +156,16 @@ test("an answer to a job that isn't stopped is refused, and so is the wrong kind
   );
   for (const made of ["", "two words", "x".repeat(201), "a\tb"]) {
     expect(await refused(answer(conn, "a", asking, { by: "Di", made }))).toMatch(/id/);
+  }
+  expect((await reread(asking)).state).toBe("stopped");
+});
+
+test("an id that starts with - is refused, since resume would read it as a flag", async () => {
+  const asking = await launchJob("stopped", { question: "Which seat?" });
+  for (const made of ["-x", "--made-nothing"]) {
+    expect(await refused(answer(conn, "a", asking, { by: "Di", made }))).toBe(
+      "An id doesn't start with -. Give the id of what was made, as Truman's admin shows it.",
+    );
   }
   expect((await reread(asking)).state).toBe("stopped");
 });

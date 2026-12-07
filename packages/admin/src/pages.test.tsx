@@ -826,6 +826,22 @@ test("a stopped run shows its question and both answers", async () => {
   expect(html).not.toContain(">Stop</button>");
 });
 
+test("a stopped run whose answer was refused shows the question again, with why", async () => {
+  const launch = LAUNCH({
+    state: "stopped",
+    question: "I can't tell whether Truman made world few-h1.",
+    reason: "seat-9 is one of this run's own seats or worlds. Check the id.",
+  });
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={launch} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  const text = seen(html);
+  expect(text).toContain("I can't tell whether Truman made world few-h1.");
+  expect(text).toContain("seat-9 is one of this run's own seats or worlds. Check the id.");
+  expect(html).toContain(">It was made</button>");
+  expect(html).not.toContain(">Carry on</button>");
+});
+
 test("a run stopped for another reason shows the reason and Carry on", async () => {
   const launch = LAUNCH({ state: "stopped", reason: "Stopped by Di: Looks wrong" });
   const html = await render(

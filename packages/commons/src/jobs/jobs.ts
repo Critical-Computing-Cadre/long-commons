@@ -360,7 +360,8 @@ const isMadeId = (id: string) => id.length > 0 && id.length <= ID_MAX && !/\s/.t
  * Answers a stopped launched run. "Made" and "made nothing" answer a question about something
  * Truman may have made; Carry on answers a run stopped for another reason. The job goes back to
  * `waiting`, to be taken as a `resume` with the answer as its flags. Its takes are cleared, or a
- * Carry on within the hour would stop it again at once.
+ * Carry on within the hour would stop it again at once. The question stays until the runs worker
+ * takes the answer, so an answer `resume` refuses can be asked again.
  */
 export async function answer(
   conn: Connection,
@@ -370,6 +371,11 @@ export async function answer(
   now: Date = new Date(),
 ): Promise<Job> {
   const made = "made" in given ? given.made : null;
+  if (made?.startsWith("-")) {
+    throw new JobRefused(
+      "An id doesn't start with -. Give the id of what was made, as Truman's admin shows it.",
+    );
+  }
   if (made !== null && !isMadeId(made)) {
     throw new JobRefused(
       `Give the id of what was made: one word, at most ${ID_MAX} characters, with no spaces.`,
@@ -394,7 +400,7 @@ export async function answer(
     }
     const line = logged(now, given.by, what);
     await tx`
-      update jobs set state = 'waiting', question = null, reason = null, ask = null,
+      update jobs set state = 'waiting', reason = null, ask = null,
         takes = '{}', next_flags = ${JSON.stringify(flags)}::jsonb,
         log = case when log = '' then ${line} else log || E'\n' || ${line} end
       where lab = ${lab} and id = ${id} and state = 'stopped'`;

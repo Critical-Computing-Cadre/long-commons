@@ -4,7 +4,7 @@ import { type Connection, createDb } from "@long-commons/db";
 import type { Io } from "../cli.ts";
 import { labPayer, loadHostPrices, payingModel } from "../paying/index.ts";
 import { databaseRuns, inLab } from "../place/database.ts";
-import { type FrozenPlan, loadPlan, playedByScript } from "../plan/load.ts";
+import { type FrozenPlan, loadPlan, PlanProblems, playedByScript } from "../plan/load.ts";
 import { openSecret, type Sealer, sealer } from "../secrets/index.ts";
 import { withUpload } from "../uploads/index.ts";
 import type { Prices } from "../worlds/spend.ts";
@@ -36,6 +36,8 @@ export function maxRuns(env: Record<string, string | undefined>): number | null 
 const HOUR_MS = 3_600_000;
 
 export const MAX_RUNS_PROBLEM = "COMMONS_MAX_RUNS is a whole number of runs, from 1.";
+
+const COULD_NOT_END = "The run couldn't be ended. End it again.";
 
 export const TOO_MANY_TAKES =
   "This run was started 3 times in an hour without saving, so it waits for you. Carry on when the cause is fixed.";
@@ -89,7 +91,11 @@ type Ending =
       state: "done" | "failed" | "stopped";
       reason: string | null;
       question?: string | null;
-      clearAsk?: boolean;
+      /**
+       * `stop`: a Stop acted on is cleared, and an End asked since sends the job back to waiting.
+       * `all`: whatever was asked is cleared, as after an End that couldn't finish.
+       */
+      clearAsk?: "stop" | "all";
     }
   | { state: "running" };
 
@@ -200,7 +206,7 @@ async function holdRun(
   };
 
   if (job.ask === "stop")
-    return { state: "stopped", reason: byWhom("Stopped", job), clearAsk: true };
+    return { state: "stopped", reason: byWhom("Stopped", job), clearAsk: "stop" };
   if (job.ask !== "end" && tooManyTakes(job.takes, await savedAt(conn, lab, run), new Date())) {
     return { state: "stopped", reason: TOO_MANY_TAKES, question: null };
   }
@@ -239,12 +245,15 @@ async function holdRun(
         platformUrl: grant.url ?? env.COMMONS_TRUMAN_URL ?? "",
       });
       // A person's answer is given once. Should this take stop before resume records it, resume
-      // asks the question again.
+      // asks the question again. The question answered is kept here, to ask again if resume
+      // refuses the answer.
+      const answered = job.nextFlags.length > 0 ? job.question : null;
       if (job.nextFlags.length > 0) {
         await inLab(
           conn,
           lab,
-          (tx) => tx`update jobs set next_flags = '[]'::jsonb where lab = ${lab} and id = ${id}`,
+          (tx) => tx`update jobs set next_flags = '[]'::jsonb, question = null
+            where lab = ${lab} and id = ${id}`,
         );
       }
       let noted = job.note;
@@ -346,8 +355,16 @@ async function holdRun(
       // Stopped by the worker, the run's exit says nothing: one stopped while it waits for a batch
       // has nothing open, and exits 0. An `end` isn't stopped by a signal, so its exit is its own.
       const stoppedFor = argv[0] === "end" ? null : (why as Why | null);
-      if (stoppedFor === null && code === 0) {
-        return { state: "done", reason: argv[0] === "end" ? byWhom("Ended", job) : null };
+      if (stoppedFor === null) {
+        if (code === 0) {
+          return { state: "done", reason: argv[0] === "end" ? byWhom("Ended", job) : null };
+        }
+        // A failure is a person's to look at, never the end of a run with people in it: Carry on
+        // takes it again, and End can be asked again.
+        if (argv[0] === "end") {
+          return { state: "stopped", reason: lastError ?? COULD_NOT_END, clearAsk: "all" };
+        }
+        return { state: "stopped", reason: lastError ?? "The run stopped.", question: answered };
       }
       if (stoppedFor === "end") {
         // The run let go of its lock with its turn. Now every world it opened is closed.
@@ -355,13 +372,12 @@ async function holdRun(
         lastError = null;
         const closed = await command(["end", run, "--yes"], rest);
         if (closed === 0) return { state: "done", reason: byWhom("Ended", job) };
-        return { state: "failed", reason: lastError ?? "The run couldn't be ended." };
+        return { state: "stopped", reason: lastError ?? COULD_NOT_END, clearAsk: "all" };
       }
       if (stoppedFor === "stop") {
-        return { state: "stopped", reason: byWhom("Stopped", job), clearAsk: true };
+        return { state: "stopped", reason: byWhom("Stopped", job), clearAsk: "stop" };
       }
-      if (stoppedFor === "shutdown") return { state: "running" };
-      return { state: "failed", reason: lastError ?? "The run stopped." };
+      return { state: "running" };
     });
   } finally {
     for (const timer of timers) clearInterval(timer);
@@ -377,7 +393,8 @@ async function record(conn: Connection, taken: { id: string; lab: string }, endi
   if (ending.state === "running") return;
   // A Stop is cleared once acted on. An End asked since stays: the job goes back to waiting, and
   // the next take runs `end`.
-  const stop = ending.clearAsk === true;
+  const stop = ending.clearAsk === "stop";
+  const all = ending.clearAsk === "all";
   await inLab(
     conn,
     lab,
@@ -386,7 +403,7 @@ async function record(conn: Connection, taken: { id: string; lab: string }, endi
         state = case when ${stop} and ask = 'end' then 'waiting' else ${ending.state} end,
         reason = ${ending.reason}, question = ${ending.question ?? null},
         finished_at = case when ${ending.state === "stopped"} then null else now() end,
-        ask = case when ${stop} and ask = 'stop' then null else ask end
+        ask = case when ${all} or (${stop} and ask = 'stop') then null else ask end
       where lab = ${lab} and id = ${id}`,
   );
 }
@@ -464,9 +481,15 @@ export async function runRuns({
         try {
           ending = await holdRun(shared, job, signal);
         } catch (error) {
-          // The error is for whoever runs the worker. The job's page says only that it failed.
+          // The error is for whoever runs the worker. The job's page says only that something went
+          // wrong.
           log(`job ${job.id} in ${job.lab}: ${error instanceof Error ? error.stack : error}`);
-          ending = { state: "failed", reason: WORKER_FAILED };
+          // A plan its upload can't load never will: the upload never changes. Anything else may
+          // pass, so it waits for a person to carry on.
+          ending = {
+            state: error instanceof PlanProblems ? "failed" : "stopped",
+            reason: WORKER_FAILED,
+          };
         }
         await record(conn, job, ending);
         log(`job ${job.id} in ${job.lab}: ${ending.state}`);

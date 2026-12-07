@@ -396,7 +396,7 @@ test("no key or grant appears in the job's log or row", async () => {
     io.out(`grant ${io.env.COMMONS_GRANT} key ${KEY} host sk-ant-host-0123456789`);
     io.err(`webhook ${WEBHOOK}`);
     calls[0]?.finish(1);
-    await expect.poll(async () => (await reread(id)).state).toBe("failed");
+    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
     const [row] = await db.owner.sql`select * from jobs where id = ${id}`;
     const text = JSON.stringify(row);
     expect(text).toContain("grant");
@@ -542,6 +542,93 @@ test("a held run's environment has no host model key: its models come through io
     expect("OPENAI_API_KEY" in given).toBe(false);
     expect(given.COMMONS_GRANT).toBe(GRANT);
     calls[0]?.finish(0);
+  } finally {
+    await w.stop();
+  }
+});
+
+test("a resume that exits 1 stops the job with its reason, and Carry on resumes it", async () => {
+  const id = await launchJob("blip-1");
+  await db.owner.sql`insert into runs (lab, name, plan) values ('a', 'blip-1', '{}')`;
+  const { calls, command } = stub();
+  const w = worker(command);
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    calls[0]?.io.err("Truman didn't answer: 502 Bad Gateway");
+    calls[0]?.finish(1);
+    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    expect(await reread(id)).toMatchObject({
+      reason: "Truman didn't answer: 502 Bad Gateway",
+      question: null,
+    });
+    await answer(db.conn, "a", id, { by: "Ada", carryOn: true });
+    await expect.poll(() => calls.length).toBe(2);
+    expect(calls[1]?.argv).toEqual(["resume", "blip-1"]);
+    calls[1]?.finish(0);
+    await expect.poll(async () => (await reread(id)).state).toBe("done");
+  } finally {
+    await w.stop();
+  }
+});
+
+test("an end that exits 1 stops the job with its reason, and End can be asked again", async () => {
+  const id = await launchJob("half-end-1");
+  await db.owner.sql`insert into runs (lab, name, plan) values ('a', 'half-end-1', '{}')`;
+  await db.owner.sql`update jobs set ask = 'end', asked_by = 'Ada', asked_why = 'over'
+    where id = ${id}`;
+  const ends: number[] = [1, 0];
+  const calls: string[][] = [];
+  const command = async (argv: string[], io: Io) => {
+    calls.push(argv);
+    if (argv[0] !== "end") return 0;
+    const code = ends.shift() ?? 0;
+    if (code !== 0) io.err("few-h1 couldn't be closed (503). Run end again to close the rest.");
+    return code;
+  };
+  const w = worker(command);
+  try {
+    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    expect(await reread(id)).toMatchObject({
+      reason: "few-h1 couldn't be closed (503). Run end again to close the rest.",
+      ask: null,
+    });
+    await askEnd(db.conn, "a", id, { by: "Ada", why: "again", name: "half-end-1" });
+    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    expect(calls).toEqual([
+      ["end", "half-end-1", "--yes"],
+      ["end", "half-end-1", "--yes"],
+    ]);
+    expect((await reread(id)).reason).toBe("Ended by Ada: again");
+  } finally {
+    await w.stop();
+  }
+});
+
+test("a resume given --made x that exits 1 is stopped again with the same question", async () => {
+  const question = "The run stopped while making seat few-h1. Was it made?";
+  const id = await launchJob("wrong-id-1");
+  await db.owner.sql`insert into runs (lab, name, plan) values ('a', 'wrong-id-1', '{}')`;
+  await db.owner.sql`update jobs set state = 'stopped', question = ${question} where id = ${id}`;
+  await answer(db.conn, "a", id, { by: "Ada", made: "seat-9" });
+  const { calls, command } = stub();
+  const w = worker(command);
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0]?.argv).toEqual(["resume", "wrong-id-1", "--made", "seat-9"]);
+    calls[0]?.io.err("seat-9 is one of this run's own seats or worlds. Check the id.");
+    calls[0]?.finish(1);
+    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    expect(await reread(id)).toMatchObject({
+      question,
+      reason: "seat-9 is one of this run's own seats or worlds. Check the id.",
+      nextFlags: [],
+    });
+    // The person can answer again.
+    await answer(db.conn, "a", id, { by: "Ada", madeNothing: true });
+    await expect.poll(() => calls.length).toBe(2);
+    expect(calls[1]?.argv).toEqual(["resume", "wrong-id-1", "--made-nothing"]);
+    calls[1]?.finish(0);
+    await expect.poll(async () => (await reread(id)).state).toBe("done");
   } finally {
     await w.stop();
   }

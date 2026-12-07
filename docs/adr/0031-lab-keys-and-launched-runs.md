@@ -70,15 +70,22 @@ operator can change (as in Truman's ADR 71), and both Stop and End for a launche
   do: every model goes through the payer. Holding a run is the run's own lock (ADR 28). A run
   whose worker stopped has no lock, and the next runs worker takes it and resumes it.
 - **A job of kind `launch` stays `running` while its run goes,** and ends `done` when the run has
-  finished and been measured, or `failed` with the command's reason. 3a's rule of failing after a
-  third take doesn't apply, since every deploy restarts every run. A run taken three times in an
-  hour without saving once is `stopped` instead, with that reason. A run waiting for its first
-  batch saves on every pass, so waiting counts.
+  finished and been measured. A run with people in it is never ended by a failure. When `launch`,
+  `resume` or `end` exits with an error (Truman down for a while, a database write that failed,
+  an End that closed only some worlds), the job is `stopped`, with the command's reason, and
+  Carry on or End takes it again. Only a plan its upload can't load is `failed`, since an upload
+  never changes. 3a's rule of failing after a third take doesn't apply, since every deploy
+  restarts every run. A run taken three times in an hour without saving once is `stopped`
+  instead, with that reason. A run waiting for its first batch saves on every pass, so waiting
+  counts.
 - **A run that needs a person** (`resume`'s exit 3) puts its job in a new state, `stopped`, with
   the question `resume` asked. Its page offers the two answers: "Nothing was made" and "It was
   made: <id>". A run stopped for another reason offers "Carry on". Editors and owners answer. The
   answer is recorded with who gave it and when, the job goes back to `waiting` with the answer as
-  its flags, and its takes are cleared so a Carry on doesn't stop it again at once.
+  its flags, and its takes are cleared so a Carry on doesn't stop it again at once. An id can't
+  start with `-`, which `resume` would read as a flag. If `resume` refuses the answer (an id that
+  is one of the run's own worlds or seats, or one Truman doesn't know), the job is `stopped` again
+  with the same question and the refusal, so the person can answer again.
 - **Stop and End.** Stop (editors and owners): no new batch opens and residents go quiet. Worlds
   already open stay open on Truman, and the people in them carry on without residents. The job is
   `stopped`, with who stopped it and why, and Carry on resumes it. End (owners only, behind typing

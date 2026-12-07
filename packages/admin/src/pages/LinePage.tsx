@@ -320,8 +320,10 @@ export function LaunchPanel({
       {launch.state === "stopped" && launch.question && (
         <p className="mt-2 text-sm font-medium">{launch.question}</p>
       )}
-      {launch.state === "stopped" && !launch.question && launch.reason && (
-        <p className="mt-2 text-sm font-medium">{launch.reason}</p>
+      {launch.state === "stopped" && launch.reason && (
+        <p className={launch.question ? "mt-1 text-sm text-red-800" : "mt-2 text-sm font-medium"}>
+          {launch.reason}
+        </p>
       )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-red-800">

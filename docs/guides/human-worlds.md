@@ -77,8 +77,14 @@ Editors and owners answer:
 - **Nothing was made**, or **It was made**, with the id you found: the run stopped while making a
   world or a resident and can't tell whether Truman made it. Look in Truman's admin first, as in
   [When it stops](#when-it-stops). These are `resume`'s `--made-nothing` and `--made <id>`.
+  If the run refuses the id, the question comes back with the reason, and you can answer again.
 - **Carry on**: the run stopped for another reason, such as being started 3 times in an hour
-  without saving, or a person's Stop. Fix the cause first.
+  without saving, a person's Stop, or an error, such as Truman not answering for a while. The page
+  shows the reason. Fix the cause first.
+
+A run is never ended by an error. It stops and waits for you, and the people in its open worlds
+carry on without residents until you Carry on or End it. If End can't close every world, the run
+stops with the reason, and you can End it again.
 
 **Stop and End.**
 
