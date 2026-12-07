@@ -32,7 +32,71 @@ residents: { from: residents/helper.yaml, mandate: mandates/default.yaml, conten
 - A human world faces people, so a resident's lines need a content check with a model. `script` is
   refused.
 
-## Sign off, then launch
+## Launch from the admin app
+
+On a Long Commons with a database and a runs worker (see
+[Running the Long Commons yourself](self-hosting.md)), a lab launches human worlds from the app,
+with no command line. See [ADR 31](../adr/0031-lab-keys-and-launched-runs.md).
+
+1. **On Truman.** Make the study the plan names (`community.study`), with its consent and content
+   policy, and make the study's commons grant there.
+2. **Your lab.** An owner pastes the grant, with its Truman address (the server's own Truman unless
+   you give another), and the lab's model keys: an Anthropic key, and one OpenAI-compatible key,
+   used for every OpenAI-compatible model in the lab's plans whatever address they name. They're
+   kept sealed. Everyone in the lab sees which are set; owners also see the last four characters.
+   On a hosted Long Commons, a lab with no key of its own may use the host's keys within its
+   starter budget ($5 unless the operator changes it), for Anthropic models and OpenAI's own
+   address only, and only for models on the host's price list. The page shows what's used of it.
+3. **Upload and sign off.** Upload the plan folder on **Plans**. On the upload's page, beside a
+   plan with human copies and no problems, an owner presses **Launch**. Nothing is made yet. The
+   sign-off shows the human worlds, the batches and when each opens, the warnings, whose key pays
+   for each model (the residents, the content check, the checker and the coder), and the grant it
+   will use. Anything that would refuse the launch is listed: no grant for the study, a model no
+   key pays for, a first batch already due, a run name that's taken, a lab not yet approved, a plan
+   on the fake platform, or a content check with no model named in the plan (the app has no
+   `--content-check`, so name it in `residents.contentCheck`).
+4. **Confirm.** Give the run a name and confirm. The runs worker takes it within seconds and runs
+   `launch --yes` with the grant and keys. The job is `running` on **Jobs**, and the run's page
+   shows each batch's join link as it's made, an hour before the batch opens. Give that link to
+   the recruiting.
+
+From then the run is the runs worker's. If the worker restarts, it resumes the run by itself,
+making nothing twice. Pause, budgets and the review queue work from the run's page as below.
+
+**The keys as it goes.** A key added or removed on Your lab counts from a later call, within half
+a minute, with no restart. When nothing can pay for a call (a key removed, or the starter budget
+used up), the call fails like any failed call: the resident is quiet that turn, and the run's page
+and the lab's webhook say why. The plan's own budgets still apply, at the plan's prices.
+
+**Alerts.** An owner can set the lab's alert webhook on Your lab. Every five minutes the runs
+worker checks each run as `status` does and posts what's new there.
+
+**When it needs a person.** The run's page says why it stopped, and offers what you can do.
+Editors and owners answer:
+
+- **Nothing was made**, or **It was made**, with the id you found: the run stopped while making a
+  world or a resident and can't tell whether Truman made it. Look in Truman's admin first, as in
+  [When it stops](#when-it-stops). These are `resume`'s `--made-nothing` and `--made <id>`.
+- **Carry on**: the run stopped for another reason, such as being started 3 times in an hour
+  without saving, or a person's Stop. Fix the cause first.
+
+**Stop and End.**
+
+- **Stop** (editors and owners), with a reason: no new batch opens and residents go quiet. Worlds
+  already open stay open on Truman, and the people in them carry on without residents. Carry on
+  resumes the run.
+- **End** (owners only), after typing the run's name: the same, then every world the run opened is
+  closed on Truman, and the run is measured and marked finished. It can't be undone. People in
+  open worlds lose them, so closing worlds with people in them may be the research team's and the
+  IRB's decision.
+
+The runs worker sees either within seconds and lets the run go at the end of the turn in hand.
+Each is recorded with who did it and when, in the job's log.
+
+When the run has finished, the runs worker measures it with the same keys. Its measures and a zip
+of the run are on its page.
+
+## Sign off, then launch, from the command line
 
 ```sh
 pnpm commons validate plan.yaml
@@ -213,6 +277,7 @@ pnpm commons export runs/pilot-1 --out exports/pilot-1
 ## What isn't built yet
 
 - **A person accepting translated amendments** during a run.
-- **The pilot: three human worlds of the norms study.**
-
-These are Phase 4's part 3.
+- **The pilot: three human worlds of the norms study.** The software for it is built. It waits on
+  Truman 3's shared reactions and folding, and on seats reading a post's comments.
+- **Sending a plan from the command line** to a hosted Long Commons (`launch --to`), Phase 5 part
+  3c.

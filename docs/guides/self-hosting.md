@@ -11,10 +11,10 @@ Postgres needs to be 17 or later. From a copy of the repository:
 
 ```sh
 cp .env.example .env     # then change the two passwords in .env
-docker compose up -d --wait commons worker
+docker compose up -d --wait commons worker runs
 ```
 
-That starts four things:
+That starts five things:
 
 - **`postgres`**, the database. Its data is in the `postgres-data` volume.
 - **`migrate`**, which runs once as the database's owner, adds any tables that are new, and sets
@@ -23,6 +23,11 @@ That starts four things:
 - **`worker`**, which runs the simulations and sweeps labs ask for in the admin app, one at a
   time, with scripted minds: it never calls a model. For more at once, run more:
   `docker compose up -d --scale worker=2`. Two workers never take the same job (ADR 30).
+- **`runs`**, the runs worker, `commons worker --runs`, which keeps the runs labs launch from the
+  admin app going, for days (ADR 31). It holds every launched run at once, up to
+  `COMMONS_MAX_RUNS` (20). Each run it holds uses 3 database connections, and the worker 5 more,
+  so keep `COMMONS_MAX_RUNS` × 3 + 5, with the app and the other worker, under Postgres's
+  `max_connections` (100 unless changed).
 
 Every port is bound to 127.0.0.1, so other computers can't reach them.
 
@@ -116,9 +121,65 @@ docker compose exec -d commons node packages/commons/src/cli.ts resume <run>
 ```
 
 So update between runs where you can. A job the worker had in hand when it stopped is taken
-again from the start when it's back, and nothing half-made of it is kept. Runs that start and
-resume on their own come with the worker in Phase 5, part 3b. Without compose, run `commons db migrate` with `DATABASE_OWNER_URL` and `COMMONS_APP_PASSWORD`
+again from the start when it's back, and nothing half-made of it is kept.
+
+Runs launched from the admin app need none of that. On a stop, `runs` lets each finish its turn
+and save (compose gives it two minutes), and when it's back it takes every one again and resumes
+it, making nothing twice. A run killed mid-turn loses that turn. A run taken three times in an
+hour without saving waits for a person, who presses Carry on on its page.
+
+Without compose, run `commons db migrate` with `DATABASE_OWNER_URL` and `COMMONS_APP_PASSWORD`
 set.
+
+## Keys, grants, and the host's keys
+
+A lab that launches human worlds from the app keeps its model keys and its Truman grant in the Long
+Commons, on its **Your lab** page (owners only). They're sealed with the server's key, so set one
+before anyone saves a key:
+
+```sh
+openssl rand -base64 32    # put it in .env as COMMONS_SECRET_KEY=...
+```
+
+Keep it, and back it up apart from the database. Without it the app won't keep a key, and the
+keys already kept can't be opened: owners have to paste them again. Changing it has the same
+effect.
+
+The other settings, all in `.env`:
+
+- **`COMMONS_TRUMAN_URL`**: the Truman 3 address a grant gets when its owner leaves the address out.
+- **`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`**: the host's keys. Self-hosted (no `HOSTED`), they pay
+  for any model a lab has no key of its own for, as before. Hosted, they pay only within each lab's
+  starter budget, and only as the next item says.
+- **`COMMONS_HOST_PRICES`**: hosted, the host's price list: a file in the shape of a plan's
+  `prices`, dollars per million tokens by model name. The host's keys pay only for models on it,
+  only for Anthropic or for OpenAI at exactly `https://api.openai.com/v1` (never an address a plan
+  names), and the starter budget is counted at these prices. Without it the host pays for nothing.
+
+  ```yaml
+  # host-prices.yaml
+  claude-opus-5-5: { input: 15, output: 75 }
+  ```
+
+  It's a path inside the containers. The app needs it as well as `runs`, since Launch's sign-off
+  says whose key will pay. Mount it into both with a `compose.override.yaml` beside `compose.yaml`,
+  which compose reads by itself:
+
+  ```yaml
+  services:
+    commons:
+      volumes: ["./host-prices.yaml:/config/host-prices.yaml:ro"]
+    runs:
+      volumes: ["./host-prices.yaml:/config/host-prices.yaml:ro"]
+  ```
+
+  and set `COMMONS_HOST_PRICES=/config/host-prices.yaml`. A changed price counts from later calls.
+- **`COMMONS_MAX_RUNS`**: the most runs one runs worker holds (20). More wait until one ends.
+
+Hosted, a lab gets a starter budget of $5 on the host's keys when an operator approves it. The
+operator changes it, or makes it no limit, on the **Operator** page, which also shows what each lab
+has used and how many of its runs are going or stopped. A lab made with `lab setup` has no limit.
+Several calls at once can go over a budget by a call or two. See ADR 31.
 
 ## Moving runs in and out
 
@@ -166,5 +227,6 @@ does). The limit on sign-in tries counts that last address. With HTTPS in front,
 Commons, for an operator to approve (`account operator <email>` makes you one). If the app is published on a port other than 5190,
 set `COMMONS_PORT` in `.env`, so it answers to that port: it refuses any address it wasn't told.
 
-See [ADR 28](../adr/0028-a-run-in-postgres.md) and
-[ADR 29](../adr/0029-labs-accounts-and-sign-in.md) for why it's built this way.
+See [ADR 28](../adr/0028-a-run-in-postgres.md),
+[ADR 29](../adr/0029-labs-accounts-and-sign-in.md) and
+[ADR 31](../adr/0031-lab-keys-and-launched-runs.md) for why it's built this way.

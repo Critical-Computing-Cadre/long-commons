@@ -62,6 +62,12 @@ It makes nothing twice. `--answer-only` records the answer and stops, for a serv
 making a world or a resident, it stops and asks (exit code 3): say `--made-nothing` if it isn't on
 the platform, or `--made <id>` if it is, and the run removes it and makes it again.
 
+**`end <run> [--yes] [--platform-url <url>]`** closes every world of a live or launched run on
+the platform, for good, and measures the run. Without `--yes` it only lists the worlds it would
+close. People in open worlds lose them, so it's for the research team to decide. It refuses a run
+that's still going: stop it first. The platform's address is the one the run was started with,
+unless `--platform-url` says.
+
 **`status <dir> [--alert <url>] [--quiet-minutes 30]`** says whether a run is running, finished,
 waiting for you, or quiet. It exits 0 for running or finished, 1 otherwise. With `--alert`, it
 posts one line to a Slack-style webhook when the run isn't healthy. Run it from cron.
@@ -111,6 +117,12 @@ See [Running the Long Commons yourself](../guides/self-hosting.md).
   scripted minds, until ctrl-c or SIGTERM. It stops at once, and the job in hand is taken again by
   the next worker. Compose runs it as its own service. See
   [ADR 30](../adr/0030-plans-uploaded-and-a-worker.md).
+- **`worker --runs`** holds every run labs launch from the admin app at once, up to
+  `COMMONS_MAX_RUNS` (20), each with its lab's grant and keys, or the host's keys within the lab's
+  starter budget. It needs `COMMONS_SECRET_KEY`, and hosted, reads the host's price list from
+  `COMMONS_HOST_PRICES`. On SIGTERM each run finishes its turn and saves, and the next runs worker
+  resumes it. Compose runs it as the `runs` service. See
+  [ADR 31](../adr/0031-lab-keys-and-launched-runs.md).
 - **`--lab <lab>`**, on any command that names a database run, says which lab it's in.
   `COMMONS_LAB` says it once. Without either, it's the only lab, or `local` while there are none.
   With more than one lab, a command refuses to guess.
