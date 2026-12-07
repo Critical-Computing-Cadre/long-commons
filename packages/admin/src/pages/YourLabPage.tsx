@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type LabSecret, type LabSecrets, type Member } from "../api.ts";
+import { api, type LabHosting, type LabSecret, type LabSecrets, type Member } from "../api.ts";
 import { useSession } from "../components/Session.tsx";
 import { Notice, Title } from "../components/Shell.tsx";
 
@@ -140,6 +140,17 @@ export function MemberTable({
         </button>
       </form>
     </>
+  );
+}
+
+/** What the host has paid of a lab's starter budget. Nothing is shown for a lab with no limit. */
+export function StarterBudget({ hosting }: { hosting: LabHosting }) {
+  if (hosting.starterBudgetUsd === null) return null;
+  const dollars = (amount: number) => `$${Number(amount.toFixed(2))}`;
+  return (
+    <p className="mb-6 text-sm">
+      Starter budget: {dollars(hosting.usedUsd)} of {dollars(hosting.starterBudgetUsd)} used
+    </p>
   );
 }
 
@@ -328,6 +339,7 @@ export function YourLabPage() {
     onSuccess: set,
   });
   const remove = useMutation({ mutationFn: api.removeMember, onSuccess: set });
+  const hosting = useQuery({ queryKey: ["hosting", lab], queryFn: api.hosting, enabled: !!here });
   const secrets = useQuery({ queryKey: ["secrets", lab], queryFn: api.secrets, enabled: !!here });
   const keep = (list: LabSecrets) => client.setQueryData(["secrets", lab], list);
   const setKey = useMutation({
@@ -345,6 +357,7 @@ export function YourLabPage() {
       <Title about="Who's in this lab, and the keys it uses. Viewers read its runs; editors also decide on the review queue and change a run's switches; owners also manage who's in it and its keys.">
         Your lab: {here.name}
       </Title>
+      {hosting.data && <StarterBudget hosting={hosting.data} />}
       {secrets.isError && <Notice>The keys couldn't be read: {secrets.error.message}</Notice>}
       {secrets.data && (
         <SecretsPanel

@@ -3,6 +3,7 @@ import type {
   ExportFile,
   Job,
   JobAsk,
+  LabHosting,
   LabSecrets,
   LineRow,
   LiveView,
@@ -26,6 +27,7 @@ export type {
   ExportFile,
   Job,
   JobAsk,
+  LabHosting,
   LabSecret,
   LabSecrets,
   LaunchView,
@@ -108,6 +110,7 @@ export const api = {
     call<LabSecrets>(`${prefix}/secrets/${encodeURIComponent(kind)}`, send("PUT", body)),
   clearSecret: (kind: string) =>
     call<LabSecrets>(`${prefix}/secrets/${encodeURIComponent(kind)}`, send("DELETE", {})),
+  hosting: () => call<LabHosting>(`${prefix}/hosting`),
   members: () => call<Member[]>(`${prefix}/members`),
   addMember: (member: { email: string; person: string; role: Member["role"] }) =>
     call<{ password: string | null; members: Member[] }>(`${prefix}/members`, send("POST", member)),
@@ -118,6 +121,11 @@ export const api = {
   operatorLabs: () => call<OperatorLab[]>("/api/operator/labs"),
   setLabStatus: (slug: string, status: OperatorLab["status"]) =>
     call<{ ok: true }>(`/api/operator/labs/${encodeURIComponent(slug)}`, send("POST", { status })),
+  setStarterBudget: (slug: string, usd: number | null) =>
+    call<{ ok: true }>(
+      `/api/operator/labs/${encodeURIComponent(slug)}/starter-budget`,
+      send("POST", { usd }),
+    ),
   runs: () => call<RunSummary[]>(`${prefix}/runs`),
   line: (name: string) => call<LineRow[]>(`${run(name)}/line`),
   mandates: (name: string, world: string, resident: string) =>

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { labsOf } from "../accounts/index.ts";
 import { launchOf } from "../jobs/jobs.ts";
 import { writeRunFolder } from "../place/copy.ts";
+import { inLab } from "../place/database.ts";
 import { labShelf } from "../place/open.ts";
 import type { RunPlace } from "../place/place.ts";
 import { folderShelf, inside, type RunShelf } from "../place/shelf.ts";
@@ -370,6 +371,21 @@ export function createAdminApp(opts: {
   lab.route("/", memberRoutes(conn));
   const env = opts.database.env ?? process.env;
   lab.route("/", workRoutes(conn, hosted, env));
+  lab.get("/hosting", async (c) => {
+    const slug = c.get("membership").slug;
+    return c.json(
+      await inLab(conn, slug, async (tx) => {
+        const [row] = await tx<{ budget: string | null }[]>`
+          select starter_budget_usd as budget from labs where slug = ${slug}`;
+        const [spent] = await tx<{ used: string }[]>`
+          select coalesce(sum(cost_usd), 0) as used from host_spending where lab = ${slug}`;
+        return {
+          starterBudgetUsd: row?.budget == null ? null : Number(row.budget),
+          usedUsd: Number(spent?.used ?? 0),
+        };
+      }),
+    );
+  });
   lab.route("/", secretRoutes(conn, sealer(env), env.COMMONS_TRUMAN_URL || null));
   app.route("/api/labs/:lab", lab);
   return app;

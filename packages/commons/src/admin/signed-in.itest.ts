@@ -687,3 +687,110 @@ test("a webhook's address is a secret: no response carries it, and owners see it
     expect(text).not.toContain("hooks.test");
   }
 });
+
+const budgetOf = async (lab: string) =>
+  (await call("/api/operator/labs", { cookie: await as("op") })).body.find(
+    (each: { slug: string }) => each.slug === lab,
+  ).starterBudgetUsd;
+
+test("approving a hosted lab gives it $5, once: approving again keeps what the operator set", async () => {
+  const hosted = appFor(true);
+  await call("/api/apply", {
+    on: hosted,
+    headers: { origin: "https://admin.test" },
+    body: {
+      slug: "starter",
+      name: "Starter",
+      institution: "U",
+      study: "s",
+      email: "sam@starter.org",
+      person: "Sam",
+      password: "a long password",
+    },
+  });
+  expect(await budgetOf("starter")).toBeNull();
+  const cookie = (
+    await call("/api/sign-in", {
+      on: hosted,
+      headers: { origin: "https://admin.test" },
+      body: { email: "op@host.org", password: passwords.op },
+    })
+  ).cookie as string;
+  const post = (path: string, body: unknown) =>
+    call(`/api/operator/labs/starter${path}`, {
+      on: hosted,
+      headers: { origin: "https://admin.test" },
+      cookie,
+      body,
+    });
+  expect((await post("", { status: "approved" })).status).toBe(200);
+  expect(await budgetOf("starter")).toBe(5);
+  expect((await post("/starter-budget", { usd: 12.5 })).status).toBe(200);
+  expect((await post("", { status: "suspended" })).status).toBe(200);
+  expect((await post("", { status: "approved" })).status).toBe(200);
+  expect(await budgetOf("starter")).toBe(12.5);
+});
+
+test("a lab not on a hosted server gets no starter budget when approved", async () => {
+  await setUpLab(conn, { slug: "own", name: "Own", email: "own@own.org", person: "Own" });
+  await setLabStatus(conn, "own", "suspended");
+  await setLabStatus(conn, "own", "approved");
+  expect(await budgetOf("own")).toBeNull();
+});
+
+test("the operator sets a lab's starter budget, or none, and it must be zero or more", async () => {
+  const op = await as("op");
+  const set = (lab: string, usd: unknown) =>
+    call(`/api/operator/labs/${lab}/starter-budget`, { cookie: op, body: { usd } });
+  expect((await set("b", 7.25)).status).toBe(200);
+  expect(await budgetOf("b")).toBe(7.25);
+  expect((await set("b", 0)).status).toBe(200);
+  expect(await budgetOf("b")).toBe(0);
+  expect((await set("b", null)).status).toBe(200);
+  expect(await budgetOf("b")).toBeNull();
+  expect((await set("b", -1)).status).toBe(400);
+  expect((await set("b", "5")).status).toBe(400);
+  expect((await set("nobody", 5)).status).toBe(404);
+});
+
+test("a non-operator can't set a starter budget (404, as the operator's other routes)", async () => {
+  const response = await call("/api/operator/labs/b/starter-budget", {
+    cookie: await as("ana"),
+    body: { usd: 100 },
+  });
+  expect(response.status).toBe(404);
+  expect(await budgetOf("b")).toBeNull();
+});
+
+test("the operator's labs list has the hosting counts and no run's content; a lab sees its own use", async () => {
+  const owner = createDb(made.ownerUrl);
+  try {
+    await owner.sql`update labs set starter_budget_usd = 5 where slug = 'a'`;
+    await owner.sql`insert into host_spending (lab, run, model, cost_usd)
+      values ('a', 'who-1', 'm', 0.25), ('a', 'who-1', 'm', 0.5), ('b', 'theirs', 'm', 9)`;
+    const { id } = await saveUpload(conn, "a", {
+      name: "hosting",
+      by: "Ana",
+      files: [{ path: "plan.yaml", text: `# ${MARK}\nline: x\ncommunity: {}\n` }],
+    });
+    for (const [at, state] of ["waiting", "running", "stopped"].entries()) {
+      await owner.sql`insert into jobs (lab, upload, kind, path, run, by, state)
+        values ('a', ${id}, 'launch', 'plan.yaml', ${`h-${at}`}, 'Ana', ${state})`;
+    }
+  } finally {
+    await owner.close();
+  }
+  const listed = await call("/api/operator/labs", { cookie: await as("op") });
+  const a = listed.body.find((lab: { slug: string }) => lab.slug === "a");
+  expect(a).toMatchObject({
+    starterBudgetUsd: 5,
+    hostUsedUsd: 0.75,
+    runsGoing: 2,
+    runsStopped: 1,
+  });
+  expect(JSON.stringify(listed.body)).not.toContain(MARK);
+  const mine = await call("/api/labs/a/hosting", { cookie: await as("cy") });
+  expect(mine.body).toEqual({ starterBudgetUsd: 5, usedUsd: 0.75 });
+  const other = await call("/api/labs/b/hosting", { cookie: await as("ana") });
+  expect(other.status).toBe(404);
+});

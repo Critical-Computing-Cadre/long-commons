@@ -38,7 +38,7 @@ import { SignInForm } from "./pages/SignInPage.tsx";
 import { LaunchSignoff, shownRun, UploadReport } from "./pages/UploadPage.tsx";
 import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
-import { MemberTable, SecretsPanel } from "./pages/YourLabPage.tsx";
+import { MemberTable, SecretsPanel, StarterBudget } from "./pages/YourLabPage.tsx";
 
 /** Renders a page's part inside a router, so its links work, and returns the HTML. */
 async function render(element: ReactNode): Promise<string> {
@@ -494,6 +494,10 @@ test("the operator table lists pending labs first, with owners and counts", asyn
     status,
     application: { institution: "Somewhere U", study: "Norms" },
     owners: [{ name: `Owner ${slug}`, email: `${slug}@x.org` }],
+    starterBudgetUsd: 5,
+    hostUsedUsd: 1.5,
+    runsGoing: 2,
+    runsStopped: 1,
     counts: {
       runs: 2,
       worlds: 6,
@@ -507,7 +511,11 @@ test("the operator table lists pending labs first, with owners and counts", asyn
   });
   const text = seen(
     await render(
-      <OperatorTable labs={[lab("p", "pending"), lab("q", "approved")]} onStatus={() => {}} />,
+      <OperatorTable
+        labs={[lab("p", "pending"), lab("q", "approved")]}
+        onStatus={() => {}}
+        onBudget={() => {}}
+      />,
     ),
   );
   expect(text.indexOf("Lab p")).toBeLessThan(text.indexOf("Lab q"));
@@ -870,4 +878,50 @@ test("a viewer sees no buttons", async () => {
     );
     expect(html).not.toContain("<button");
   }
+});
+
+test("the operator table shows each lab's starter budget, what the host paid and its runs, with a form to change it", async () => {
+  const lab = (slug: string, starterBudgetUsd: number | null) => ({
+    slug,
+    name: `Lab ${slug}`,
+    status: "approved" as const,
+    application: null,
+    owners: [],
+    starterBudgetUsd,
+    hostUsedUsd: 1.5,
+    runsGoing: 2,
+    runsStopped: 1,
+    counts: {
+      runs: 0,
+      worlds: 0,
+      modelCalls: 0,
+      lastSaved: null,
+      uploads: 0,
+      jobsWaiting: 0,
+      jobsRunning: 0,
+      jobsFailedToday: 0,
+    },
+  });
+  const text = seen(
+    await render(
+      <OperatorTable
+        labs={[lab("p", 5), lab("q", null)]}
+        onStatus={() => {}}
+        onBudget={() => {}}
+      />,
+    ),
+  );
+  expect(text).toContain("Starter budget: $5, host paid $1.5, 2 runs going, 1 stopped");
+  expect(text).toContain("Starter budget: no limit, host paid $1.5");
+  expect(text).toContain("Set budget");
+  expect(text).toContain("No limit");
+});
+
+test("Your lab shows the starter budget used, and nothing when there is none", async () => {
+  expect(
+    seen(await render(<StarterBudget hosting={{ starterBudgetUsd: 5, usedUsd: 0.4 }} />)),
+  ).toContain("Starter budget: $0.4 of $5 used");
+  expect(
+    seen(await render(<StarterBudget hosting={{ starterBudgetUsd: null, usedUsd: 3 }} />)),
+  ).not.toContain("Starter budget");
 });

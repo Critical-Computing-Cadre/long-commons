@@ -206,6 +206,12 @@ export interface LabSecret {
   setAt?: string;
 }
 
+/** A lab's own view of the host's money: its starter budget and what's used of it. */
+export interface LabHosting {
+  starterBudgetUsd: number | null;
+  usedUsd: number;
+}
+
 export interface LabSecrets {
   /** False when the server has no COMMONS_SECRET_KEY, so it can't keep a key. */
   canKeep: boolean;
@@ -219,6 +225,13 @@ export interface OperatorLab {
   status: "pending" | "approved" | "suspended";
   application: { institution?: string; web?: string; study?: string } | null;
   owners: { name: string; email: string }[];
+  /** Dollars the host will pay for this lab's runs; null is no limit. */
+  starterBudgetUsd: number | null;
+  /** Dollars the host has paid so far. */
+  hostUsedUsd: number;
+  /** Launched runs waiting or running, and stopped. */
+  runsGoing: number;
+  runsStopped: number;
   counts: {
     runs: number;
     worlds: number;
