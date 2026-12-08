@@ -184,7 +184,9 @@ test("two runs held at once each have their own connection: one ending leaves th
   const w = worker(command);
   try {
     await expect.poll(() => calls.length).toBe(2);
-    const [a, b] = calls as [Call, Call];
+    // The two are taken in either order.
+    const of = (run: string) => calls.find((call) => call.argv.includes(run)) as Call;
+    const [a, b] = [of("own-a"), of("own-b")];
     expect(a.io.conn).toBeDefined();
     expect(a.io.conn).not.toBe(b.io.conn);
     a.finish(0);
