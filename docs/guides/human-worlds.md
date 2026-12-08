@@ -27,10 +27,13 @@ residents: { from: residents/helper.yaml, mandate: mandates/default.yaml, conten
 - Residents take a turn every `everyHours` of the world's clock, from the residents file, as in the
   simulated copies.
 - No stand-ins sit in a human world.
-- A clause menu, delegates, owners, the norms line's rule-following stand-ins, removal and
-  amendments run only in simulated worlds for now, so a plan with them and human copies is refused.
-- A human world faces people, so a resident's lines need a content check with a model. `script` is
-  refused.
+- A clause menu, delegates, owners and amendments run only in simulated worlds for now, so a plan
+  with them and human copies is refused.
+- A norms plan may have human copies, with removal. Its rule-following stand-ins stay in the
+  simulated copies. It needs a codebook and a coder, which codes people's words as the run goes
+  (see [Norms tipping](norms-tipping.md)).
+- A human world faces people, so a resident's lines should have a content check with a model.
+  Without one, `validate` warns. `script` passes every line, so it's refused.
 
 ## Launch from the admin app
 
