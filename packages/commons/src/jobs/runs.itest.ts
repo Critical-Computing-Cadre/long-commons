@@ -325,6 +325,45 @@ test("End stops the run, then runs end, and the job is done", async () => {
   }
 });
 
+test("an End's log has what end did, not the stopped run's advice to resume it", async () => {
+  const id = await launchJob("endlog-1");
+  const calls: Call[] = [];
+  const command = (argv: string[], io: Io) =>
+    new Promise<number>((resolve) => {
+      calls.push({ argv, io, finish: resolve });
+      if (argv[0] === "status") return resolve(0);
+      if (argv[0] === "end") {
+        io.out("few-h1: closed");
+        return resolve(0);
+      }
+      io.out("a line the run wrote");
+      io.signal?.addEventListener(
+        "abort",
+        () => {
+          io.out("Stopped early. These worlds are still open on the platform: few-h1");
+          io.out(io.carryOn ?? "To carry on: commons resume endlog-1");
+          resolve(1);
+        },
+        { once: true },
+      );
+    });
+  const w = worker(command);
+  try {
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0]?.io.carryOn).toBe("To carry on, press Carry on on the run's page.");
+    await askEnd(db.conn, "a", id, { by: "Ana", why: "over", name: "endlog-1" });
+    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    const { log } = await reread(id);
+    expect(log).toContain("a line the run wrote");
+    expect(log).toMatch(/Z Ana ended the run: over$/m);
+    expect(log).toContain("few-h1: closed");
+    expect(log).not.toContain("Stopped early");
+    expect(log).not.toContain("carry on");
+  } finally {
+    await w.stop();
+  }
+});
+
 test("SIGTERM leaves the job running and unlocked, and another worker resumes it with resume", async () => {
   const id = await launchJob("term-1");
   const first = stub();

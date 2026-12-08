@@ -102,6 +102,9 @@ type Ending =
 /** Why the worker ended a run's command. */
 type Why = "stop" | "end" | "shutdown";
 
+/** A launched run is carried on from its page, not the command line. */
+const CARRY_ON = "To carry on, press Carry on on the run's page.";
+
 const byWhom = (verb: string, job: { askedBy: string | null; askedWhy: string | null }) => {
   const who = job.askedBy ?? "someone";
   return job.askedWhy ? `${verb} by ${who}: ${job.askedWhy}` : `${verb} by ${who}.`;
@@ -285,11 +288,15 @@ async function holdRun(
         },
       });
       const io: Io = {
-        out: keep,
+        // Once an End is asked, what the stopped run says about carrying on isn't so: end follows.
+        out: (text) => {
+          if (argv[0] === "end" || why !== "end") keep(text);
+        },
         err: (text) => {
           keep(text);
           lastError = hide(text);
         },
+        carryOn: CARRY_ON,
         // The host's model keys stay with the payer: every model comes through io.models.
         env: { ...runEnv(env), COMMONS_GRANT: grant.value, COMMONS_LAB: lab },
         signal: stop.signal,
@@ -370,7 +377,7 @@ async function holdRun(
         // The run let go of its lock with its turn. Now every world it opened is closed.
         const { signal: _, ...rest } = io;
         lastError = null;
-        const closed = await command(["end", run, "--yes"], rest);
+        const closed = await command(["end", run, "--yes"], { ...rest, out: keep });
         if (closed === 0) return { state: "done", reason: byWhom("Ended", job) };
         return { state: "stopped", reason: lastError ?? COULD_NOT_END, clearAsk: "all" };
       }

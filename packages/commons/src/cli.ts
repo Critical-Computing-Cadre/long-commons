@@ -81,6 +81,11 @@ export interface Io {
    * process's own, for DATABASE_URL.
    */
   conn?: Connection;
+  /**
+   * How to carry on a run stopped early, when its caller isn't the command line: the runs worker
+   * points to Carry on on the run's page. Left out, it's `commons resume`.
+   */
+  carryOn?: string;
 }
 
 /** The model a ref names, from the caller if it gives models, else from the environment. */
@@ -634,7 +639,7 @@ async function live(
     io.out(
       `Stopped early. These worlds are still open on the platform, and nothing is giving their residents turns: ${result.stillOpen.join(", ")}`,
     );
-    io.out(carryOn(frozen, out));
+    io.out(carryOn(frozen, out, io));
   }
   await measure(store, place, io);
   return result.stillOpen.length > 0 || result.lost.length > 0 ? 1 : 0;
@@ -744,7 +749,7 @@ async function ended(
     io.out(
       `Stopped early. These worlds are still open on the platform, and nothing is giving their residents turns: ${done.stillOpen.join(", ")}`,
     );
-    io.out(carryOn(frozen, place.name));
+    io.out(carryOn(frozen, place.name, io));
     return 1;
   }
   io.out(`Run written to ${place.name}`);
@@ -790,10 +795,11 @@ function safety(
 }
 
 /** How to carry a stopped run on: `resume`, except on the fake platform, whose worlds are gone. */
-function carryOn(frozen: FrozenPlan, dir: string): string {
-  return frozen.plan.community.platform === "fake"
-    ? "The fake platform's worlds ended with this process, so this run can't be carried on."
-    : `To carry on: commons resume ${dir}`;
+function carryOn(frozen: FrozenPlan, dir: string, io: Io): string {
+  if (frozen.plan.community.platform === "fake") {
+    return "The fake platform's worlds ended with this process, so this run can't be carried on.";
+  }
+  return io.carryOn ?? `To carry on: commons resume ${dir}`;
 }
 
 async function launch(
@@ -875,7 +881,7 @@ async function launch(
     });
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
-    throw new Stop(`${why}\nWhat was made is in ${out}. ${carryOn(frozen, out)}`);
+    throw new Stop(`${why}\nWhat was made is in ${out}. ${carryOn(frozen, out, io)}`);
   }
   return ended(done, place, io, frozen);
 }

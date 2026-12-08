@@ -1551,3 +1551,24 @@ test("end uses the platform address the run was launched with, when none is give
   for (const world of made) expect((await client.readWorld(world.id)).state).toBe("closed");
   await rm(out, { recursive: true });
 });
+
+test("a run stopped early gives its caller's way to carry on, when the caller gives one", async () => {
+  const { out, via, env } = await runWithWorlds();
+  const stop = new AbortController();
+  stop.abort();
+  const lines: string[] = [];
+  const code = await main(["resume", out, ...REAL], {
+    out: (line) => lines.push(line),
+    err: (line) => lines.push(line),
+    env: { ...env, ANTHROPIC_API_KEY: "k" },
+    fetch: via,
+    signal: stop.signal,
+    carryOn: "To carry on, press Carry on on the run's page.",
+  });
+  expect(code).toBe(1);
+  const said = lines.join("\n");
+  expect(said).toContain("Stopped early.");
+  expect(said).toContain("To carry on, press Carry on on the run's page.");
+  expect(said).not.toContain("commons resume");
+  await rm(out, { recursive: true });
+});
