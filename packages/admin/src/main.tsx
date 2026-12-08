@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, type Me, onSignedOut, setLab, setSignedIn } from "./api.ts";
+import { api, type Me, onSignedOut, setLab, setSignedIn, shouldRetry } from "./api.ts";
 import { rememberedLab, rememberLab, type Session, SessionContext } from "./components/Session.tsx";
 import { Notice, Shell } from "./components/Shell.tsx";
 import "./index.css";
@@ -182,7 +182,9 @@ const element = document.getElementById("root");
 if (element) {
   createRoot(element).render(
     <StrictMode>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: shouldRetry } } })}
+      >
         <App />
       </QueryClientProvider>
     </StrictMode>,

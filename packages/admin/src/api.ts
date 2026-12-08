@@ -59,6 +59,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Whether a failed read is asked again. A refusal (4xx), such as a lab waiting for approval, won't
+ * change on asking, so it's shown at once. Anything else is asked again, three times.
+ */
+export function shouldRetry(failures: number, error: unknown): boolean {
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
+  return failures < 3;
+}
+
 /** Told when a call finds the session gone, so the app asks who's using it again. */
 let whenSignedOut = () => {};
 export function onSignedOut(listener: () => void): void {
