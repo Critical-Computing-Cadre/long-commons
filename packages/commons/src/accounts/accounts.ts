@@ -231,14 +231,37 @@ export async function listLabs(conn: Connection): Promise<
   }));
 }
 
-/** Approves, suspends or reinstates a lab. */
+/** What the host puts on a hosted lab's keys, the first time it's approved. */
+export const STARTER_BUDGET_USD = 5;
+
+/**
+ * Approves, suspends or reinstates a lab. On a hosted server, a lab with no starter budget gets
+ * one when it's approved, so approving it again keeps what the operator set.
+ */
 export async function setLabStatus(
   conn: Connection,
   slug: string,
   status: LabStatus,
+  opts: { hosted?: boolean } = {},
 ): Promise<void> {
-  const changed =
-    await conn.sql`update labs set status = ${status} where slug = ${slug} returning slug`;
+  const gives = opts.hosted === true && status === "approved";
+  const changed = await conn.sql`
+    update labs set status = ${status},
+      starter_budget_usd = case when ${gives} and starter_budget_usd is null
+        then ${STARTER_BUDGET_USD} else starter_budget_usd end
+    where slug = ${slug} returning slug`;
+  if (changed.length === 0) throw new AccountProblem(`There's no lab ${slug}.`);
+}
+
+/** Sets what the host will pay for a lab's runs, in dollars, or none (no limit). */
+export async function setStarterBudget(
+  conn: Connection,
+  slug: string,
+  usd: number | null,
+): Promise<void> {
+  const changed = await conn.sql`
+    update labs set starter_budget_usd = ${usd === null ? null : usd.toFixed(2)}
+    where slug = ${slug} returning slug`;
   if (changed.length === 0) throw new AccountProblem(`There's no lab ${slug}.`);
 }
 

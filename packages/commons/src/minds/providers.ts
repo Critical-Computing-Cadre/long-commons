@@ -6,9 +6,21 @@ import type { Model } from "./model.ts";
 /** Models whose safety classifiers can decline, and that can hand a declined request to another model. */
 const HAS_FALLBACKS = /^claude-(fable-5|opus-5|sonnet-5-5)/;
 
-/** A Claude model, through Anthropic's own API. The key comes from the environment unless given. */
-export function anthropic(opts: { name: string; apiKey?: string }): Model {
-  const client = new Anthropic(opts.apiKey !== undefined ? { apiKey: opts.apiKey } : {});
+/**
+ * A Claude model, through Anthropic's own API. The key comes from the environment unless given.
+ * `fetch` is for tests, which never reach the API.
+ */
+export function anthropic(opts: { name: string; apiKey?: string; fetch?: Fetch }): Model {
+  const send = opts.fetch;
+  const client = new Anthropic({
+    ...(opts.apiKey !== undefined ? { apiKey: opts.apiKey } : {}),
+    ...(send
+      ? {
+          fetch: (url: string | URL | Request, init?: RequestInit) =>
+            Promise.resolve(send(new Request(url, init))),
+        }
+      : {}),
+  });
   return {
     name: opts.name,
     async complete({ system, messages, maxTokens }) {

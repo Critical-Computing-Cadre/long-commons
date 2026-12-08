@@ -15,6 +15,7 @@ import {
   rateLimiter,
   SESSION_DAYS,
   setLabStatus,
+  setStarterBudget,
   signIn,
   signOut,
 } from "../accounts/index.ts";
@@ -56,6 +57,8 @@ const Apply = z.strictObject({
 });
 
 const Status = z.strictObject({ status: z.enum(["pending", "approved", "suspended"]) });
+
+const Budget = z.strictObject({ usd: z.number().min(0).max(99_999_999).nullable() });
 
 const TOO_MANY = "Too many attempts. Please wait a minute and try again.";
 
@@ -186,13 +189,28 @@ export function signInRoutes({
         jobs_failed_today: string;
       }[]
     >`select * from lab_activity()`;
+    const hosting = await conn.sql<
+      {
+        lab: string;
+        starter_budget_usd: string | null;
+        host_used_usd: string;
+        runs_going: string;
+        runs_stopped: string;
+      }[]
+    >`select * from lab_hosting()`;
     const labs = await listLabs(conn);
     return c.json(
       labs.map((lab) => {
         const found = counts.find((each) => each.lab === lab.slug);
         const work = activity.find((each) => each.lab === lab.slug);
+        const paid = hosting.find((each) => each.lab === lab.slug);
         return {
           ...lab,
+          starterBudgetUsd:
+            paid?.starter_budget_usd == null ? null : Number(paid.starter_budget_usd),
+          hostUsedUsd: Number(paid?.host_used_usd ?? 0),
+          runsGoing: Number(paid?.runs_going ?? 0),
+          runsStopped: Number(paid?.runs_stopped ?? 0),
           counts: {
             runs: Number(found?.runs ?? 0),
             worlds: Number(found?.worlds ?? 0),
@@ -211,7 +229,20 @@ export function signInRoutes({
     const parsed = Status.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "A lab is pending, approved or suspended." }, 400);
     try {
-      await setLabStatus(conn, c.req.param("lab"), parsed.data.status);
+      await setLabStatus(conn, c.req.param("lab"), parsed.data.status, { hosted });
+    } catch (error) {
+      if (error instanceof AccountProblem) return c.json({ error: error.message }, 404);
+      throw error;
+    }
+    return c.json({ ok: true });
+  });
+  operator.post("/labs/:lab/starter-budget", async (c) => {
+    const parsed = Budget.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: "Give usd: dollars, zero or more, or null for no limit." }, 400);
+    }
+    try {
+      await setStarterBudget(conn, c.req.param("lab"), parsed.data.usd);
     } catch (error) {
       if (error instanceof AccountProblem) return c.json({ error: error.message }, 404);
       throw error;

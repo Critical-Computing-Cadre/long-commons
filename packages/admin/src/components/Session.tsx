@@ -37,3 +37,10 @@ export function canRunJobs(session: Session): boolean {
   const here = session.me.labs.find((each) => each.slug === session.lab);
   return here !== undefined && here.status === "approved" && here.role !== "viewer";
 }
+
+/** Whether the person may launch a plan's human worlds: an owner of an approved lab. */
+export function canLaunch(session: Session): boolean {
+  if (session.me.mode !== "signed-in") return false;
+  const here = session.me.labs.find((each) => each.slug === session.lab);
+  return here !== undefined && here.status === "approved" && here.role === "owner";
+}

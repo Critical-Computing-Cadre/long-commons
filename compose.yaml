@@ -1,5 +1,6 @@
 # The Long Commons on one machine: Postgres, a step that brings its tables up to date, the
-# command line with the admin app, and a worker that runs the jobs labs ask for. See docs/guides/self-hosting.md.
+# command line with the admin app, a worker that runs the jobs labs ask for, and a runs worker that
+# keeps launched runs going. See docs/guides/self-hosting.md.
 #
 # For developing, start only the database: docker compose up -d postgres
 # Every port is bound to 127.0.0.1, so other computers can't reach it.
@@ -50,7 +51,15 @@ services:
       # true on a hosted Long Commons: labs may apply, and the app is behind HTTPS (ADR 29).
       HOSTED: ${HOSTED:-}
       COMMONS_GRANT: ${COMMONS_GRANT:-}
+      # 32 bytes, base64: seals each lab's keys, grants and webhook. Keep it; without it they're lost.
+      COMMONS_SECRET_KEY: ${COMMONS_SECRET_KEY:-}
+      # The Truman address a grant gets when an owner leaves it out.
+      COMMONS_TRUMAN_URL: ${COMMONS_TRUMAN_URL:-}
+      # Launch's sign-off says whose key pays for each model, so the app reads the host's keys and
+      # price list as the runs worker does. A path in the container: mount the file into both.
+      COMMONS_HOST_PRICES: ${COMMONS_HOST_PRICES:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
       - "127.0.0.1:${COMMONS_PORT:-5190}:5190"
     depends_on:
@@ -74,6 +83,33 @@ services:
     environment:
       DATABASE_URL: postgres://commons_app:${COMMONS_APP_PASSWORD:-commons-app}@postgres:5432/commons
       HOSTED: ${HOSTED:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Keeps the runs labs launch from the admin app going, for days, each with its lab's grant and
+  # keys, or the host's keys within a starter budget. On a stop each run finishes its turn first,
+  # and the next runs worker resumes it. Each run it holds uses 3 database connections, and the
+  # worker 5 more, so COMMONS_MAX_RUNS × 3 + 5, with the app and the other worker, must stay under
+  # Postgres's max_connections (100 unless changed). 20 runs, the default, use 65.
+  runs:
+    build: .
+    command: ["worker", "--runs"]
+    restart: unless-stopped
+    stop_grace_period: 2m
+    environment:
+      DATABASE_URL: postgres://commons_app:${COMMONS_APP_PASSWORD:-commons-app}@postgres:5432/commons
+      HOSTED: ${HOSTED:-}
+      COMMONS_SECRET_KEY: ${COMMONS_SECRET_KEY:-}
+      # The host's price list, a file in the shape of a plan's prices. The host pays for no other
+      # model. A path in the container, as for the app above.
+      COMMONS_HOST_PRICES: ${COMMONS_HOST_PRICES:-}
+      # The host's keys, used within each lab's starter budget when hosted.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      COMMONS_TRUMAN_URL: ${COMMONS_TRUMAN_URL:-}
+      # The most runs it holds at once. More wait until one ends.
+      COMMONS_MAX_RUNS: ${COMMONS_MAX_RUNS:-20}
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -77,9 +77,10 @@ What you can do depends on your role in the lab:
 
 - a **viewer** reads its runs, plans, jobs and review queue;
 - an **editor** also uploads plans, starts simulations and sweeps, decides on the review queue,
-  and changes a run's switches;
-- an **owner** also adds people, changes their roles and takes them out, on the **Your lab** page.
-  A new account's password is shown there once, to pass on.
+  changes a run's switches, and stops or answers a launched run;
+- an **owner** also adds people, changes their roles and takes them out, on the **Your lab** page,
+  keeps the lab's model keys, Truman grants and alert webhook there, launches human worlds, and
+  ends a launched run. A new account's password is shown there once, to pass on.
 
 Every upload, job, decision and change records the name of the person signed in. A lab's plans
 are the ones it uploads (below).
@@ -87,8 +88,10 @@ are the ones it uploads (below).
 On a hosted Long Commons, a lab can apply from the sign-in page. It can sign in at once, and waits
 for an operator to approve it. The **Operator** page lists every lab, those waiting first, with
 what each said when it applied, its owners, and counts: its runs, worlds and model calls, its
-uploads, and its jobs waiting, running and failed in the last day. It never shows a run or a
-plan. An operator approves, suspends and reinstates labs there. A suspended lab's runs
+uploads, its jobs waiting, running and failed in the last day, and its launched runs going and
+stopped. It shows each lab's starter budget on the host's keys ($5 when it's approved) and what it
+has used, and the operator can change the budget or make it no limit. It never shows a run, a plan
+or a lab's keys. An operator approves, suspends and reinstates labs there. A suspended lab's runs
 stop at their next turn; its members can still read and export them.
 
 With run folders there's no sign-in: the app is on this computer only, and asks your name for
@@ -131,9 +134,10 @@ Over a database, a lab's plans are uploaded in the app, and the worker runs them
   to change a plan, edit it on your computer and upload it again.
 - **An upload:** each plan and sweep in it, with its problems, warnings and table, as `validate`
   and `table` give them. Beside a plan with no problems is **Simulate**, which asks for the run's
-  name. Beside a sweep is **Sweep**. A plan for Truman says it starts from the app in part 3b.
-- **Jobs:** what the lab asked for, newest first, with its state: waiting, running, done or
-  failed, and why it failed. The page refreshes while one is going. A job's page shows what its
+  name. Beside a sweep is **Sweep**. Beside a plan with human copies on Truman, an owner sees
+  **Launch** (below).
+- **Jobs:** what the lab asked for, newest first, with its state: waiting, running, stopped, done
+  or failed, and why it failed or stopped. Launched runs are listed with the rest. The page refreshes while one is going. A job's page shows what its
   command printed. A simulation's links to its run, which has its measures as tables and a
   download of the whole run, as `export --folder` writes it, in a zip. A sweep's shows
   `steady.csv` as a table, with its three files to download.
@@ -141,8 +145,25 @@ Over a database, a lab's plans are uploaded in the app, and the worker runs them
 A job does what `simulate --minds script` or `sweep` does on the fake platform, and never calls a
 model: the script stands in for residents, for reading amendments, and for a content check, which
 passes every line. Its log says so in its first lines. Hosted, a sweep may have at most 2,000
-worlds. Plans for Truman, live and human worlds, and anything that calls a model start from the
-app in part 3b; until then, run them from the command line.
+worlds. Simulated and live worlds on Truman still run from the command line.
+
+## Your lab, and launching human worlds
+
+- **Your lab** shows the lab's keys, Truman grants and alert webhook: an Anthropic key, an
+  OpenAI-compatible key, a grant for each study with its Truman address, and a webhook for alerts.
+  Owners add, replace and remove them; everyone else sees which are set. Owners also see the last
+  four characters, who set each and when. No one, the operator included, sees a value again. If
+  the server has no `COMMONS_SECRET_KEY`, the page says so and keeps nothing. On a hosted Long
+  Commons the page also shows the lab's starter budget on the host's keys, and what's used of it.
+- **Launch,** on an upload's page, shows the sign-off first: the human worlds, the batches, the
+  warnings, whose key pays for each model, the grant, and anything that would refuse it. Confirm
+  to make a job the runs worker takes.
+- **A launched run's page** has a part for its job: running, stopped and why, or finished. Editors
+  and owners **Stop** it, and answer a stopped run: **Nothing was made**, **It was made** with an
+  id, or **Carry on**. Owners **End** it, after typing its name. The rest is the live part above.
+
+See [Human worlds](human-worlds.md#launch-from-the-admin-app) for the whole flow, and
+[ADR 31](../adr/0031-lab-keys-and-launched-runs.md).
 
 ## What it won't show
 

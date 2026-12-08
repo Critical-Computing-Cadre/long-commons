@@ -3,6 +3,8 @@ import type {
   ExportFile,
   Job,
   JobAsk,
+  LabHosting,
+  LabSecrets,
   LineRow,
   LiveView,
   MandateVersion,
@@ -13,6 +15,7 @@ import type {
   PlanAnswer,
   ReviewQueue,
   RunSummary,
+  Signoff,
   UploadFile,
   UploadSummary,
 } from "@long-commons/commons/admin-types";
@@ -24,6 +27,10 @@ export type {
   ExportFile,
   Job,
   JobAsk,
+  LabHosting,
+  LabSecret,
+  LabSecrets,
+  LaunchView,
   LineRow,
   LiveView,
   MandateVersion,
@@ -35,6 +42,7 @@ export type {
   ReviewItem,
   ReviewQueue,
   RunSummary,
+  Signoff,
   UploadFile,
   UploadSummary,
   WorldDay,
@@ -49,6 +57,15 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
   }
+}
+
+/**
+ * Whether a failed read is asked again. A refusal (4xx), such as a lab waiting for approval, won't
+ * change on asking, so it's shown at once. Anything else is asked again, three times.
+ */
+export function shouldRetry(failures: number, error: unknown): boolean {
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
+  return failures < 3;
 }
 
 /** Told when a call finds the session gone, so the app asks who's using it again. */
@@ -97,6 +114,12 @@ export const api = {
     person: string;
     password: string;
   }) => call<Me>("/api/apply", send("POST", application)),
+  secrets: () => call<LabSecrets>(`${prefix}/secrets`),
+  setSecret: (kind: string, body: { value: string; url?: string }) =>
+    call<LabSecrets>(`${prefix}/secrets/${encodeURIComponent(kind)}`, send("PUT", body)),
+  clearSecret: (kind: string) =>
+    call<LabSecrets>(`${prefix}/secrets/${encodeURIComponent(kind)}`, send("DELETE", {})),
+  hosting: () => call<LabHosting>(`${prefix}/hosting`),
   members: () => call<Member[]>(`${prefix}/members`),
   addMember: (member: { email: string; person: string; role: Member["role"] }) =>
     call<{ password: string | null; members: Member[] }>(`${prefix}/members`, send("POST", member)),
@@ -107,6 +130,11 @@ export const api = {
   operatorLabs: () => call<OperatorLab[]>("/api/operator/labs"),
   setLabStatus: (slug: string, status: OperatorLab["status"]) =>
     call<{ ok: true }>(`/api/operator/labs/${encodeURIComponent(slug)}`, send("POST", { status })),
+  setStarterBudget: (slug: string, usd: number | null) =>
+    call<{ ok: true }>(
+      `/api/operator/labs/${encodeURIComponent(slug)}/starter-budget`,
+      send("POST", { usd }),
+    ),
   runs: () => call<RunSummary[]>(`${prefix}/runs`),
   line: (name: string) => call<LineRow[]>(`${run(name)}/line`),
   mandates: (name: string, world: string, resident: string) =>
@@ -133,11 +161,21 @@ export const api = {
   upload: (id: string) => call<UploadSummary>(`${prefix}/uploads/${encodeURIComponent(id)}`),
   sendUpload: (name: string, files: UploadFile[]) =>
     call<UploadSummary>(`${prefix}/uploads`, send("POST", { name, files })),
+  signoff: (id: string, path: string) =>
+    call<Signoff>(
+      `${prefix}/uploads/${encodeURIComponent(id)}/launch?path=${encodeURIComponent(path)}`,
+    ),
   askJob: (request: JobAsk) => call<Job>(`${prefix}/jobs`, send("POST", request)),
   jobs: () => call<Job[]>(`${prefix}/jobs`),
   job: (id: string) => call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}`),
   jobFiles: (id: string) =>
     call<{ path: string; text: string }[]>(`${prefix}/jobs/${encodeURIComponent(id)}/files`),
+  stopJob: (id: string, body: { why: string }) =>
+    call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}/stop`, send("POST", body)),
+  endJob: (id: string, body: { name: string; why: string }) =>
+    call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}/end`, send("POST", body)),
+  answerJob: (id: string, body: { made: string } | { madeNothing: true } | { carryOn: true }) =>
+    call<Job>(`${prefix}/jobs/${encodeURIComponent(id)}/answer`, send("POST", body)),
   control: (name: string, change: ControlRequest) =>
     call<LiveView>(`${run(name)}/controls`, {
       method: "POST",

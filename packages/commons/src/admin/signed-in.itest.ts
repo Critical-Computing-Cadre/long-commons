@@ -1,14 +1,15 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Connection, createDb } from "@long-commons/db";
 import { createTestDatabase } from "@long-commons/db/testing";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { addMember, members, setLabStatus, setOperator, setUpLab } from "../accounts/index.ts";
 import { checkRun } from "../judge/check.ts";
 import { scriptedModel } from "../judge/scripted.ts";
 import { scriptedMinds } from "../minds/scripted.ts";
-import { databasePlace } from "../place/database.ts";
+import { databasePlace, inLab } from "../place/database.ts";
 import { loadPlan } from "../plan/load.ts";
 import { RunStore } from "../store.ts";
 import { copyOfExample, fakeClient, WHO_STEERS_PLAN } from "../testing.ts";
@@ -78,7 +79,8 @@ afterAll(async () => {
 // biome-ignore lint/suspicious/noExplicitAny: the tests read the API's JSON loosely.
 type Json = any;
 
-const appFor = (hosted = false) => createAdminApp({ root, database: { conn, hosted } });
+const appFor = (hosted = false, env: Record<string, string | undefined> = {}) =>
+  createAdminApp({ root, database: { conn, hosted, env } });
 /** The app most tests use, made once the database is there. */
 let shared: ReturnType<typeof appFor> | null = null;
 const app = () => {
@@ -507,4 +509,288 @@ test("the operator's labs show uploads and jobs waiting, running and failed toda
     jobsWaiting: 0,
   });
   expect(JSON.stringify(listed.body)).not.toContain(MARK);
+});
+
+const PLAIN_KEY = "sk-ant-PLAINVALUE-7788";
+/** Each test below starts with lab a keeping nothing, so none depends on another. */
+beforeEach(async () => {
+  await inLab(conn, "a", (tx) => tx`delete from lab_secrets where lab = 'a'`);
+});
+const keyed = () =>
+  appFor(false, {
+    COMMONS_SECRET_KEY: randomBytes(32).toString("base64"),
+    COMMONS_TRUMAN_URL: "https://truman.test",
+  });
+
+test("an editor sees which secrets are set, and no last four", async () => {
+  const on = keyed();
+  const put = await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: PLAIN_KEY },
+  });
+  expect(put.status).toBe(200);
+  expect(put.body.secrets).toEqual([
+    expect.objectContaining({ kind: "anthropic", last4: "7788", setBy: "Ana" }),
+  ]);
+  const editor = await call("/api/labs/a/secrets", { on, cookie: await as("di") });
+  expect(editor.status).toBe(200);
+  expect(editor.body).toEqual({ canKeep: true, secrets: [{ kind: "anthropic" }] });
+  expect((await call("/api/labs/a/secrets", { on, cookie: await as("cy") })).status).toBe(200);
+  expect((await call("/api/labs/b/secrets", { on, cookie: await as("ana") })).status).toBe(404);
+  const owner = await call("/api/labs/a/secrets", { on, cookie: await as("ana") });
+  expect(owner.body.secrets[0].last4).toBe("7788");
+});
+
+test("an editor can't set one (403)", async () => {
+  const on = keyed();
+  await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: PLAIN_KEY },
+  });
+  for (const who of ["di", "cy"] as const) {
+    const put = await call("/api/labs/a/secrets/openai", {
+      on,
+      method: "PUT",
+      cookie: await as(who),
+      body: { value: "sk-openai-12345678" },
+    });
+    expect(put.status).toBe(403);
+    const del = await call("/api/labs/a/secrets/anthropic", {
+      on,
+      method: "DELETE",
+      cookie: await as(who),
+      body: {},
+    });
+    expect(del.status).toBe(403);
+  }
+  const still = await call("/api/labs/a/secrets", { on, cookie: await as("ana") });
+  expect(still.body.secrets.map((each: { kind: string }) => each.kind)).toEqual(["anthropic"]);
+});
+
+test("without COMMONS_SECRET_KEY setting a secret is refused", async () => {
+  const put = await call("/api/labs/a/secrets/openai", {
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: "sk-openai-12345678" },
+  });
+  expect(put.status).toBe(503);
+  expect(put.body.error).toBe(
+    "The server needs COMMONS_SECRET_KEY to keep keys. Ask whoever runs it.",
+  );
+  const read = await call("/api/labs/a/secrets", { cookie: await as("ana") });
+  expect(read.body.canKeep).toBe(false);
+});
+
+test("an owner sets a grant, with the server's address by default, and clears it; a bad key is a 400", async () => {
+  const on = keyed();
+  const cookie = await as("ana");
+  await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie,
+    body: { value: PLAIN_KEY },
+  });
+  const grant = await call(`/api/labs/a/secrets/${encodeURIComponent("truman:norms")}`, {
+    on,
+    method: "PUT",
+    cookie,
+    body: { value: "grant-abcdef" },
+  });
+  expect(grant.status).toBe(200);
+  expect(grant.body.secrets).toContainEqual(
+    expect.objectContaining({ kind: "truman:norms", url: "https://truman.test" }),
+  );
+  const bad = await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie,
+    body: { value: "not-an-anthropic-key" },
+  });
+  expect(bad.status).toBe(400);
+  expect(bad.body.error).toBe("An Anthropic key starts with sk-ant-.");
+  const gone = await call(`/api/labs/a/secrets/${encodeURIComponent("truman:norms")}`, {
+    on,
+    method: "DELETE",
+    cookie,
+    body: {},
+  });
+  expect(gone.body.secrets.map((each: { kind: string }) => each.kind)).toEqual(["anthropic"]);
+});
+
+test("no response of the API carries a secret's value", async () => {
+  const on = keyed();
+  const seen: string[] = [];
+  const first = await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: PLAIN_KEY },
+  });
+  seen.push(JSON.stringify(first.body));
+  for (const who of ["ana", "di", "cy"] as const) {
+    const cookie = await as(who);
+    for (const path of [
+      "/api/labs/a/secrets",
+      "/api/labs/a/members",
+      "/api/labs/a/runs",
+      "/api/me",
+    ]) {
+      seen.push(JSON.stringify((await call(path, { on, cookie })).body));
+    }
+  }
+  const put = await call("/api/labs/a/secrets/anthropic", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: "sk-ant-NEWPLAIN-4321" },
+  });
+  seen.push(JSON.stringify(put.body));
+  for (const text of seen) {
+    expect(text).not.toContain("PLAINVALUE");
+    expect(text).not.toContain("NEWPLAIN");
+  }
+});
+
+test("a webhook's address is a secret: no response carries it, and owners see its last four", async () => {
+  const on = keyed();
+  const address = "https://hooks.test/services/WEBHOOKPLAIN-5566";
+  const seen: string[] = [];
+  const put = await call("/api/labs/a/secrets/webhook", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: address },
+  });
+  expect(put.status).toBe(200);
+  seen.push(JSON.stringify(put.body));
+  expect(put.body.secrets).toEqual([
+    expect.objectContaining({ kind: "webhook", last4: "5566", url: null, setBy: "Ana" }),
+  ]);
+  for (const who of ["ana", "di", "cy"] as const) {
+    const read = await call("/api/labs/a/secrets", { on, cookie: await as(who) });
+    seen.push(JSON.stringify(read.body));
+  }
+  const bad = await call("/api/labs/a/secrets/webhook", {
+    on,
+    method: "PUT",
+    cookie: await as("ana"),
+    body: { value: "WEBHOOKPLAIN not an address" },
+  });
+  expect(bad.status).toBe(400);
+  seen.push(JSON.stringify(bad.body));
+  for (const text of seen) {
+    expect(text).not.toContain("WEBHOOKPLAIN");
+    expect(text).not.toContain("hooks.test");
+  }
+});
+
+const budgetOf = async (lab: string) =>
+  (await call("/api/operator/labs", { cookie: await as("op") })).body.find(
+    (each: { slug: string }) => each.slug === lab,
+  ).starterBudgetUsd;
+
+test("approving a hosted lab gives it $5, once: approving again keeps what the operator set", async () => {
+  const hosted = appFor(true);
+  await call("/api/apply", {
+    on: hosted,
+    headers: { origin: "https://admin.test" },
+    body: {
+      slug: "starter",
+      name: "Starter",
+      institution: "U",
+      study: "s",
+      email: "sam@starter.org",
+      person: "Sam",
+      password: "a long password",
+    },
+  });
+  expect(await budgetOf("starter")).toBeNull();
+  const cookie = (
+    await call("/api/sign-in", {
+      on: hosted,
+      headers: { origin: "https://admin.test" },
+      body: { email: "op@host.org", password: passwords.op },
+    })
+  ).cookie as string;
+  const post = (path: string, body: unknown) =>
+    call(`/api/operator/labs/starter${path}`, {
+      on: hosted,
+      headers: { origin: "https://admin.test" },
+      cookie,
+      body,
+    });
+  expect((await post("", { status: "approved" })).status).toBe(200);
+  expect(await budgetOf("starter")).toBe(5);
+  expect((await post("/starter-budget", { usd: 12.5 })).status).toBe(200);
+  expect((await post("", { status: "suspended" })).status).toBe(200);
+  expect((await post("", { status: "approved" })).status).toBe(200);
+  expect(await budgetOf("starter")).toBe(12.5);
+});
+
+test("a lab not on a hosted server gets no starter budget when approved", async () => {
+  await setUpLab(conn, { slug: "own", name: "Own", email: "own@own.org", person: "Own" });
+  await setLabStatus(conn, "own", "suspended");
+  await setLabStatus(conn, "own", "approved");
+  expect(await budgetOf("own")).toBeNull();
+});
+
+test("the operator sets a lab's starter budget, or none, and it must be zero or more", async () => {
+  const op = await as("op");
+  const set = (lab: string, usd: unknown) =>
+    call(`/api/operator/labs/${lab}/starter-budget`, { cookie: op, body: { usd } });
+  expect((await set("b", 7.25)).status).toBe(200);
+  expect(await budgetOf("b")).toBe(7.25);
+  expect((await set("b", 0)).status).toBe(200);
+  expect(await budgetOf("b")).toBe(0);
+  expect((await set("b", null)).status).toBe(200);
+  expect(await budgetOf("b")).toBeNull();
+  expect((await set("b", -1)).status).toBe(400);
+  expect((await set("b", "5")).status).toBe(400);
+  expect((await set("nobody", 5)).status).toBe(404);
+});
+
+test("a non-operator can't set a starter budget (404, as the operator's other routes)", async () => {
+  const response = await call("/api/operator/labs/b/starter-budget", {
+    cookie: await as("ana"),
+    body: { usd: 100 },
+  });
+  expect(response.status).toBe(404);
+  expect(await budgetOf("b")).toBeNull();
+});
+
+test("the operator's labs list has the hosting counts and no run's content; a lab sees its own use", async () => {
+  const owner = createDb(made.ownerUrl);
+  try {
+    await owner.sql`update labs set starter_budget_usd = 5 where slug = 'a'`;
+    await owner.sql`insert into host_spending (lab, run, model, cost_usd)
+      values ('a', 'who-1', 'm', 0.25), ('a', 'who-1', 'm', 0.5), ('b', 'theirs', 'm', 9)`;
+    const { id } = await saveUpload(conn, "a", {
+      name: "hosting",
+      by: "Ana",
+      files: [{ path: "plan.yaml", text: `# ${MARK}\nline: x\ncommunity: {}\n` }],
+    });
+    for (const [at, state] of ["waiting", "running", "stopped"].entries()) {
+      await owner.sql`insert into jobs (lab, upload, kind, path, run, by, state)
+        values ('a', ${id}, 'launch', 'plan.yaml', ${`h-${at}`}, 'Ana', ${state})`;
+    }
+  } finally {
+    await owner.close();
+  }
+  const listed = await call("/api/operator/labs", { cookie: await as("op") });
+  const a = listed.body.find((lab: { slug: string }) => lab.slug === "a");
+  expect(a).toMatchObject({
+    starterBudgetUsd: 5,
+    hostUsedUsd: 0.75,
+    runsGoing: 2,
+    runsStopped: 1,
+  });
+  expect(JSON.stringify(listed.body)).not.toContain(MARK);
+  const mine = await call("/api/labs/a/hosting", { cookie: await as("cy") });
+  expect(mine.body).toEqual({ starterBudgetUsd: 5, usedUsd: 0.75 });
+  const other = await call("/api/labs/b/hosting", { cookie: await as("ana") });
+  expect(other.status).toBe(404);
 });

@@ -145,7 +145,7 @@ export async function labCommand(
     case "reinstate": {
       if (!target) throw new AccountProblem(`commons lab ${what} needs the lab.`);
       const status: LabStatus = what === "suspend" ? "suspended" : "approved";
-      await setLabStatus(conn, target, status);
+      await setLabStatus(conn, target, status, { hosted: env.HOSTED === "true" });
       out(`${target} is ${status}.`);
       return;
     }

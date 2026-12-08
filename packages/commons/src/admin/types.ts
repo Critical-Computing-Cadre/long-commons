@@ -99,11 +99,25 @@ export interface PlanAnswer {
     standIns: number;
     residents: number;
     values: Record<string, string>;
+    /** A human world's batch, from 1. */
+    batch?: number;
     opensAt: string;
     closesAt: string;
   }[];
   problems: string[];
   warnings: string[];
+}
+
+/** What a launched run's job says: its state, and what it needs from a person. */
+export interface LaunchView {
+  job: string;
+  state: "waiting" | "running" | "stopped" | "done" | "failed";
+  /** What `resume` asked: which world or seat it can't account for. */
+  question: string | null;
+  /** Why it's stopped, when it isn't a question. */
+  reason: string | null;
+  /** Something the lab should know, such as a model nothing pays for. */
+  note: string | null;
 }
 
 /** A live or launched run as it goes: what the runner last saw, its switches, spend and notices. */
@@ -139,6 +153,8 @@ export interface LiveView {
   prices: boolean;
   /** The switches as set by hand: each button follows its own. */
   switches: { line: boolean; worlds: string[]; residents: string[] };
+  /** The launch job behind the run, in a lab. Null for run folders and runs the app didn't launch. */
+  launch: LaunchView | null;
 }
 
 /** A change to a run's switches, from the page. */
@@ -177,6 +193,31 @@ export interface Member {
   role: "owner" | "editor" | "viewer";
 }
 
+/**
+ * One of a lab's keys, grants or its webhook, as the page shows it: set, and to owners only, the
+ * last four characters of it, who set it, and when. Never its value.
+ */
+export interface LabSecret {
+  /** `anthropic`, `openai`, `webhook`, or `truman:<study>`. */
+  kind: string;
+  last4?: string;
+  url?: string | null;
+  setBy?: string;
+  setAt?: string;
+}
+
+/** A lab's own view of the host's money: its starter budget and what's used of it. */
+export interface LabHosting {
+  starterBudgetUsd: number | null;
+  usedUsd: number;
+}
+
+export interface LabSecrets {
+  /** False when the server has no COMMONS_SECRET_KEY, so it can't keep a key. */
+  canKeep: boolean;
+  secrets: LabSecret[];
+}
+
 /** A lab on the operator's page: what it said when it applied, its owners, and counts only. */
 export interface OperatorLab {
   slug: string;
@@ -184,6 +225,13 @@ export interface OperatorLab {
   status: "pending" | "approved" | "suspended";
   application: { institution?: string; web?: string; study?: string } | null;
   owners: { name: string; email: string }[];
+  /** Dollars the host will pay for this lab's runs; null is no limit. */
+  starterBudgetUsd: number | null;
+  /** Dollars the host has paid so far. */
+  hostUsedUsd: number;
+  /** Launched runs waiting or running, and stopped. */
+  runsGoing: number;
+  runsStopped: number;
   counts: {
     runs: number;
     worlds: number;
@@ -233,12 +281,12 @@ export interface Job {
   id: string;
   lab: string;
   upload: string;
-  kind: "simulate" | "sweep";
+  kind: "simulate" | "sweep" | "launch";
   path: string;
   run: string | null;
   by: string;
   askedAt: string;
-  state: "waiting" | "running" | "done" | "failed";
+  state: "waiting" | "running" | "stopped" | "done" | "failed";
   attempts: number;
   startedAt: string | null;
   finishedAt: string | null;
@@ -250,7 +298,7 @@ export interface Job {
 /** What the app sends to ask for a job. */
 export interface JobAsk {
   upload: string;
-  kind: "simulate" | "sweep";
+  kind: "simulate" | "sweep" | "launch";
   path: string;
   run?: string;
 }
@@ -267,6 +315,24 @@ export interface ExportFile {
   text: string;
 }
 
-/** Why a plan for another platform isn't run as a job: the API and the app say it alike. */
+/** Why Simulate won't run a plan for another platform: the API and the app say it alike. */
 export const platformRefusal = (platform: string) =>
-  `Jobs here run on the fake platform. This plan is for ${platform}, which starts from the app in part 3b.`;
+  `Simulate runs on the fake platform. This plan is for ${platform}: Launch runs its human worlds.`;
+
+/** What an owner reads before Launch makes a job: all that would be started, and what would stop it. */
+export interface Signoff {
+  /** The human worlds of the plan's table. */
+  rows: Checked["rows"];
+  batches: { batch: number; opensAt: string }[];
+  warnings: string[];
+  /** Each model the run calls, and whose key pays for it (null when none would). */
+  models: {
+    role: "residents" | "content" | "checker" | "coder";
+    name: string;
+    paidBy: "lab" | "host" | null;
+  }[];
+  /** The Truman grant it will use: never its value. */
+  grant: { study: string; url: string; last4: string } | null;
+  /** Everything that would refuse the launch, in order. Empty when it can go. */
+  refusals: string[];
+}

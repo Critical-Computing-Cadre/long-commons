@@ -82,6 +82,7 @@ export async function translate(opts: {
     outputTokens: answer.outputTokens,
     quotes: opts.quotes,
     by: "translator",
+    ...(answer.paidBy ? { paidBy: answer.paidBy } : {}),
   });
   const reject = (why: string): Translation => ({
     status: "rejected",

@@ -100,6 +100,7 @@ export async function judge(opts: {
     outputTokens: answer.outputTokens,
     quotes: item.quotes ?? [item.eventId],
     ...(opts.by ? { by: opts.by } : {}),
+    ...(answer.paidBy ? { paidBy: answer.paidBy } : {}),
   });
   const parsed = read(answer.text);
   const ids = criteria.categories.map((category) => category.id);

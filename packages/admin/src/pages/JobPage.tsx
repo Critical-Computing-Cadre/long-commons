@@ -15,7 +15,7 @@ export function JobReport({ job, files }: { job: Job; files: { path: string; tex
   return (
     <div className="flex flex-col gap-4 text-sm">
       <p>
-        A {job.kind === "simulate" ? "simulation" : "sweep"} of{" "}
+        A {job.kind === "simulate" ? "simulation" : job.kind} of{" "}
         <span className="font-mono">{job.path}</span>, asked by {job.by}:{" "}
         <strong>{job.state}</strong>
         {job.attempts > 1 && <> (taken {job.attempts} times: a worker stopped partway)</>}.

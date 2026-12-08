@@ -12,8 +12,15 @@ export const going = (jobs: Job[]) =>
 const STATE_STYLE: Record<Job["state"], string> = {
   waiting: "text-slate-600",
   running: "text-amber-800",
+  stopped: "text-amber-800",
   done: "text-green-800",
   failed: "text-red-800",
+};
+
+const KIND: Record<Job["kind"], string> = {
+  simulate: "simulation",
+  sweep: "sweep",
+  launch: "launch",
 };
 
 /** A lab's jobs, newest first, with their state and, for a failed one, why. */
@@ -39,8 +46,7 @@ export function JobsTable({ jobs }: { jobs: Job[] }) {
               </Link>
             </td>
             <td>
-              {job.kind === "simulate" ? "simulation" : "sweep"} of{" "}
-              <span className="font-mono">{job.path}</span>
+              {KIND[job.kind]} of <span className="font-mono">{job.path}</span>
               {job.run && (
                 <>
                   {" "}

@@ -65,6 +65,9 @@ export async function applyAppRole(
     await run("GRANT EXECUTE ON FUNCTION lab_activity() TO %I");
     // A worker takes a job across labs, and sees only its id, lab and attempts (ADR 30).
     await run("GRANT EXECUTE ON FUNCTION take_job() TO %I");
+    // The runs worker takes a launched run the same way, and the operator sees hosting as numbers.
+    await run("GRANT EXECUTE ON FUNCTION take_run() TO %I");
+    await run("GRANT EXECUTE ON FUNCTION lab_hosting() TO %I");
     // Row-level security keeps each lab's rows apart only for a login that can't step around it.
     await run("ALTER ROLE %I NOBYPASSRLS");
     return true;

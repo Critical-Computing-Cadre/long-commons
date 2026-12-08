@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -11,14 +12,16 @@ import { expect, test } from "vitest";
 import type {
   Checked,
   Job,
+  LaunchView,
   LineRow,
   LiveView,
   PlanAnswer,
   ReviewItem,
   RunSummary,
+  Signoff,
   UploadSummary,
 } from "./api.ts";
-import { reviewerName, setSignedIn } from "./api.ts";
+import { type LabSecrets, reviewerName, setSignedIn } from "./api.ts";
 import { CsvTable, parseCsv } from "./components/CsvTable.tsx";
 import { ControlStep, LiveRun } from "./components/Live.tsx";
 import { SessionContext } from "./components/Session.tsx";
@@ -26,16 +29,16 @@ import { Shell } from "./components/Shell.tsx";
 import { JobReport } from "./pages/JobPage.tsx";
 import { JobsTable } from "./pages/JobsPage.tsx";
 import { LabList } from "./pages/LabsPage.tsx";
-import { LineTable, RunMeasures } from "./pages/LinePage.tsx";
+import { endNameMatches, LaunchPanel, LineTable, RunMeasures } from "./pages/LinePage.tsx";
 import { OperatorTable } from "./pages/OperatorPage.tsx";
 import { PlanReport } from "./pages/PlanPage.tsx";
 import { ReviewList } from "./pages/ReviewPage.tsx";
 import { RunsTable, runsAbout } from "./pages/RunsPage.tsx";
 import { SignInForm } from "./pages/SignInPage.tsx";
-import { shownRun, UploadReport } from "./pages/UploadPage.tsx";
+import { LaunchSignoff, shownRun, UploadReport } from "./pages/UploadPage.tsx";
 import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
-import { MemberTable } from "./pages/YourLabPage.tsx";
+import { MemberTable, SecretsPanel, StarterBudget } from "./pages/YourLabPage.tsx";
 
 /** Renders a page's part inside a router, so its links work, and returns the HTML. */
 async function render(element: ReactNode): Promise<string> {
@@ -256,6 +259,7 @@ const LIVE: LiveView = {
   notices: [{ kind: "control", text: "Ana paused few-h1/objector-1: Repeating itself." }],
   prices: true,
   switches: { line: false, worlds: [], residents: ["few-h1/objector-1"] },
+  launch: null,
 };
 
 test("the live section shows health, each batch with its link, each world's spend, and each quiet resident's reason", async () => {
@@ -427,6 +431,62 @@ test("Your lab lists members with roles, and shows a new password once, in the a
   );
 });
 
+test("Your lab shows each key and grant as set or not, and the form only to an owner", async () => {
+  const data: LabSecrets = {
+    canKeep: true,
+    secrets: [
+      {
+        kind: "anthropic",
+        last4: "1234",
+        url: null,
+        setBy: "Ana",
+        setAt: "2026-12-01T10:00:00.000Z",
+      },
+      {
+        kind: "truman:norms",
+        last4: "abcd",
+        url: "https://truman.test",
+        setBy: "Ana",
+        setAt: "2026-12-02T10:00:00.000Z",
+      },
+    ],
+  };
+  const panel = (shown: LabSecrets, owner: boolean) =>
+    render(
+      <SecretsPanel
+        data={shown}
+        owner={owner}
+        error={null}
+        busy={false}
+        onSet={() => {}}
+        onClear={() => {}}
+      />,
+    );
+  const owners = seen(await panel(data, true));
+  expect(owners).toContain("Anthropic key");
+  expect(owners).toMatch(/Anthropic key Set/);
+  expect(owners).toMatch(/OpenAI key Not set/);
+  expect(owners).toMatch(/Alert webhook Not set/);
+  expect(owners).toContain("Truman 3 grant: norms");
+  expect(owners).toContain("ends 1234");
+  expect(owners).toContain("set by Ana on 2026-12-01");
+  expect(owners).toContain("Save");
+  const editors = seen(
+    await panel(
+      { canKeep: true, secrets: [{ kind: "anthropic" }, { kind: "truman:norms" }] },
+      false,
+    ),
+  );
+  expect(editors).toMatch(/Anthropic key Set/);
+  expect(editors).toMatch(/OpenAI key Not set/);
+  expect(editors).not.toContain("ends ");
+  expect(editors).not.toContain("Save");
+  expect(editors).not.toContain("Clear");
+  expect(seen(await panel({ canKeep: false, secrets: [] }, true))).toContain(
+    "The server needs COMMONS_SECRET_KEY to keep keys. Ask whoever runs it.",
+  );
+});
+
 test("the operator table lists pending labs first, with owners and counts", async () => {
   const lab = (slug: string, status: "pending" | "approved") => ({
     slug,
@@ -434,6 +494,10 @@ test("the operator table lists pending labs first, with owners and counts", asyn
     status,
     application: { institution: "Somewhere U", study: "Norms" },
     owners: [{ name: `Owner ${slug}`, email: `${slug}@x.org` }],
+    starterBudgetUsd: 5,
+    hostUsedUsd: 1.5,
+    runsGoing: 2,
+    runsStopped: 1,
     counts: {
       runs: 2,
       worlds: 6,
@@ -447,7 +511,11 @@ test("the operator table lists pending labs first, with owners and counts", asyn
   });
   const text = seen(
     await render(
-      <OperatorTable labs={[lab("p", "pending"), lab("q", "approved")]} onStatus={() => {}} />,
+      <OperatorTable
+        labs={[lab("p", "pending"), lab("q", "approved")]}
+        onStatus={() => {}}
+        onBudget={() => {}}
+      />,
     ),
   );
   expect(text.indexOf("Lab p")).toBeLessThan(text.indexOf("Lab q"));
@@ -542,14 +610,16 @@ test('the uploads list shows each plan\'s version or "has problems"', async () =
 
 test("an upload's page shows Simulate beside a plan with no problems, and Sweep beside a sweep, for an editor", async () => {
   const editor = seen(await render(<UploadReport upload={UPLOAD} runs={[RUN]} canRun />));
-  expect(editor.match(/Simulate/g)?.length).toBe(1);
+  const button = await render(<UploadReport upload={UPLOAD} runs={[RUN]} canRun />);
+  expect(button.match(/>Simulate<\/button>/g)?.length).toBe(1);
   expect(editor).toContain("Sweep");
   expect(editor).toContain("64 worlds");
   expect(editor).toContain("rules: missing.yaml is gone");
   const html = await render(<UploadReport upload={UPLOAD} runs={[RUN]} canRun />);
   expect(html).toContain('value="norms-tipping-1"');
   const viewer = seen(await render(<UploadReport upload={UPLOAD} runs={[]} canRun={false} />));
-  expect(viewer).not.toContain("Simulate");
+  expect(viewer).not.toContain("Simulate</button>");
+  expect(viewer).not.toMatch(/Simulate(?! runs)/);
   expect(viewer).not.toMatch(/\bSweep\b(?! file)/);
 });
 
@@ -557,9 +627,87 @@ test("a plan for another platform shows why it can't run here, without a Simulat
   const only = { ...UPLOAD, checked: [CHECKED({ path: "pilot.yaml", platform: "truman3" })] };
   const text = seen(await render(<UploadReport upload={only} runs={[]} canRun />));
   expect(text).toContain(
-    "Jobs here run on the fake platform. This plan is for truman3, which starts from the app in part 3b.",
+    "Simulate runs on the fake platform. This plan is for truman3: Launch runs its human worlds.",
   );
-  expect(text).not.toContain("Simulate");
+  const html = await render(<UploadReport upload={only} runs={[]} canRun />);
+  expect(html).not.toContain(">Simulate</button>");
+});
+
+const HUMAN_ROW = {
+  key: "few-h1",
+  arm: "few",
+  mode: "human",
+  standIns: 0,
+  residents: 1,
+  values: {},
+  batch: 1,
+  opensAt: "2027-06-01T15:00:00.000Z",
+  closesAt: "2027-06-04T15:00:00.000Z",
+};
+
+const PILOT = {
+  ...UPLOAD,
+  checked: [CHECKED({ path: "pilot.yaml", platform: "truman3", rows: [HUMAN_ROW] })],
+};
+
+const SIGNOFF = (over: Partial<Signoff> = {}): Signoff => ({
+  rows: [HUMAN_ROW],
+  batches: [{ batch: 1, opensAt: "2027-06-01T15:00:00.000Z" }],
+  warnings: ["residents write in live or human worlds with no budget: nothing stops their spend."],
+  models: [
+    { role: "residents", name: "claude-resident", paidBy: "lab" },
+    { role: "checker", name: "checker-placeholder", paidBy: "host" },
+    { role: "coder", name: "coder-placeholder", paidBy: null },
+  ],
+  grant: { study: "commons", url: "https://truman.test", last4: "6789" },
+  refusals: [],
+  ...over,
+});
+
+test("Launch shows the table and the models, and an owner confirms", async () => {
+  const owner = await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UploadReport upload={PILOT} runs={[]} canRun mayLaunch />
+    </QueryClientProvider>,
+  );
+  expect(owner).toContain(">Launch</button>");
+  const html = await render(<LaunchSignoff signoff={SIGNOFF()} suggested="pilot-1" />);
+  const text = seen(html);
+  expect(text).toContain("few-h1");
+  expect(text).toContain("Batch 1 opens at 2027-06-01T15:00:00.000Z.");
+  expect(text).toContain("nothing stops their spend.");
+  expect(text).toContain("Residents: claude-resident , paid by your lab's key");
+  expect(text).toContain("Checker: checker-placeholder , paid by the host's key");
+  expect(text).toContain("Coder: coder-placeholder , no key pays for it");
+  expect(text).toContain("Truman grant for commons, ending 6789 , at https://truman.test .");
+  expect(html).toContain('value="pilot-1"');
+  expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Confirm launch/);
+  expect(text).toContain("Confirm launch");
+});
+
+test("a sign-off with refusals lists them and can't be confirmed", async () => {
+  const html = await render(
+    <LaunchSignoff
+      signoff={SIGNOFF({
+        grant: null,
+        refusals: [
+          "This plan's study is commons. Add your lab's Truman grant for commons on Your lab.",
+        ],
+      })}
+      suggested="pilot-1"
+    />,
+  );
+  expect(seen(html)).toContain("Add your lab's Truman grant for commons on Your lab.");
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Confirm launch/);
+});
+
+test("an editor sees no Launch", async () => {
+  const editor = await render(<UploadReport upload={PILOT} runs={[]} canRun />);
+  expect(editor).not.toContain(">Launch</button>");
+  const viewer = await render(
+    <UploadReport upload={PILOT} runs={[]} canRun={false} mayLaunch={false} />,
+  );
+  expect(viewer).not.toContain(">Launch</button>");
 });
 
 test("the jobs list shows each job's state and reason", async () => {
@@ -648,4 +796,148 @@ test("the run name follows the suggestion until the person types one, then keeps
   expect(shownRun(null, "norms-tipping-2")).toBe("norms-tipping-2");
   expect(shownRun("mine", "norms-tipping-2")).toBe("mine");
   expect(shownRun("", "norms-tipping-2")).toBe("");
+});
+
+const LAUNCH = (over: Partial<LaunchView>): LaunchView => ({
+  job: "33333333-3333-3333-3333-333333333333",
+  state: "running",
+  question: null,
+  reason: null,
+  note: null,
+  ...over,
+});
+const NOW = () => {};
+
+test("a stopped run shows its question and both answers", async () => {
+  const launch = LAUNCH({
+    state: "stopped",
+    question: "I can't tell whether Truman made world few-h1.",
+  });
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={launch} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  const text = seen(html);
+  expect(text).toContain("Stopped.");
+  expect(text).toContain("I can't tell whether Truman made world few-h1.");
+  expect(html).toContain(">Nothing was made</button>");
+  expect(html).toContain(">It was made</button>");
+  expect(html).toContain("Id of what was made");
+  expect(html).not.toContain(">Carry on</button>");
+  expect(html).not.toContain(">Stop</button>");
+});
+
+test("a stopped run whose answer was refused shows the question again, with why", async () => {
+  const launch = LAUNCH({
+    state: "stopped",
+    question: "I can't tell whether Truman made world few-h1.",
+    reason: "seat-9 is one of this run's own seats or worlds. Check the id.",
+  });
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={launch} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  const text = seen(html);
+  expect(text).toContain("I can't tell whether Truman made world few-h1.");
+  expect(text).toContain("seat-9 is one of this run's own seats or worlds. Check the id.");
+  expect(html).toContain(">It was made</button>");
+  expect(html).not.toContain(">Carry on</button>");
+});
+
+test("a run stopped for another reason shows the reason and Carry on", async () => {
+  const launch = LAUNCH({ state: "stopped", reason: "Stopped by Di: Looks wrong" });
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={launch} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  expect(seen(html)).toContain("Stopped by Di: Looks wrong");
+  expect(html).toContain(">Carry on</button>");
+  expect(html).not.toContain(">Nothing was made</button>");
+});
+
+test("a running run offers Stop with a reason box", async () => {
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={LAUNCH({})} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  expect(html).toContain(">Stop</button>");
+  expect(seen(html)).toContain("Why you're stopping it");
+});
+
+test("End needs the run's name typed", async () => {
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={LAUNCH({})} mayAct mayEnd onAsk={NOW} />,
+  );
+  const text = seen(html);
+  expect(text).toContain("Type the run's name, pilot-1, to end it.");
+  expect(text).toContain("People in open worlds lose them");
+  expect(text).toContain("research team's and the IRB's decision");
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>End<\/button>/);
+  expect(endNameMatches("pilot-1", "pilot-1")).toBe(true);
+  expect(endNameMatches("pilot-", "pilot-1")).toBe(false);
+  expect(endNameMatches("Pilot-1", "pilot-1")).toBe(false);
+  expect(endNameMatches("", "")).toBe(false);
+});
+
+test("an editor sees Stop but no End", async () => {
+  const html = await render(
+    <LaunchPanel run="pilot-1" launch={LAUNCH({})} mayAct mayEnd={false} onAsk={NOW} />,
+  );
+  expect(html).toContain(">Stop</button>");
+  expect(seen(html)).not.toContain("to end it");
+});
+
+test("a viewer sees no buttons", async () => {
+  for (const launch of [
+    LAUNCH({}),
+    LAUNCH({ state: "stopped", question: "Which seat?" }),
+    LAUNCH({ state: "stopped", reason: "Stopped by Di." }),
+  ]) {
+    const html = await render(
+      <LaunchPanel run="pilot-1" launch={launch} mayAct={false} mayEnd={false} onAsk={NOW} />,
+    );
+    expect(html).not.toContain("<button");
+  }
+});
+
+test("the operator table shows each lab's starter budget, what the host paid and its runs, with a form to change it", async () => {
+  const lab = (slug: string, starterBudgetUsd: number | null) => ({
+    slug,
+    name: `Lab ${slug}`,
+    status: "approved" as const,
+    application: null,
+    owners: [],
+    starterBudgetUsd,
+    hostUsedUsd: 1.5,
+    runsGoing: 2,
+    runsStopped: 1,
+    counts: {
+      runs: 0,
+      worlds: 0,
+      modelCalls: 0,
+      lastSaved: null,
+      uploads: 0,
+      jobsWaiting: 0,
+      jobsRunning: 0,
+      jobsFailedToday: 0,
+    },
+  });
+  const text = seen(
+    await render(
+      <OperatorTable
+        labs={[lab("p", 5), lab("q", null)]}
+        onStatus={() => {}}
+        onBudget={() => {}}
+      />,
+    ),
+  );
+  expect(text).toContain("Starter budget: $5, host paid $1.5, 2 runs going, 1 stopped");
+  expect(text).toContain("Starter budget: no limit, host paid $1.5");
+  expect(text).toContain("Set budget");
+  expect(text).toContain("No limit");
+});
+
+test("Your lab shows the starter budget used, and nothing when there is none", async () => {
+  expect(
+    seen(await render(<StarterBudget hosting={{ starterBudgetUsd: 5, usedUsd: 0.4 }} />)),
+  ).toContain("Starter budget: $0.4 of $5 used");
+  expect(
+    seen(await render(<StarterBudget hosting={{ starterBudgetUsd: null, usedUsd: 3 }} />)),
+  ).not.toContain("Starter budget");
 });
