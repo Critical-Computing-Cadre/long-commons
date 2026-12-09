@@ -138,6 +138,10 @@ export function signInRoutes({
     if (getCookie(c, SESSION_COOKIE) !== undefined) return c.json({ error: COOKIE_AND_TOKEN }, 400);
     const found = await tokenSignIn(c, value);
     if (found instanceof Response) return found;
+    // As the lab's routes answer it: a lab waiting for approval has nothing to show yet.
+    if (found.labStatus === "pending") {
+      return c.json({ error: `${found.lab} is waiting for approval.` }, 403);
+    }
     return c.json({
       lab: { slug: found.lab, name: found.labName },
       name: found.name,

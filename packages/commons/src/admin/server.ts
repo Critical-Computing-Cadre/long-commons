@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { Connection } from "@long-commons/db";
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
+import { routePath } from "hono/route";
 import { z } from "zod";
 import { type Account, labsOf, tokenBy } from "../accounts/index.ts";
 import { launchOf } from "../jobs/jobs.ts";
@@ -385,8 +386,12 @@ export function createAdminApp(opts: {
       if (holder instanceof Response) return holder;
       if (holder.lab !== slug) return c.json(notFound, 404);
       if (holder.labStatus === "pending") return waiting(c, slug);
-      // Checked against the route that would answer, before it runs.
-      const refused = refusedRoute(c, LAB);
+      // Checked against the route that would answer, before it runs. Where the lab routes are is
+      // read from this guard's own route, so it holds wherever the app is mounted; if it can't be
+      // read, the token is refused.
+      const base = routePath(c).replace(/\/\*$/, "");
+      if (!base.endsWith(LAB)) return c.json(notFound, 404);
+      const refused = refusedRoute(c, base);
       if (refused) return c.json({ error: refused }, 403);
       c.set("token", holder);
       letIn(

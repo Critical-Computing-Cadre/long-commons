@@ -49,7 +49,8 @@ export function tokenRefusal(method: string, routePath: string): string | null {
 /**
  * Why a token can't reach what this request would run, or null. It reads the routes Hono matched
  * for the request, before any of them runs, so what's checked is the route that would answer, not
- * the path as the client spelled it. `base` is where the lab app is mounted.
+ * the path as the client spelled it. `base` is the lab routes' mount path, as the matched routes
+ * spell it (`/api/labs/:lab`, under any prefix the app is mounted at).
  */
 export function refusedRoute(c: Context, base: string): string | null {
   for (const route of matchedRoutes(c)) {

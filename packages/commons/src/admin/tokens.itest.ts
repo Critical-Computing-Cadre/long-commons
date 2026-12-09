@@ -1,5 +1,6 @@
 import { type Connection, createDb } from "@long-commons/db";
 import { createTestDatabase } from "@long-commons/db/testing";
+import { Hono } from "hono";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import {
   addMember,
@@ -241,6 +242,11 @@ test("a pending lab's token is refused, and a suspended lab's reads and changes 
     status: 403,
     body: { error: "p is waiting for approval." },
   });
+  // GET /api/token refuses it the same way.
+  expect(await call("/api/token", { token: pending })).toEqual({
+    status: 403,
+    body: { error: "p is waiting for approval." },
+  });
   const suspended = await tokenOf("s", "owner");
   await setLabStatus(conn, "s", "suspended");
   expect((await call("/api/labs/s/uploads", { token: suspended })).status).toBe(200);
@@ -311,4 +317,26 @@ test("GET /api/token answers a token with its lab, name and role", async () => {
   });
   expect((await call("/api/token", { cookie: await as("ana") })).status).toBe(404);
   expect((await call("/api/token")).status).toBe(404);
+});
+
+test("mounted under a prefix, a token is still refused the routes on the list", async () => {
+  const outer = new Hono();
+  outer.route("/admin", appFor());
+  const token = await tokenOf("a", "owner");
+  const at = async (path: string) => {
+    const response = await outer.request(path, {
+      headers: { host: "admin.test", authorization: `Bearer ${token}` },
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  expect(await at("/admin/api/labs/a/members")).toEqual({
+    status: 403,
+    body: { error: "A token can't change who's in a lab or its keys." },
+  });
+  expect(await at("/admin/api/labs/a/secrets")).toEqual({
+    status: 403,
+    body: { error: "A token can't change who's in a lab or its keys." },
+  });
+  // And it reaches what it may, so the refusal above is for the route.
+  expect((await at("/admin/api/labs/a/uploads")).status).toBe(200);
 });
