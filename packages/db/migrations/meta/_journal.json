@@ -43,6 +43,13 @@
       "when": 1796539996131,
       "tag": "0005_hosting",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796829471447,
+      "tag": "0006_tokens",
+      "breakpoints": true
     }
   ]
 }

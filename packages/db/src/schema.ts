@@ -162,6 +162,8 @@ export const labs = pgTable(
     application: json("application"),
     /** What the host will pay for a lab's runs, in US dollars, for all time. Null is no limit. */
     starterBudgetUsd: numeric("starter_budget_usd", { precision: 10, scale: 2 }),
+    /** How many jobs a lab may have waiting or running at once. Null is no limit. */
+    jobCap: integer("job_cap").default(10),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [check("labs_status", sql`${table.status} in ('pending', 'approved', 'suspended')`)],
@@ -319,6 +321,30 @@ export const labSecrets = pgTable(
   (table) => [primaryKey({ columns: [table.lab, table.kind] })],
 );
 
+/**
+ * A token a program uses to act for a lab over HTTP. Only the hash is kept, so a token can be shown
+ * once and never again.
+ */
+export const labTokens = pgTable(
+  "lab_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    lab: text("lab").notNull(),
+    name: text("name").notNull(),
+    role: text("role").notNull(),
+    hash: text("hash").notNull().unique(),
+    madeBy: text("made_by").notNull(),
+    madeAt: timestamp("made_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedBy: text("revoked_by"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("lab_tokens_lab").on(table.lab),
+    check("lab_tokens_role", sql`${table.role} in ('viewer', 'editor', 'owner')`),
+  ],
+);
+
 /** One model call the host paid for, so a lab's starter budget is one sum. */
 export const hostSpending = pgTable(
   "host_spending",
@@ -342,4 +368,5 @@ export const LAB_TABLES: string[] = [
   "job_files",
   "lab_secrets",
   "host_spending",
+  "lab_tokens",
 ];
