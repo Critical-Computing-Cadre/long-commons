@@ -94,7 +94,7 @@ dependency.
   revoked_by text, revoked_at timestamptz)`, index on `lab`.
 - Produces: `labs.job_cap integer default 10` (null is no limit).
 - Produces: `token_for(hash text) returns table (id uuid, lab text, name text, role text, made_by
-  text, lab_status text)`. It returns a row only when the token isn't revoked, and the lab's
+  text, lab_name text, lab_status text)`. It returns a row only when the token isn't revoked, and the lab's
   status. `security definer`, `search_path = public, pg_temp`, `revoke all … from public`, `grant
   execute … to commons_app`.
 
@@ -135,8 +135,8 @@ dependency.
   - `revokeToken(conn, lab, id: string, by: string): Promise<LabToken>`. It throws
     `AccountProblem("There's no such token.")` for a token of another lab or a bad id. Revoking
     twice keeps the first revoke.
-  - `interface TokenHolder { id: string; lab: string; name: string; role: TokenRole; madeBy:
-    string; labStatus: LabStatus }`
+  - `interface TokenHolder { id: string; lab: string; labName: string; name: string; role:
+    TokenRole; madeBy: string; labStatus: LabStatus }`
   - `tokenFor(conn, value: string, now?: Date): Promise<TokenHolder | null>`. It returns null for
     a value that doesn't start `lct_`, without asking the database. It sets `last_used_at` only
     when it is null or more than 60 seconds old.
