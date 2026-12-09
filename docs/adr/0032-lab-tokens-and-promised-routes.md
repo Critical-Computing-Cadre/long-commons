@@ -60,8 +60,8 @@ who made the token; and a lab has at most 10 waiting jobs, which the operator ca
 - **The command line is the ready-made client.** `simulate`, `sweep` and `launch` take `--to <url>`,
   with `--wait`, `--out` and `--json`. The token is read from `COMMONS_TOKEN`, never a flag, since
   a flag ends up in shell history and `ps`. The lab comes from the token. `--to` refuses a plain
-  `http://` address except `localhost` and `127.0.0.1`. `launch --to` does not wait: a launched run
-  goes for days, and its Stop, End and questions are in the app.
+  `http://` address except `localhost`, `127.0.0.1` and `[::1]`. `launch --to` does not wait: a
+  launched run goes for days, and its Stop, End and questions are in the app.
 
 ## Alternatives
 

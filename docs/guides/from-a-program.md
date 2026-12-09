@@ -81,7 +81,9 @@ curl -s -X POST "$LAB/jobs" \
   -d '{ "upload": "<id>", "kind": "sweep", "path": "sweep.yaml" }'
 ```
 
-It answers the job, with `state: "waiting"`. A launch needs an owner's token, and a sign-off first:
+It answers the job, with `state: "waiting"`. A launch needs an owner's token. A program should read
+the sign-off first. The server checks the refusals again when it is asked, but it doesn't need the
+sign-off to have been read:
 `GET /uploads/:id/launch?path=pilot.yaml` lists everything that would refuse it in `refusals`
 (empty means it can go), with the human worlds, the batches, who pays for each model, and the grant.
 
@@ -130,7 +132,8 @@ curl -sf -H "$AUTH" "$LAB/jobs/$JOB/files" | jq -r '.[] | select(.path=="steady.
 
 A lab has at most 10 jobs waiting at once, of every kind, from the app or a token. Jobs already
 running don't count. Over that, `POST /jobs` answers 429 and `{ "error": "<lab> has 10 jobs waiting.
-Ask again when some have started." }` (with the lab's own cap in place of 10). Wait, then ask again. The operator can raise a lab's cap.
+Ask again when some have started." }` (with the lab's own cap in place of 10). Wait, then ask
+again. The operator can raise a lab's cap.
 
 At the cap, asking for a run name that a waiting job already holds also gives the 429, not the
 name-taken 400. A 429 can also come from a valid token sent from an address that has already sent

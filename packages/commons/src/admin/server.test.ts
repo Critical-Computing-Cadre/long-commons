@@ -187,3 +187,14 @@ test("the health check answers without reading any run", async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ ok: true });
 });
+
+test("an error nobody expected answers { error } JSON, not Hono's plain text", async () => {
+  const app = createAdminApp({ root });
+  app.get("/api/boom", () => {
+    throw new Error("secret detail");
+  });
+  const res = await app.request("/api/boom");
+  expect(res.status).toBe(500);
+  expect(res.headers.get("content-type")).toContain("application/json");
+  expect(await res.json()).toEqual({ error: "Something went wrong." });
+});

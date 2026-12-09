@@ -76,6 +76,10 @@ const notFound = { error: "Not found." };
 function newApp(): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
   app.notFound((c) => c.json(notFound, 404));
+  app.onError((error, c) => {
+    console.error(error);
+    return c.json({ error: "Something went wrong." }, 500);
+  });
   return app;
 }
 

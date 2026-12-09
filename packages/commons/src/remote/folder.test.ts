@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFolderToSend, SendProblem } from "./folder.ts";
 
@@ -50,6 +50,18 @@ describe("readFolderToSend", () => {
     expect(error.message).toBe(
       "This folder is 600.0 MB; at most 5 MB is sent. Biggest: big.jsonl (600.0 MB), plan.yaml (0.0 MB)",
     );
+  });
+
+  it("a plan in the current folder is sent under the folder's own name", async () => {
+    await put("plan.yaml", "a: 1\n");
+    const before = process.cwd();
+    process.chdir(root);
+    try {
+      const sent = await readFolderToSend("plan.yaml");
+      expect(sent.name).toBe(basename(await realpath(root)));
+    } finally {
+      process.chdir(before);
+    }
   });
 
   it("a plan in a subfolder is sent with its path", async () => {

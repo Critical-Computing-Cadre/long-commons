@@ -1,5 +1,5 @@
 import { readdir, readFile, stat } from "node:fs/promises";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { UPLOAD_LIMITS, type UploadFile } from "../uploads/uploads.ts";
 
 /** A folder that can't be sent as it is: the person's to fix. The command line prints it. */
@@ -37,7 +37,7 @@ async function walk(folder: string, found: Found[]): Promise<void> {
 export async function readFolderToSend(
   file: string,
 ): Promise<{ name: string; files: UploadFile[]; path: string }> {
-  const folder = dirname(file);
+  const folder = dirname(resolve(file));
   const found: Found[] = [];
   await walk(folder, found);
   found.sort((x, y) => (x.full < y.full ? -1 : x.full > y.full ? 1 : 0));
