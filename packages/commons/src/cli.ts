@@ -1829,6 +1829,9 @@ async function command(argv: string[], given: Io): Promise<number> {
         throw new Stop(USAGE);
     }
   } catch (error) {
+    // With --to and --json, stdout is one object, so a refusal made here is { error } too.
+    const asJson =
+      argv.includes("--json") && argv.some((arg) => arg === "--to" || arg.startsWith("--to="));
     if (
       error instanceof Stop ||
       error instanceof PlanProblems ||
@@ -1837,12 +1840,14 @@ async function command(argv: string[], given: Io): Promise<number> {
       error instanceof LabRefused ||
       error instanceof SendProblem
     ) {
-      io.err(error.message);
+      if (asJson) io.out(JSON.stringify({ error: error.message }));
+      else io.err(error.message);
       return 1;
     }
     // parseArgs complains about a flag it doesn't know.
     if (error instanceof TypeError && "code" in error) {
-      io.err(`${error.message}\n\n${USAGE}`);
+      if (asJson) io.out(JSON.stringify({ error: error.message }));
+      else io.err(`${error.message}\n\n${USAGE}`);
       return 1;
     }
     throw error;

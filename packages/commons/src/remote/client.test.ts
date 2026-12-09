@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Io } from "../cli.ts";
+import { type Io, runCommand } from "../cli.ts";
 import { RemoteLost, RemoteRefused, serviceClient } from "./client.ts";
 import { remote } from "./commands.ts";
 
@@ -342,5 +342,29 @@ describe("remote", () => {
     expect(refused.out.map((line) => JSON.parse(line))).toEqual([
       { error: "This token isn't valid." },
     ]);
+  });
+
+  it("--to --json gives the command line's own refusals as { error } on stdout", async () => {
+    const plan = join(root, "plan.yaml");
+    const sweep = join(root, "sweep.yaml");
+    const cases: [string[], string][] = [
+      [
+        ["simulate", plan, "--to", "https://lc.example.org", "--minds", "script", "--json"],
+        "--minds isn't used with --to.",
+      ],
+      [
+        ["table", plan, "--to", "https://lc.example.org", "--json"],
+        "--to is for simulate, sweep and launch.",
+      ],
+      [["sweep", sweep, "--to=https://lc.example.org", "--json", "--nonsense"], "--nonsense"],
+    ];
+    for (const [args, line] of cases) {
+      const { io, out, err } = service({});
+      expect(await runCommand(args, io)).toBe(1);
+      expect(err).toEqual([]);
+      expect(out.length).toBe(1);
+      const said = JSON.parse(out[0] ?? "") as { error: string };
+      expect(said.error).toContain(line);
+    }
   });
 });
