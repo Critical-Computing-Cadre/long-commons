@@ -288,5 +288,5 @@ pnpm commons export runs/pilot-1 --out exports/pilot-1
 - **A person accepting translated amendments** during a run.
 - **The pilot: three human worlds of the norms study.** The software for it is built. It waits on
   Truman 3's shared reactions and folding, and on seats reading a post's comments.
-- **Sending a plan from the command line** to a hosted Long Commons (`launch --to`), Phase 5 part
-  3c.
+- Sending a plan from the command line to a hosted Long
+  Commons (`launch --to`) is built: see [Sending plans from a program](from-a-program.md).
