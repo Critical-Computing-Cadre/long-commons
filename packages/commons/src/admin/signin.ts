@@ -14,6 +14,7 @@ import {
   type Role,
   rateLimiter,
   SESSION_DAYS,
+  setJobCap,
   setLabStatus,
   setStarterBudget,
   signIn,
@@ -62,6 +63,7 @@ const Apply = z.strictObject({
 
 const Status = z.strictObject({ status: z.enum(["pending", "approved", "suspended"]) });
 
+const JobCap = z.strictObject({ cap: z.number().int().min(1).max(1000).nullable() });
 const Budget = z.strictObject({ usd: z.number().min(0).max(99_999_999).nullable() });
 
 /**
@@ -228,6 +230,8 @@ export function signInRoutes({
       }[]
     >`select * from lab_hosting()`;
     const labs = await listLabs(conn);
+    const caps = await conn.sql<{ slug: string; job_cap: number | null }[]>`
+      select slug, job_cap from labs`;
     return c.json(
       labs.map((lab) => {
         const found = counts.find((each) => each.lab === lab.slug);
@@ -237,6 +241,7 @@ export function signInRoutes({
           ...lab,
           starterBudgetUsd:
             paid?.starter_budget_usd == null ? null : Number(paid.starter_budget_usd),
+          jobCap: caps.find((each) => each.slug === lab.slug)?.job_cap ?? null,
           hostUsedUsd: Number(paid?.host_used_usd ?? 0),
           runsGoing: Number(paid?.runs_going ?? 0),
           runsStopped: Number(paid?.runs_stopped ?? 0),
@@ -272,6 +277,22 @@ export function signInRoutes({
     }
     try {
       await setStarterBudget(conn, c.req.param("lab"), parsed.data.usd);
+    } catch (error) {
+      if (error instanceof AccountProblem) return c.json({ error: error.message }, 404);
+      throw error;
+    }
+    return c.json({ ok: true });
+  });
+  operator.post("/labs/:lab/job-cap", async (c) => {
+    const parsed = JobCap.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json(
+        { error: "Give cap: a whole number from 1 to 1000, or null for no limit." },
+        400,
+      );
+    }
+    try {
+      await setJobCap(conn, c.req.param("lab"), parsed.data.cap);
     } catch (error) {
       if (error instanceof AccountProblem) return c.json({ error: error.message }, 404);
       throw error;

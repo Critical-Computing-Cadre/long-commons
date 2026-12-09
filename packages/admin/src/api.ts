@@ -144,6 +144,11 @@ export const api = {
       `/api/operator/labs/${encodeURIComponent(slug)}/starter-budget`,
       send("POST", { usd }),
     ),
+  setJobCap: (slug: string, cap: number | null) =>
+    call<{ ok: true }>(
+      `/api/operator/labs/${encodeURIComponent(slug)}/job-cap`,
+      send("POST", { cap }),
+    ),
   runs: () => call<RunSummary[]>(`${prefix}/runs`),
   line: (name: string) => call<LineRow[]>(`${run(name)}/line`),
   mandates: (name: string, world: string, resident: string) =>

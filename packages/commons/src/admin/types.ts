@@ -227,6 +227,8 @@ export interface OperatorLab {
   owners: { name: string; email: string }[];
   /** Dollars the host will pay for this lab's runs; null is no limit. */
   starterBudgetUsd: number | null;
+  /** Most jobs this lab may have waiting; null is no limit. */
+  jobCap: number | null;
   /** Dollars the host has paid so far. */
   hostUsedUsd: number;
   /** Launched runs waiting or running, and stopped. */

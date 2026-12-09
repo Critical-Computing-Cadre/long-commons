@@ -13,6 +13,7 @@ import {
   jobsOf,
   launchSignoff,
   NO_SUCH_JOB,
+  OverCap,
   planOf,
 } from "../jobs/index.ts";
 import type { Job } from "../jobs/jobs.ts";
@@ -134,6 +135,7 @@ export function workRoutes(
       });
       return c.json(listed(job));
     } catch (error) {
+      if (error instanceof OverCap) return c.json({ error: error.message }, 429);
       if (error instanceof JobRefused) return c.json({ error: error.message }, 400);
       throw error;
     }

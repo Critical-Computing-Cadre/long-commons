@@ -561,6 +561,7 @@ test("the operator table lists pending labs first, with owners and counts", asyn
     application: { institution: "Somewhere U", study: "Norms" },
     owners: [{ name: `Owner ${slug}`, email: `${slug}@x.org` }],
     starterBudgetUsd: 5,
+    jobCap: 10,
     hostUsedUsd: 1.5,
     runsGoing: 2,
     runsStopped: 1,
@@ -581,6 +582,7 @@ test("the operator table lists pending labs first, with owners and counts", asyn
         labs={[lab("p", "pending"), lab("q", "approved")]}
         onStatus={() => {}}
         onBudget={() => {}}
+        onJobCap={() => {}}
       />,
     ),
   );
@@ -970,6 +972,7 @@ test("the operator table shows each lab's starter budget, what the host paid and
     application: null,
     owners: [],
     starterBudgetUsd,
+    jobCap: 10,
     hostUsedUsd: 1.5,
     runsGoing: 2,
     runsStopped: 1,
@@ -990,6 +993,7 @@ test("the operator table shows each lab's starter budget, what the host paid and
         labs={[lab("p", 5), lab("q", null)]}
         onStatus={() => {}}
         onBudget={() => {}}
+        onJobCap={() => {}}
       />,
     ),
   );
@@ -997,6 +1001,45 @@ test("the operator table shows each lab's starter budget, what the host paid and
   expect(text).toContain("Starter budget: no limit, host paid $1.5");
   expect(text).toContain("Set budget");
   expect(text).toContain("No limit");
+});
+
+test("the Operator page shows and sets each lab's job cap", async () => {
+  const lab = (slug: string, jobCap: number | null) => ({
+    slug,
+    name: `Lab ${slug}`,
+    status: "approved" as const,
+    application: null,
+    owners: [],
+    starterBudgetUsd: null,
+    jobCap,
+    hostUsedUsd: 0,
+    runsGoing: 0,
+    runsStopped: 0,
+    counts: {
+      runs: 0,
+      worlds: 0,
+      modelCalls: 0,
+      lastSaved: null,
+      uploads: 0,
+      jobsWaiting: 0,
+      jobsRunning: 0,
+      jobsFailedToday: 0,
+    },
+  });
+  const text = seen(
+    await render(
+      <OperatorTable
+        labs={[lab("p", 10), lab("q", null)]}
+        onStatus={() => {}}
+        onBudget={() => {}}
+        onJobCap={() => {}}
+      />,
+    ),
+  );
+  expect(text).toContain("Job cap: 10 waiting");
+  expect(text).toContain("Job cap: no limit");
+  expect(text).toContain("Set cap");
+  expect(text).toContain("No cap");
 });
 
 test("Your lab shows the starter budget used, and nothing when there is none", async () => {

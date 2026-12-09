@@ -17,6 +17,7 @@ export {
   type Launch,
   launchOf,
   NO_SUCH_JOB,
+  OverCap,
   planOf,
   platformRefusal,
 } from "./jobs.ts";

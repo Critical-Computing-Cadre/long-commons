@@ -272,6 +272,16 @@ export async function setStarterBudget(
   if (changed.length === 0) throw new AccountProblem(`There's no lab ${slug}.`);
 }
 
+/** Sets how many jobs a lab may have waiting, 1 to 1000, or none (no limit). */
+export async function setJobCap(conn: Connection, slug: string, cap: number | null): Promise<void> {
+  if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 1000)) {
+    throw new AccountProblem("A job cap is a whole number from 1 to 1000.");
+  }
+  const changed = await conn.sql`
+    update labs set job_cap = ${cap} where slug = ${slug} returning slug`;
+  if (changed.length === 0) throw new AccountProblem(`There's no lab ${slug}.`);
+}
+
 /** Sets a new password and signs them out everywhere. Null if there's no such account. */
 export async function resetPassword(conn: Connection, email: string): Promise<string | null> {
   const password = generatePassword();
