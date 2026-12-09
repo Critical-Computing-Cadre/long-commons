@@ -340,6 +340,20 @@ function agoOf(iso: string, now: Date): string {
   return `${Math.round(minutes / (60 * 24))} days ago`;
 }
 
+/** Puts text on the clipboard. False when there is no clipboard (plain http) or it refuses. */
+export async function copyText(
+  text: string,
+  clipboard: { writeText(text: string): Promise<void> } | undefined,
+): Promise<boolean> {
+  if (!clipboard) return false;
+  try {
+    await clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A lab's tokens, for programs. Anyone in the lab sees them; owners also make and revoke. A new
  * token's value is shown here once, from `made`, and `onDone` clears it. A token's value is never
@@ -370,7 +384,7 @@ export function TokensPanel({
   const [name, setName] = useState("");
   const [role, setRole] = useState<TokenRole>("viewer");
   const [asking, setAsking] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   return (
     <section aria-label="Tokens" className="mb-8">
       <div className="mb-2 flex items-center justify-between">
@@ -396,23 +410,29 @@ export function TokensPanel({
             Token for {made.name}. Copy it now and keep it somewhere safe. This won't be shown
             again.
           </p>
-          <code className="block break-all rounded bg-slate-100 p-2">{made.value}</code>
+          <code className="block select-all break-all rounded bg-slate-100 p-2">{made.value}</code>
           <div className="mt-2 flex gap-3">
             <button
               type="button"
               className="underline"
               onClick={() => {
-                void navigator.clipboard?.writeText(made.value);
-                setCopied(true);
+                void copyText(made.value, navigator.clipboard).then((did) =>
+                  setCopied(did ? "yes" : "failed"),
+                );
               }}
             >
-              {copied ? "Copied" : "Copy"}
+              {copied === "yes" ? "Copied" : "Copy"}
             </button>
+            {copied === "failed" && (
+              <span role="alert" className="text-red-700">
+                Couldn't copy. Select the token above and copy it by hand.
+              </span>
+            )}
             <button
               type="button"
               className="underline"
               onClick={() => {
-                setCopied(false);
+                setCopied(null);
                 onDone();
               }}
             >

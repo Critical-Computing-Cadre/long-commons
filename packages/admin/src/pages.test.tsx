@@ -38,7 +38,13 @@ import { SignInForm } from "./pages/SignInPage.tsx";
 import { LaunchSignoff, shownRun, UploadReport } from "./pages/UploadPage.tsx";
 import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
-import { MemberTable, SecretsPanel, StarterBudget, TokensPanel } from "./pages/YourLabPage.tsx";
+import {
+  copyText,
+  MemberTable,
+  SecretsPanel,
+  StarterBudget,
+  TokensPanel,
+} from "./pages/YourLabPage.tsx";
 
 /** Renders a page's part inside a router, so its links work, and returns the HTML. */
 async function render(element: ReactNode): Promise<string> {
@@ -539,6 +545,14 @@ test('a token just made is shown once, with "This won\'t be shown again."', asyn
   const after = seen(await tokensPanel([TOKEN], true, null));
   expect(after).not.toContain("lct_abc123");
   expect(after).not.toContain("This won't be shown again.");
+});
+
+test("copying says it worked only when the clipboard took it", async () => {
+  const took: string[] = [];
+  expect(await copyText("lct_x", { writeText: async (t) => void took.push(t) })).toBe(true);
+  expect(took).toEqual(["lct_x"]);
+  expect(await copyText("lct_x", { writeText: () => Promise.reject(new Error("no")) })).toBe(false);
+  expect(await copyText("lct_x", undefined)).toBe(false);
 });
 
 test("a revoked token is shown as revoked, by whom and when, with no Revoke", async () => {
