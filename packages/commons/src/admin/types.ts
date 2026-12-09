@@ -227,6 +227,8 @@ export interface OperatorLab {
   owners: { name: string; email: string }[];
   /** Dollars the host will pay for this lab's runs; null is no limit. */
   starterBudgetUsd: number | null;
+  /** Most jobs this lab may have waiting; null is no limit. */
+  jobCap: number | null;
   /** Dollars the host has paid so far. */
   hostUsedUsd: number;
   /** Launched runs waiting or running, and stopped. */
@@ -336,3 +338,5 @@ export interface Signoff {
   /** Everything that would refuse the launch, in order. Empty when it can go. */
   refusals: string[];
 }
+
+export type { LabToken, TokenRole } from "../accounts/tokens.ts";

@@ -127,6 +127,10 @@ Batch 1 opens at 2027-04-06T15:00:00.000Z. Anyone who follows this link is a per
 Give that link to the platform's recruiting, such as a Prolific study. The Long Commons never sees
 who follows it.
 
+**Sending a plan to a hosted Long Commons.** `launch --to <url>` sends the plan's folder to a
+hosted Long Commons and asks it to launch, with an owner's token. It prints the sign-off first.
+See [Sending plans from a program](from-a-program.md).
+
 ## Keep it running: a server, and a service
 
 A run with people lasts days, so it belongs on a server, not a laptop that sleeps. On an EC2
@@ -288,5 +292,3 @@ pnpm commons export runs/pilot-1 --out exports/pilot-1
 - **A person accepting translated amendments** during a run.
 - **The pilot: three human worlds of the norms study.** The software for it is built. It waits on
   Truman 3's shared reactions and folding, and on seats reading a post's comments.
-- **Sending a plan from the command line** to a hosted Long Commons (`launch --to`), Phase 5 part
-  3c.

@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { Connection } from "@long-commons/db";
 import { type Context, Hono } from "hono";
+import { getCookie } from "hono/cookie";
+import { routePath } from "hono/route";
 import { z } from "zod";
-import { labsOf } from "../accounts/index.ts";
+import { type Account, labsOf, tokenBy } from "../accounts/index.ts";
 import { launchOf } from "../jobs/jobs.ts";
 import { writeRunFolder } from "../place/copy.ts";
 import { inLab } from "../place/database.ts";
@@ -22,7 +24,14 @@ import { liveView } from "./live.ts";
 import { memberRoutes } from "./members.ts";
 import { decide, reviewQueue } from "./review.ts";
 import { secretRoutes } from "./secrets.ts";
-import { type AdminEnv, accountOf, signInRoutes } from "./signin.ts";
+import { type AdminEnv, accountOf, clientAddress, SESSION_COOKIE, signInRoutes } from "./signin.ts";
+import { tokenRoutes } from "./token-routes.ts";
+import {
+  bearerOf,
+  COOKIE_AND_TOKEN,
+  tokenSignIn as makeTokenSignIn,
+  refusedRoute,
+} from "./tokens.ts";
 import type { ExportFile, LaunchView, Measure, RunSummary } from "./types.ts";
 import { lineView, mandateHistory, runSummary } from "./views.ts";
 import { workRoutes } from "./work.ts";
@@ -67,6 +76,10 @@ const notFound = { error: "Not found." };
 function newApp(): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
   app.notFound((c) => c.json(notFound, 404));
+  app.onError((error, c) => {
+    console.error(error);
+    return c.json({ error: "Something went wrong." }, 500);
+  });
   return app;
 }
 
@@ -337,18 +350,17 @@ export function createAdminApp(opts: {
   }
 
   const { conn } = opts.database;
-  app.route("/api", signInRoutes({ conn, hosted }));
+  const tokenSignIn = makeTokenSignIn(conn, (c) => clientAddress(c, hosted));
+  app.route("/api", signInRoutes({ conn, hosted, tokenSignIn }));
+  const LAB = "/api/labs/:lab";
   const lab = newApp();
-  lab.use("*", async (c, next) => {
-    const account = await accountOf(c, conn);
-    if (!account) return c.json({ error: "Sign in first." }, 401);
-    const slug = c.req.param("lab") ?? "";
-    const membership = (await labsOf(conn, account.id)).find((each) => each.slug === slug);
-    if (!membership) return c.json(notFound, 404);
-    // A lab waiting for approval has nothing to show or change yet.
-    if (membership.status === "pending") {
-      return c.json({ error: `${slug} is waiting for approval.` }, 403);
-    }
+  /** What a member, or a token, may do here once let in. */
+  const letIn = (
+    c: Context<AdminEnv>,
+    account: Account,
+    membership: AdminEnv["Variables"]["membership"],
+  ) => {
+    const slug = membership.slug;
     c.set("account", account);
     c.set("membership", membership);
     c.set("scope", {
@@ -362,6 +374,44 @@ export function createAdminApp(opts: {
             : null,
       by: account.name,
     });
+  };
+  /** A lab waiting for approval has nothing to show or change yet. */
+  const waiting = (c: Context<AdminEnv>, slug: string) =>
+    c.json({ error: `${slug} is waiting for approval.` }, 403);
+  lab.use("*", async (c, next) => {
+    const slug = c.req.param("lab") ?? "";
+    const value = bearerOf(c);
+    if (value !== null) {
+      // A browser sends its cookie on its own; with a token too, it's refused, so a page can't
+      // steer a browser into using a token it didn't mean to.
+      if (getCookie(c, SESSION_COOKIE) !== undefined) {
+        return c.json({ error: COOKIE_AND_TOKEN }, 400);
+      }
+      const holder = await tokenSignIn(c, value);
+      if (holder instanceof Response) return holder;
+      if (holder.lab !== slug) return c.json(notFound, 404);
+      if (holder.labStatus === "pending") return waiting(c, slug);
+      // Checked against the route that would answer, before it runs. Where the lab routes are is
+      // read from this guard's own route, so it holds wherever the app is mounted; if it can't be
+      // read, the token is refused.
+      const base = routePath(c).replace(/\/\*$/, "");
+      if (!base.endsWith(LAB)) return c.json(notFound, 404);
+      const refused = refusedRoute(c, base);
+      if (refused) return c.json({ error: refused }, 403);
+      c.set("token", holder);
+      letIn(
+        c,
+        { id: `token:${holder.id}`, email: "", name: tokenBy(holder), operator: false },
+        { slug, name: holder.labName, role: holder.role, status: holder.labStatus },
+      );
+      return next();
+    }
+    const account = await accountOf(c, conn);
+    if (!account) return c.json({ error: "Sign in first." }, 401);
+    const membership = (await labsOf(conn, account.id)).find((each) => each.slug === slug);
+    if (!membership) return c.json(notFound, 404);
+    if (membership.status === "pending") return waiting(c, slug);
+    letIn(c, account, membership);
     await next();
   });
   lab.route(
@@ -387,6 +437,7 @@ export function createAdminApp(opts: {
     );
   });
   lab.route("/", secretRoutes(conn, sealer(env), env.COMMONS_TRUMAN_URL || null));
-  app.route("/api/labs/:lab", lab);
+  lab.route("/", tokenRoutes(conn));
+  app.route(LAB, lab);
   return app;
 }

@@ -229,3 +229,27 @@ test("with run folders, none of these routes exist", async () => {
     expect((await call(path, { on: folders })).status).toBe(404);
   }
 });
+
+test("POST /jobs over the cap is a 429", async () => {
+  const { id } = await upload();
+  const owner = createDb(made.ownerUrl);
+  try {
+    await owner.sql`delete from jobs where lab = 'a'`;
+    await owner.sql`update labs set job_cap = 2 where slug = 'a'`;
+    const cookie = await as("di");
+    const send = (run: string) =>
+      call("/api/labs/a/jobs", {
+        cookie,
+        body: { upload: id, kind: "simulate", path: "plan.yaml", run },
+      });
+    expect((await send("cap-1")).status).toBe(200);
+    expect((await send("cap-2")).status).toBe(200);
+    const over = await send("cap-3");
+    expect([over.status, over.body.error]).toEqual([
+      429,
+      "a has 2 jobs waiting. Ask again when some have started.",
+    ]);
+  } finally {
+    await owner.close();
+  }
+});

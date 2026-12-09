@@ -794,3 +794,25 @@ test("the operator's labs list has the hosting counts and no run's content; a la
   const other = await call("/api/labs/b/hosting", { cookie: await as("ana") });
   expect(other.status).toBe(404);
 });
+
+test("the operator sets a lab's job cap, or none, and it must be 1 to 1000", async () => {
+  const op = await as("op");
+  const set = (lab: string, cap: unknown) =>
+    call(`/api/operator/labs/${lab}/job-cap`, { cookie: op, body: { cap } });
+  const capOf = async (lab: string) =>
+    (await call("/api/operator/labs", { cookie: op })).body.find(
+      (each: { slug: string }) => each.slug === lab,
+    ).jobCap;
+  expect((await set("b", 25)).status).toBe(200);
+  expect(await capOf("b")).toBe(25);
+  expect((await set("b", null)).status).toBe(200);
+  expect(await capOf("b")).toBeNull();
+  for (const bad of [0, 1001, 2.5, "5", -1]) expect((await set("b", bad)).status).toBe(400);
+  expect((await set("nobody", 5)).status).toBe(404);
+  const refused = await call("/api/operator/labs/b/job-cap", {
+    cookie: await as("ana"),
+    body: { cap: 5 },
+  });
+  expect(refused.status).toBe(404);
+  expect(await capOf("b")).toBeNull();
+});

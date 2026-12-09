@@ -14,12 +14,15 @@ import {
   type Role,
   rateLimiter,
   SESSION_DAYS,
+  setJobCap,
   setLabStatus,
   setStarterBudget,
   signIn,
   signOut,
+  type TokenHolder,
 } from "../accounts/index.ts";
 import type { Scope } from "./server.ts";
+import { bearerOf, COOKIE_AND_TOKEN, TOO_MANY, type TokenSignIn } from "./tokens.ts";
 import type { Me } from "./types.ts";
 
 /** The cookie a signed-in browser carries. Only its hash is in the database. */
@@ -31,6 +34,8 @@ export type AdminEnv = {
     scope: Scope;
     account: Account;
     membership: { slug: string; name: string; role: Role; status: LabStatus };
+    /** The token the request carries, when it carries one rather than a cookie. */
+    token?: TokenHolder;
   };
 };
 
@@ -58,39 +63,47 @@ const Apply = z.strictObject({
 
 const Status = z.strictObject({ status: z.enum(["pending", "approved", "suspended"]) });
 
+const JobCap = z.strictObject({ cap: z.number().int().min(1).max(1000).nullable() });
 const Budget = z.strictObject({ usd: z.number().min(0).max(99_999_999).nullable() });
 
-const TOO_MANY = "Too many attempts. Please wait a minute and try again.";
+/**
+ * The client's address: behind the hosted proxy, the last address in X-Forwarded-For, which that
+ * proxy added; otherwise the socket's own.
+ */
+export function clientAddress(c: Context, hosted: boolean): string {
+  if (hosted) {
+    // The last address is the one the proxy in front added. Any before it came from the client,
+    // who could send a new one on every try.
+    const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
+    if (forwarded) return forwarded;
+  }
+  try {
+    return getConnInfo(c).remote.address ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
 
 /**
- * Signing in and out, applying (hosted only), `me`, and the operator's page, under `/api`. Tries
- * at signing in and applying are limited by the client's address: behind the hosted proxy, the
- * last address in X-Forwarded-For, which that proxy added; otherwise the socket's own.
+ * Signing in and out, applying (hosted only), `me`, a token's own details, and the operator's page,
+ * under `/api`. Tries at signing in and applying are limited by the client's address. A token
+ * reaches only `/api/token` here: `me`, signing out and the operator's page read the cookie alone.
  */
 export function signInRoutes({
   conn,
   hosted,
+  tokenSignIn,
 }: {
   conn: Connection;
   hosted: boolean;
+  /** Finds a request's token, counting failed ones by address. */
+  tokenSignIn: TokenSignIn;
 }): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
   const signInTries = rateLimiter({ max: 10, windowMs: 60_000 });
   const applyTries = rateLimiter({ max: 10, windowMs: 60_000 });
 
-  const addressOf = (c: Context): string => {
-    if (hosted) {
-      // The last address is the one the proxy in front added. Any before it came from the client,
-      // who could send a new one on every try.
-      const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
-      if (forwarded) return forwarded;
-    }
-    try {
-      return getConnInfo(c).remote.address ?? "unknown";
-    } catch {
-      return "unknown";
-    }
-  };
+  const addressOf = (c: Context) => clientAddress(c, hosted);
 
   const me = async (account: Account | null): Promise<Me> => {
     if (!account) {
@@ -119,6 +132,24 @@ export function signInRoutes({
   };
 
   app.get("/me", async (c) => c.json(await me(await accountOf(c, conn))));
+
+  // What a token is for, so a program never has to be told its lab. A cookie isn't a token.
+  app.get("/token", async (c) => {
+    const value = bearerOf(c);
+    if (value === null) return c.json({ error: "Not found." }, 404);
+    if (getCookie(c, SESSION_COOKIE) !== undefined) return c.json({ error: COOKIE_AND_TOKEN }, 400);
+    const found = await tokenSignIn(c, value);
+    if (found instanceof Response) return found;
+    // As the lab's routes answer it: a lab waiting for approval has nothing to show yet.
+    if (found.labStatus === "pending") {
+      return c.json({ error: `${found.lab} is waiting for approval.` }, 403);
+    }
+    return c.json({
+      lab: { slug: found.lab, name: found.labName },
+      name: found.name,
+      role: found.role,
+    });
+  });
 
   app.post("/sign-in", async (c) => {
     if (!signInTries(addressOf(c))) return c.json({ error: TOO_MANY }, 429);
@@ -199,6 +230,8 @@ export function signInRoutes({
       }[]
     >`select * from lab_hosting()`;
     const labs = await listLabs(conn);
+    const caps = await conn.sql<{ slug: string; job_cap: number | null }[]>`
+      select slug, job_cap from labs`;
     return c.json(
       labs.map((lab) => {
         const found = counts.find((each) => each.lab === lab.slug);
@@ -208,6 +241,7 @@ export function signInRoutes({
           ...lab,
           starterBudgetUsd:
             paid?.starter_budget_usd == null ? null : Number(paid.starter_budget_usd),
+          jobCap: caps.find((each) => each.slug === lab.slug)?.job_cap ?? null,
           hostUsedUsd: Number(paid?.host_used_usd ?? 0),
           runsGoing: Number(paid?.runs_going ?? 0),
           runsStopped: Number(paid?.runs_stopped ?? 0),
@@ -243,6 +277,22 @@ export function signInRoutes({
     }
     try {
       await setStarterBudget(conn, c.req.param("lab"), parsed.data.usd);
+    } catch (error) {
+      if (error instanceof AccountProblem) return c.json({ error: error.message }, 404);
+      throw error;
+    }
+    return c.json({ ok: true });
+  });
+  operator.post("/labs/:lab/job-cap", async (c) => {
+    const parsed = JobCap.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json(
+        { error: "Give cap: a whole number from 1 to 1000, or null for no limit." },
+        400,
+      );
+    }
+    try {
+      await setJobCap(conn, c.req.param("lab"), parsed.data.cap);
     } catch (error) {
       if (error instanceof AccountProblem) return c.json({ error: error.message }, 404);
       throw error;

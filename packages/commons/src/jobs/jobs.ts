@@ -11,6 +11,9 @@ export const NO_SUCH_JOB = "There's no such job.";
 /** A job that can't be asked for: the person's to fix, shown as a 400. */
 export class JobRefused extends Error {}
 
+/** A lab with as many jobs waiting as its cap allows: shown as a 429. */
+export class OverCap extends JobRefused {}
+
 export type JobKind = "simulate" | "sweep" | "launch";
 /** `stopped` is a launched run waiting for a person: a question to answer, or Carry on. */
 export type JobState = "waiting" | "running" | "stopped" | "done" | "failed";
@@ -179,6 +182,18 @@ export async function askJob(conn: Connection, lab: string, request: JobRequest)
   }
   try {
     return await inLab(conn, lab, async (tx) => {
+      // The lab's row is locked, so two asks at once count one after the other.
+      const [held] = await tx<{ job_cap: number | null }[]>`
+        select job_cap from labs where slug = ${lab} for update`;
+      if (held?.job_cap != null) {
+        const [{ waiting } = { waiting: 0 }] = await tx<{ waiting: number }[]>`
+          select count(*)::int as waiting from jobs where lab = ${lab} and state = 'waiting'`;
+        if (waiting >= held.job_cap) {
+          throw new OverCap(
+            `${lab} has ${held.job_cap} jobs waiting. Ask again when some have started.`,
+          );
+        }
+      }
       const [row] = await tx<JobRow[]>`
         insert into jobs (lab, upload, kind, path, run, by)
         values (${lab}, ${upload.id}, ${kind}, ${path}, ${run}, ${request.by})

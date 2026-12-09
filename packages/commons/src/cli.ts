@@ -41,6 +41,8 @@ import { type FrozenPlan, loadPlan, PlanProblems, playedByScript } from "./plan/
 import type { ModelRef } from "./plan/schema.ts";
 import { formatTable, table } from "./plan/table.ts";
 import { warnings } from "./plan/warnings.ts";
+import { remote } from "./remote/commands.ts";
+import { SendProblem } from "./remote/folder.ts";
 import { sealer } from "./secrets/index.ts";
 import { type RunStore, RunStore as Store } from "./store.ts";
 import { loadSweep, points, runSweep } from "./sweep/sweep.ts";
@@ -70,6 +72,8 @@ export interface Io {
   signal?: AbortSignal;
   /** How `status` reaches a webhook, and a command reaches a real platform. The global fetch unless a test says. */
   fetch?: typeof globalThis.fetch;
+  /** How `--to --wait` waits between polls and retries. A real wait unless a test says. */
+  sleep?: (ms: number) => Promise<void>;
   /**
    * Where a run's models come from, when its caller pays for them (the runs worker, with a lab's
    * keys). Left out, a model comes from the environment's keys.
@@ -179,7 +183,22 @@ Commands:
   check <dir> --model <model>     Judge residents' acts against their soft limits, with a model
       [--yes] [--base-url <url>]  of another family. Writes checks.jsonl and review.csv
   sweep <sweep> --out <dir>       Run a norms line's plan at every point of a grid, with scripted
-      [--platform-url <url>]      minds, and write one table of where each world ended up`;
+      [--platform-url <url>]      minds, and write one table of where each world ended up
+
+Sending to a hosted Long Commons, with a lab's token in COMMONS_TOKEN:
+  sweep <sweep> --to <url>        Upload the sweep's folder and ask for a sweep of it. With --wait,
+      [--wait] [--out <dir>]      follow it to the end, and write its files (steady.csv among
+      [--json]                    them) into a folder that isn't there yet
+  simulate <plan> --to <url>      The same for a simulation, as the run <run> on the service.
+      --out <run> [--wait]        With --wait, name the run's measures and where to read them
+      [--json]
+  launch <plan> --to <url>        Upload, and print the sign-off, refusals first. With --yes
+      --out <run> [--yes]         (and an owner's token), launch it and print its page. It
+      [--json]                    doesn't wait: Stop, End and its questions are in the app
+  --json                          Print one JSON object at the end, and nothing else on stdout`;
+
+/** The flags that mean something only to a run here, refused with --to. */
+const LOCAL_ONLY = ["minds", "platform-url", "service", "translator", "content-check"] as const;
 
 /** A reason to stop that is the researcher's to fix, not a bug. */
 class Stop extends Error {}
@@ -1726,6 +1745,9 @@ async function command(argv: string[], given: Io): Promise<number> {
         "adopt-local": { type: "boolean" },
         "leave-local": { type: "boolean" },
         off: { type: "boolean" },
+        to: { type: "string" },
+        wait: { type: "boolean" },
+        json: { type: "boolean" },
       },
     });
     // --lab says which lab a database run is in, over COMMONS_LAB (ADR 29).
@@ -1739,6 +1761,19 @@ async function command(argv: string[], given: Io): Promise<number> {
     if (command === "db" && target === "migrate") return await migrateDatabase(io);
     if (command === "import" && target) return await importRun(target, values, io);
     if (!command || !target) throw new Stop(USAGE);
+    // --to sends the command to a hosted Long Commons, before anything is done here.
+    if (values.to !== undefined) {
+      if (command !== "simulate" && command !== "sweep" && command !== "launch") {
+        throw new Stop(`--to is for simulate, sweep and launch.`);
+      }
+      for (const flag of LOCAL_ONLY) {
+        if (values[flag] !== undefined) throw new Stop(`--${flag} isn't used with --to.`);
+      }
+      return await remote(command, target, values, io);
+    }
+    for (const flag of ["wait", "json"] as const) {
+      if (values[flag] !== undefined) throw new Stop(`--${flag} is used with --to.`);
+    }
 
     switch (command) {
       case "validate": {
@@ -1794,19 +1829,25 @@ async function command(argv: string[], given: Io): Promise<number> {
         throw new Stop(USAGE);
     }
   } catch (error) {
+    // With --to and --json, stdout is one object, so a refusal made here is { error } too.
+    const asJson =
+      argv.includes("--json") && argv.some((arg) => arg === "--to" || arg.startsWith("--to="));
     if (
       error instanceof Stop ||
       error instanceof PlanProblems ||
       error instanceof AccountProblem ||
       error instanceof PlaceProblem ||
-      error instanceof LabRefused
+      error instanceof LabRefused ||
+      error instanceof SendProblem
     ) {
-      io.err(error.message);
+      if (asJson) io.out(JSON.stringify({ error: error.message }));
+      else io.err(error.message);
       return 1;
     }
     // parseArgs complains about a flag it doesn't know.
     if (error instanceof TypeError && "code" in error) {
-      io.err(`${error.message}\n\n${USAGE}`);
+      if (asJson) io.out(JSON.stringify({ error: error.message }));
+      else io.err(`${error.message}\n\n${USAGE}`);
       return 1;
     }
     throw error;

@@ -196,7 +196,9 @@ test("a save after the lock's connection dropped is refused, so two runners can'
   const release = await place.lock();
   await place.save(store);
   const [held] = await conn.sql<{ pid: number }[]>`
-    select pid from pg_locks where locktype = 'advisory' and granted and pid <> pg_backend_pid()`;
+    select pid from pg_locks
+    where locktype = 'advisory' and granted and pid <> pg_backend_pid()
+      and database = (select oid from pg_database where datname = current_database())`;
   await connect().sql`select pg_terminate_backend(${held?.pid ?? 0})`;
   store.gate.push(gateRow(store, "2027-01-09T00:00:00.000Z"));
   await expect(place.save(store)).rejects.toThrow(

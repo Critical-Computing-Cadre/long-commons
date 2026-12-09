@@ -44,6 +44,8 @@ The guides, in the order you'd likely meet them:
   browser.
 - [Human worlds](guides/human-worlds.md): a line's worlds with real people for days, in batches,
   kept running on a server, and picked up after a stop.
+- [Sending plans from a program](guides/from-a-program.md): a lab's token, the routes a program can
+  rely on, and `--to` on the command line.
 - [Running on Truman 3](guides/running-on-truman.md): the same lines on a real platform.
 - [Implementing the contract](guides/implementing-the-contract.md): adding the Long Commons's doors
   to another platform.

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { main } from "../cli.ts";
 import { filesOf, NORMS } from "../testing.ts";
-import { askJob, JobRefused, jobOf, jobsOf } from "./jobs.ts";
+import { askJob, JobRefused, jobOf, jobsOf, OverCap } from "./jobs.ts";
 import { jobsDatabase } from "./testing.ts";
 
 let db: Awaited<ReturnType<typeof jobsDatabase>>;
@@ -153,4 +153,37 @@ test("a run name a waiting job holds is refused, even when two ask at once, and 
   expect(rejected?.status === "rejected" && rejected.reason).toBeInstanceOf(JobRefused);
   await db.owner.sql`update jobs set state = 'failed' where run in ('held-1', 'held-2')`;
   expect((await ask({ kind: "simulate", path: "plan.yaml", run: "held-1" })).state).toBe("waiting");
+});
+
+const askRun = (run: string) => ask({ kind: "simulate", path: "plan.yaml", run });
+const fresh = async (cap: number | null, waiting: number, tag: string) => {
+  await db.owner.sql`delete from jobs`;
+  await db.owner.sql`update labs set job_cap = ${cap} where slug = 'a'`;
+  for (let each = 1; each <= waiting; each += 1) await askRun(`${tag}-${each}`);
+};
+
+test("an eleventh waiting job is refused, and a running one doesn't count", async () => {
+  await fresh(10, 10, "cap");
+  const refused = await askRun("cap-11").catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(OverCap);
+  expect(refused).toBeInstanceOf(JobRefused);
+  expect((refused as Error).message).toBe(
+    "a has 10 jobs waiting. Ask again when some have started.",
+  );
+  await db.owner.sql`update jobs set state = 'running' where run = 'cap-1'`;
+  expect((await askRun("cap-11")).state).toBe("waiting");
+});
+
+test("two asks at once can't both pass the cap", async () => {
+  await fresh(10, 9, "race");
+  const both = await Promise.allSettled([askRun("race-10"), askRun("race-11")]);
+  expect(both.map((each) => each.status).sort()).toEqual(["fulfilled", "rejected"]);
+  const rejected = both.find((each) => each.status === "rejected");
+  expect(rejected?.status === "rejected" && rejected.reason).toBeInstanceOf(OverCap);
+});
+
+test("a lab with no cap takes more than 10", async () => {
+  await fresh(null, 11, "free");
+  expect((await jobsOf(db.conn, "a")).length).toBe(11);
+  await db.owner.sql`update labs set job_cap = 10 where slug = 'a'`;
 });

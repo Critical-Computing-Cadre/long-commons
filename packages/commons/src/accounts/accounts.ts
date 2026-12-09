@@ -32,12 +32,19 @@ function checkSlug(slug: string): void {
 
 async function makeLab(
   tx: TransactionSql,
-  lab: { slug: string; name: string; status: LabStatus; application?: unknown },
+  lab: {
+    slug: string;
+    name: string;
+    status: LabStatus;
+    application?: unknown;
+    /** `null` is no cap. Left out, the column's default. */
+    jobCap?: null;
+  },
 ): Promise<void> {
   checkSlug(lab.slug);
   const made = await tx`
-    insert into labs (slug, name, status, application)
-    values (${lab.slug}, ${lab.name}, ${lab.status}, ${lab.application === undefined ? null : JSON.stringify(lab.application)}::json)
+    insert into labs (slug, name, status, application, job_cap)
+    values (${lab.slug}, ${lab.name}, ${lab.status}, ${lab.application === undefined ? null : JSON.stringify(lab.application)}::json, ${lab.jobCap === null ? null : tx`default`})
     on conflict (slug) do nothing returning slug`;
   if (made.length === 0) throw new AccountProblem(`There's already a lab called ${lab.slug}.`);
 }
@@ -67,7 +74,7 @@ export async function setUpLab(
   request: { slug: string; name: string; email: string; person: string },
 ): Promise<{ password: string | null }> {
   return (await conn.sql.begin(async (tx) => {
-    await makeLab(tx, { slug: request.slug, name: request.name, status: "approved" });
+    await makeLab(tx, { slug: request.slug, name: request.name, status: "approved", jobCap: null });
     const account = await accountByEmail(tx, request.email, request.person);
     await tx`insert into lab_members (lab, account, role)
       values (${request.slug}, ${account.id}, 'owner')`;
@@ -262,6 +269,16 @@ export async function setStarterBudget(
   const changed = await conn.sql`
     update labs set starter_budget_usd = ${usd === null ? null : usd.toFixed(2)}
     where slug = ${slug} returning slug`;
+  if (changed.length === 0) throw new AccountProblem(`There's no lab ${slug}.`);
+}
+
+/** Sets how many jobs a lab may have waiting, 1 to 1000, or none (no limit). */
+export async function setJobCap(conn: Connection, slug: string, cap: number | null): Promise<void> {
+  if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 1000)) {
+    throw new AccountProblem("A job cap is a whole number from 1 to 1000.");
+  }
+  const changed = await conn.sql`
+    update labs set job_cap = ${cap} where slug = ${slug} returning slug`;
   if (changed.length === 0) throw new AccountProblem(`There's no lab ${slug}.`);
 }
 

@@ -5,6 +5,7 @@ import type {
   JobAsk,
   LabHosting,
   LabSecrets,
+  LabToken,
   LineRow,
   LiveView,
   MandateVersion,
@@ -16,6 +17,7 @@ import type {
   ReviewQueue,
   RunSummary,
   Signoff,
+  TokenRole,
   UploadFile,
   UploadSummary,
 } from "@long-commons/commons/admin-types";
@@ -30,6 +32,7 @@ export type {
   LabHosting,
   LabSecret,
   LabSecrets,
+  LabToken,
   LaunchView,
   LineRow,
   LiveView,
@@ -43,6 +46,7 @@ export type {
   ReviewQueue,
   RunSummary,
   Signoff,
+  TokenRole,
   UploadFile,
   UploadSummary,
   WorldDay,
@@ -119,6 +123,11 @@ export const api = {
     call<LabSecrets>(`${prefix}/secrets/${encodeURIComponent(kind)}`, send("PUT", body)),
   clearSecret: (kind: string) =>
     call<LabSecrets>(`${prefix}/secrets/${encodeURIComponent(kind)}`, send("DELETE", {})),
+  tokens: () => call<LabToken[]>(`${prefix}/tokens`),
+  makeToken: (body: { name: string; role: TokenRole }) =>
+    call<{ token: LabToken; value: string }>(`${prefix}/tokens`, send("POST", body)),
+  revokeToken: (id: string) =>
+    call<LabToken>(`${prefix}/tokens/${encodeURIComponent(id)}/revoke`, send("POST", {})),
   hosting: () => call<LabHosting>(`${prefix}/hosting`),
   members: () => call<Member[]>(`${prefix}/members`),
   addMember: (member: { email: string; person: string; role: Member["role"] }) =>
@@ -134,6 +143,11 @@ export const api = {
     call<{ ok: true }>(
       `/api/operator/labs/${encodeURIComponent(slug)}/starter-budget`,
       send("POST", { usd }),
+    ),
+  setJobCap: (slug: string, cap: number | null) =>
+    call<{ ok: true }>(
+      `/api/operator/labs/${encodeURIComponent(slug)}/job-cap`,
+      send("POST", { cap }),
     ),
   runs: () => call<RunSummary[]>(`${prefix}/runs`),
   line: (name: string) => call<LineRow[]>(`${run(name)}/line`),

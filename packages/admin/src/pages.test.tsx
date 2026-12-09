@@ -21,7 +21,7 @@ import type {
   Signoff,
   UploadSummary,
 } from "./api.ts";
-import { type LabSecrets, reviewerName, setSignedIn } from "./api.ts";
+import { type LabSecrets, type LabToken, reviewerName, setSignedIn } from "./api.ts";
 import { CsvTable, parseCsv } from "./components/CsvTable.tsx";
 import { ControlStep, LiveRun } from "./components/Live.tsx";
 import { SessionContext } from "./components/Session.tsx";
@@ -38,7 +38,13 @@ import { SignInForm } from "./pages/SignInPage.tsx";
 import { LaunchSignoff, shownRun, UploadReport } from "./pages/UploadPage.tsx";
 import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
-import { MemberTable, SecretsPanel, StarterBudget } from "./pages/YourLabPage.tsx";
+import {
+  copyText,
+  MemberTable,
+  SecretsPanel,
+  StarterBudget,
+  TokensPanel,
+} from "./pages/YourLabPage.tsx";
 
 /** Renders a page's part inside a router, so its links work, and returns the HTML. */
 async function render(element: ReactNode): Promise<string> {
@@ -487,6 +493,80 @@ test("Your lab shows each key and grant as set or not, and the form only to an o
   );
 });
 
+const TOKEN: LabToken = {
+  id: "t1",
+  name: "Drew's model",
+  role: "editor",
+  madeBy: "Dominic",
+  madeAt: "2026-12-09T10:00:00.000Z",
+  lastUsedAt: "2026-12-09T11:58:00.000Z",
+  revokedBy: null,
+  revokedAt: null,
+};
+const TOKENS_NOW = new Date("2026-12-09T12:00:00.000Z");
+const tokensPanel = (
+  tokens: LabToken[],
+  owner: boolean,
+  made: { name: string; value: string } | null = null,
+) =>
+  render(
+    <TokensPanel
+      tokens={tokens}
+      owner={owner}
+      made={made}
+      busy={false}
+      error={null}
+      now={TOKENS_NOW}
+      onMake={() => {}}
+      onRevoke={() => {}}
+      onDone={() => {}}
+    />,
+  );
+
+test("the tokens panel lists name, role, maker and last used, with Revoke for owners only", async () => {
+  const never: LabToken = { ...TOKEN, id: "t2", name: "CI", role: "viewer", lastUsedAt: null };
+  const owners = seen(await tokensPanel([TOKEN, never], true));
+  expect(owners).toContain("Tokens");
+  expect(owners).toContain("Drew's model editor made by Dominic, 9 Dec last used 2 min ago");
+  expect(owners).toContain("CI viewer made by Dominic, 9 Dec never used");
+  expect(owners).toContain("Revoke");
+  expect(owners).toContain("Make a token");
+  const editors = seen(await tokensPanel([TOKEN, never], false));
+  expect(editors).toContain("Drew's model");
+  expect(editors).not.toContain("Revoke");
+  expect(editors).not.toContain("Make a token");
+});
+
+test('a token just made is shown once, with "This won\'t be shown again."', async () => {
+  const shown = await tokensPanel([TOKEN], true, { name: "CI", value: "lct_abc123" });
+  expect(seen(shown)).toContain("lct_abc123");
+  expect(seen(shown)).toContain("This won't be shown again.");
+  expect(seen(shown)).toContain("Copy");
+  const after = seen(await tokensPanel([TOKEN], true, null));
+  expect(after).not.toContain("lct_abc123");
+  expect(after).not.toContain("This won't be shown again.");
+});
+
+test("copying says it worked only when the clipboard took it", async () => {
+  const took: string[] = [];
+  expect(await copyText("lct_x", { writeText: async (t) => void took.push(t) })).toBe(true);
+  expect(took).toEqual(["lct_x"]);
+  expect(await copyText("lct_x", { writeText: () => Promise.reject(new Error("no")) })).toBe(false);
+  expect(await copyText("lct_x", undefined)).toBe(false);
+});
+
+test("a revoked token is shown as revoked, by whom and when, with no Revoke", async () => {
+  const revoked: LabToken = {
+    ...TOKEN,
+    revokedBy: "Drew",
+    revokedAt: "2026-12-08T09:00:00.000Z",
+  };
+  const text = seen(await tokensPanel([revoked], true));
+  expect(text).toContain("revoked by Drew, 8 Dec");
+  expect(text).not.toContain("last used");
+  expect(text).not.toMatch(/Revoke\b(?! by)/);
+});
+
 test("the operator table lists pending labs first, with owners and counts", async () => {
   const lab = (slug: string, status: "pending" | "approved") => ({
     slug,
@@ -495,6 +575,7 @@ test("the operator table lists pending labs first, with owners and counts", asyn
     application: { institution: "Somewhere U", study: "Norms" },
     owners: [{ name: `Owner ${slug}`, email: `${slug}@x.org` }],
     starterBudgetUsd: 5,
+    jobCap: 10,
     hostUsedUsd: 1.5,
     runsGoing: 2,
     runsStopped: 1,
@@ -515,6 +596,7 @@ test("the operator table lists pending labs first, with owners and counts", asyn
         labs={[lab("p", "pending"), lab("q", "approved")]}
         onStatus={() => {}}
         onBudget={() => {}}
+        onJobCap={() => {}}
       />,
     ),
   );
@@ -904,6 +986,7 @@ test("the operator table shows each lab's starter budget, what the host paid and
     application: null,
     owners: [],
     starterBudgetUsd,
+    jobCap: 10,
     hostUsedUsd: 1.5,
     runsGoing: 2,
     runsStopped: 1,
@@ -924,6 +1007,7 @@ test("the operator table shows each lab's starter budget, what the host paid and
         labs={[lab("p", 5), lab("q", null)]}
         onStatus={() => {}}
         onBudget={() => {}}
+        onJobCap={() => {}}
       />,
     ),
   );
@@ -931,6 +1015,45 @@ test("the operator table shows each lab's starter budget, what the host paid and
   expect(text).toContain("Starter budget: no limit, host paid $1.5");
   expect(text).toContain("Set budget");
   expect(text).toContain("No limit");
+});
+
+test("the Operator page shows and sets each lab's job cap", async () => {
+  const lab = (slug: string, jobCap: number | null) => ({
+    slug,
+    name: `Lab ${slug}`,
+    status: "approved" as const,
+    application: null,
+    owners: [],
+    starterBudgetUsd: null,
+    jobCap,
+    hostUsedUsd: 0,
+    runsGoing: 0,
+    runsStopped: 0,
+    counts: {
+      runs: 0,
+      worlds: 0,
+      modelCalls: 0,
+      lastSaved: null,
+      uploads: 0,
+      jobsWaiting: 0,
+      jobsRunning: 0,
+      jobsFailedToday: 0,
+    },
+  });
+  const text = seen(
+    await render(
+      <OperatorTable
+        labs={[lab("p", 10), lab("q", null)]}
+        onStatus={() => {}}
+        onBudget={() => {}}
+        onJobCap={() => {}}
+      />,
+    ),
+  );
+  expect(text).toContain("Job cap: 10 waiting");
+  expect(text).toContain("Job cap: no limit");
+  expect(text).toContain("Set cap");
+  expect(text).toContain("No cap");
 });
 
 test("Your lab shows the starter budget used, and nothing when there is none", async () => {

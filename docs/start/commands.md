@@ -103,6 +103,27 @@ by arm. With a codebook, the norm and response measures count by its codes inste
 | `export <dir>... --out <dir>`       | Writes one set of tables for a line from its run folders, with `codebook.md`. People's words go out only as the plan's `export.words` allows.                                                                                                                                      |
 | `sync <dir> [--platform-url <url>]` | Reads a finished run's record again, so a later withdrawal, or something removed on the platform, reaches every copy the run kept. Measure files are counts, and are kept as they were. Run it before an export of a run with people. A run on the in-memory fake can't be synced. |
 
+## Sending to a hosted Long Commons
+
+`simulate`, `sweep` and `launch` take `--to <url>` to send the plan's folder to a hosted Long
+Commons for a lab, instead of running it here. The lab's token is read from `COMMONS_TOKEN`, never
+a flag, and the lab comes from the token. A plain `http://` address is refused except `localhost`,
+`127.0.0.1` and `[::1]`. Flags that mean something only to a run here (`--minds`, `--platform-url`,
+`--service`, `--translator`, `--content-check`) are refused with `--to`. Every file under the
+folder goes, except paths with a part starting with `.` and `node_modules`, within the app's
+limits. See [Sending plans from a program](../guides/from-a-program.md).
+
+| Command                                                    | What it does                                                                                                                                                                                                      |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sweep <sweep> --to <url> [--wait] [--out <dir>] [--json]` | Uploads the sweep's folder and asks for a sweep. With `--wait`, follows the job to `done`, `failed` or `stopped`, and with `--out` writes its files (`steady.csv` among them) into a folder that isn't there yet. |
+| `simulate <plan> --to <url> --out <run> [--wait] [--json]` | The same for a simulation, as the run `<run>` on the service. With `--wait`, names the run's measures and where to read them.                                                                                     |
+| `launch <plan> --to <url> --out <run> [--yes] [--json]`    | Uploads and prints the sign-off, refusals first, then exits 1 if any. With `--yes`, it prints the sign-off, and then asks for the launch and prints the run's page. It doesn't wait. Needs an owner's token.      |
+
+`--wait` exits 0 when the job is `done`, and 1 otherwise, with the reason. `--json` prints one JSON
+object at the end, `{ upload, job, state, reason, page, files?, signoff? }` (`signoff` is there for
+`launch`), and nothing else on stdout; log lines go to stderr,
+and a refusal is `{ "error": ... }` with exit 1.
+
 ## Runs in a database
 
 With `DATABASE_URL` set, a run named without a slash (`who-1`) is kept in the database, and one
