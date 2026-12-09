@@ -55,6 +55,9 @@ async function launchJob(run: string): Promise<string> {
   return row?.id ?? "";
 }
 
+/** `expect.poll`, with room for a busy machine: the worker polls Postgres, and files run at once. */
+const poll: typeof expect.poll = (fn, options) => expect.poll(fn, { timeout: 10_000, ...options });
+
 const reread = async (id: string) => {
   const job = await jobOf(db.conn, "a", id);
   if (!job) throw new Error("no job");
@@ -128,7 +131,7 @@ test("a launch job is taken, run with the lab's grant in its environment, and en
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     const [call] = calls;
     expect(call?.argv.slice(0, 7)).toEqual([
       "launch",
@@ -144,7 +147,7 @@ test("a launch job is taken, run with the lab's grant in its environment, and en
     expect(call?.io.models).toBeTypeOf("function");
     expect((await reread(id)).state).toBe("running");
     call?.finish(0);
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
     expect(await lockFree(id)).toBe(true);
   } finally {
     await w.stop();
@@ -165,8 +168,11 @@ test("two runs workers hold two runs, never one twice", async () => {
   const one = worker(command);
   const two = worker(command, { conn: other });
   try {
-    await expect.poll(() => calls.length).toBe(2);
-    await new Promise((done) => setTimeout(done, 300));
+    await poll(() => calls.length).toBe(2);
+    await poll(async () => [
+      (await reread(await idOf("pair-a"))).state,
+      (await reread(await idOf("pair-b"))).state,
+    ]).toEqual(["running", "running"]);
     expect(calls.length).toBe(2);
     expect(new Set(calls.map((call) => call.argv[3]))).toEqual(new Set(["pair-a", "pair-b"]));
     for (const call of calls) call.finish(0);
@@ -183,14 +189,14 @@ test("two runs held at once each have their own connection: one ending leaves th
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(2);
+    await poll(() => calls.length).toBe(2);
     // The two are taken in either order.
     const of = (run: string) => calls.find((call) => call.argv.includes(run)) as Call;
     const [a, b] = [of("own-a"), of("own-b")];
     expect(a.io.conn).toBeDefined();
     expect(a.io.conn).not.toBe(b.io.conn);
     a.finish(0);
-    await expect.poll(async () => (await reread(await idOf("own-a"))).state).toBe("done");
+    await poll(async () => (await reread(await idOf("own-a"))).state).toBe("done");
     const sqlOf = (call: Call) => {
       if (!call.io.conn) throw new Error("no connection");
       return call.io.conn.sql;
@@ -225,10 +231,10 @@ test("exit 3 stops the job with the question", async () => {
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     calls[0]?.io.err("The run stopped while making seat few-h1. Was it made?");
     calls[0]?.finish(3);
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     expect((await reread(id)).question).toBe(
       "The run stopped while making seat few-h1. Was it made?",
     );
@@ -242,11 +248,11 @@ test("Stop ends the command's signal, and the job is stopped with who and why", 
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     await db.owner.sql`update jobs set ask = 'stop', asked_by = 'Ada', asked_why = 'a pause'
       where id = ${id}`;
-    await expect.poll(() => calls[0]?.io.signal?.aborted).toBe(true);
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(() => calls[0]?.io.signal?.aborted).toBe(true);
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     const job = await reread(id);
     expect([job.reason, job.ask]).toEqual(["Stopped by Ada: a pause", null]);
     expect(await lockFree(id)).toBe(true);
@@ -260,10 +266,10 @@ test("who stopped a run, why and when stays in its log after the worker saves an
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     calls[0]?.io.out("a line the run wrote");
     await askStop(db.conn, "a", id, { by: "Di", why: "Looks wrong" });
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     await answer(db.conn, "a", id, { by: "Di", carryOn: true });
     const { log, reason } = await reread(id);
     expect(reason).toBeNull();
@@ -279,6 +285,7 @@ test("an End asked while a Stop is pending isn't dropped: the job is ended throu
   const id = await launchJob("stopend-1");
   await db.owner.sql`insert into runs (lab, name, plan) values ('a', 'stopend-1', '{}')`;
   const calls: string[][] = [];
+  let aborted = false;
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -287,18 +294,25 @@ test("an End asked while a Stop is pending isn't dropped: the job is ended throu
     new Promise<number>((resolve) => {
       calls.push(argv);
       if (argv[0] === "end" || argv[0] === "status") return resolve(0);
-      io.signal?.addEventListener("abort", () => void gate.then(() => resolve(1)), { once: true });
+      io.signal?.addEventListener(
+        "abort",
+        () => {
+          aborted = true;
+          void gate.then(() => resolve(1));
+        },
+        { once: true },
+      );
     });
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     await askStop(db.conn, "a", id, { by: "Di", why: "pause" });
-    await expect.poll(async () => (await reread(id)).askedBy).toBe("Di");
+    await poll(async () => (await reread(id)).askedBy).toBe("Di");
     // The worker has read the stop and holds the run's turn.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await poll(() => aborted).toBe(true);
     await askEnd(db.conn, "a", id, { by: "Ana", why: "over", name: "stopend-1" });
     release();
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
     expect(calls.map((argv) => argv[0])).toContain("end");
     expect((await reread(id)).reason).toBe("Ended by Ana: over");
   } finally {
@@ -312,11 +326,11 @@ test("End stops the run, then runs end, and the job is done", async () => {
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     await db.owner
       .sql`update jobs set ask = 'end', asked_by = 'Ada', asked_why = 'the pilot is over'
       where id = ${id}`;
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
     expect(calls[0]?.io.signal?.aborted).toBe(true);
     expect(calls[1]?.argv).toEqual(["end", "end-1", "--yes"]);
     expect((await reread(id)).reason).toBe("Ended by Ada: the pilot is over");
@@ -349,10 +363,10 @@ test("an End's log has what end did, not the stopped run's advice to resume it",
     });
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     expect(calls[0]?.io.carryOn).toBe("To carry on, press Carry on on the run's page.");
     await askEnd(db.conn, "a", id, { by: "Ana", why: "over", name: "endlog-1" });
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
     const { log } = await reread(id);
     expect(log).toContain("a line the run wrote");
     expect(log).toMatch(/Z Ana ended the run: over$/m);
@@ -368,7 +382,7 @@ test("SIGTERM leaves the job running and unlocked, and another worker resumes it
   const id = await launchJob("term-1");
   const first = stub();
   const w = worker(first.command);
-  await expect.poll(() => first.calls.length).toBe(1);
+  await poll(() => first.calls.length).toBe(1);
   // The launch saved the run before it stopped.
   await db.owner.sql`insert into runs (lab, name, plan) values ('a', 'term-1', '{}')`;
   await w.stop();
@@ -378,10 +392,10 @@ test("SIGTERM leaves the job running and unlocked, and another worker resumes it
   const second = stub();
   const again = worker(second.command);
   try {
-    await expect.poll(() => second.calls.length).toBe(1);
+    await poll(() => second.calls.length).toBe(1);
     expect(second.calls[0]?.argv).toEqual(["resume", "term-1"]);
     second.calls[0]?.finish(0);
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
   } finally {
     await again.stop();
   }
@@ -394,11 +408,11 @@ test("a person's answer is given to resume once", async () => {
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     expect(calls[0]?.argv).toEqual(["resume", "answer-1", "--made-nothing"]);
     expect((await reread(id)).nextFlags).toEqual([]);
     calls[0]?.finish(0);
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
   } finally {
     await w.stop();
   }
@@ -412,7 +426,7 @@ test("three takes in an hour without a save stop the job", async () => {
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     expect((await reread(id)).reason).toBe(
       "This run was started 3 times in an hour without saving, so it waits for you. Carry on when the cause is fixed.",
     );
@@ -432,12 +446,12 @@ test("no key or grant appears in the job's log or row", async () => {
   const { calls, command } = stub();
   const w = worker(command, { env: { ...env(), ANTHROPIC_API_KEY: "sk-ant-host-0123456789" } });
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     const io = calls[0]?.io as Io;
     io.out(`grant ${io.env.COMMONS_GRANT} key ${KEY} host sk-ant-host-0123456789`);
     io.err(`webhook ${WEBHOOK}`);
     calls[0]?.finish(1);
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     const [row] = await db.owner.sql`select * from jobs where id = ${id}`;
     const text = JSON.stringify(row);
     expect(text).toContain("grant");
@@ -463,7 +477,7 @@ test("a call nothing pays for is the job's note, and posted once to the lab's we
   const { calls, command } = stub();
   const w = worker(command, { fetch, env: { ...env(), HOSTED: "true" } });
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     const model = calls[0]?.io.models?.({ provider: "anthropic", name: "claude-x" }, "residents");
     for (let i = 0; i < 2; i++) {
       await expect(
@@ -471,8 +485,8 @@ test("a call nothing pays for is the job's note, and posted once to the lab's we
       ).rejects.toThrow("needs your lab's Anthropic key");
     }
     const reason = "The residents' model, claude-x, needs your lab's Anthropic key.";
-    await expect.poll(async () => (await reread(id)).note).toBe(reason);
-    await expect.poll(() => posts.length).toBe(1);
+    await poll(async () => (await reread(id)).note).toBe(reason);
+    await poll(() => posts.length).toBe(1);
     await new Promise((done) => setTimeout(done, 100));
     expect(posts).toEqual([
       { url: WEBHOOK, body: JSON.stringify({ text: `unpaid-1: ${reason}` }) },
@@ -492,12 +506,12 @@ test("a held run's health is posted to the lab's webhook by status", async () =>
   const { calls, command } = stub();
   const w = worker(command, { statusMs: 50 });
   try {
-    await expect.poll(() => calls.some((call) => call.argv[0] === "status")).toBe(true);
+    await poll(() => calls.some((call) => call.argv[0] === "status")).toBe(true);
     const status = calls.find((call) => call.argv[0] === "status");
     expect(status?.argv).toEqual(["status", "health-1", "--alert", WEBHOOK]);
     expect(status?.io.conn).toBe(calls[0]?.io.conn);
     calls[0]?.finish(0);
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
     expect((await reread(id)).log).not.toContain(WEBHOOK);
   } finally {
     await w.stop();
@@ -510,7 +524,7 @@ test("SIGTERM while a run waits, so it exits 0, leaves the job running and unloc
   const id = await launchJob("wait-term-1");
   const { calls, command } = stub({ end: 0, status: 0 }, 0);
   const w = worker(command);
-  await expect.poll(() => calls.length).toBe(1);
+  await poll(() => calls.length).toBe(1);
   await w.stop();
   expect((await reread(id)).state).toBe("running");
   expect(await lockFree(id)).toBe(true);
@@ -521,10 +535,10 @@ test("Stop while a run waits, so it exits 0, stops the job", async () => {
   const { calls, command } = stub({ end: 0, status: 0 }, 0);
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     await db.owner.sql`update jobs set ask = 'stop', asked_by = 'Ada', asked_why = 'a pause'
       where id = ${id}`;
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     expect((await reread(id)).reason).toBe("Stopped by Ada: a pause");
   } finally {
     await w.stop();
@@ -536,10 +550,10 @@ test("End while a run waits, so it exits 0, runs end, and the job is done", asyn
   const { calls, command } = stub({ end: 0, status: 0 }, 0);
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     await db.owner.sql`update jobs set ask = 'end', asked_by = 'Ada', asked_why = 'over'
       where id = ${id}`;
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
     expect(calls[1]?.argv).toEqual(["end", "wait-end-1", "--yes"]);
     expect((await reread(id)).reason).toBe("Ended by Ada: over");
   } finally {
@@ -553,12 +567,12 @@ test("a runs worker at its limit takes no more runs, and says so once", async ()
   const { calls, command } = stub();
   const w = worker(command, { env: { ...env(), COMMONS_MAX_RUNS: "1" } });
   try {
-    await expect.poll(() => calls.length).toBe(1);
-    await new Promise((done) => setTimeout(done, 300));
+    await poll(() => calls.length).toBe(1);
+    await poll(() => w.log.some((line) => line.includes("holds 1 runs, its most"))).toBe(true);
     expect(calls.length).toBe(1);
     expect(w.log.filter((line) => line.includes("holds 1 runs, its most"))).toHaveLength(1);
     calls[0]?.finish(0);
-    await expect.poll(() => calls.length).toBe(2);
+    await poll(() => calls.length).toBe(2);
     expect(calls[1]?.argv[3]).toBe("limit-b");
     calls[1]?.finish(0);
   } finally {
@@ -577,7 +591,7 @@ test("a held run's environment has no host model key: its models come through io
     },
   });
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     const given = calls[0]?.io.env ?? {};
     expect("ANTHROPIC_API_KEY" in given).toBe(false);
     expect("OPENAI_API_KEY" in given).toBe(false);
@@ -594,19 +608,19 @@ test("a resume that exits 1 stops the job with its reason, and Carry on resumes 
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     calls[0]?.io.err("Truman didn't answer: 502 Bad Gateway");
     calls[0]?.finish(1);
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     expect(await reread(id)).toMatchObject({
       reason: "Truman didn't answer: 502 Bad Gateway",
       question: null,
     });
     await answer(db.conn, "a", id, { by: "Ada", carryOn: true });
-    await expect.poll(() => calls.length).toBe(2);
+    await poll(() => calls.length).toBe(2);
     expect(calls[1]?.argv).toEqual(["resume", "blip-1"]);
     calls[1]?.finish(0);
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
   } finally {
     await w.stop();
   }
@@ -628,13 +642,13 @@ test("an end that exits 1 stops the job with its reason, and End can be asked ag
   };
   const w = worker(command);
   try {
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     expect(await reread(id)).toMatchObject({
       reason: "few-h1 couldn't be closed (503). Run end again to close the rest.",
       ask: null,
     });
     await askEnd(db.conn, "a", id, { by: "Ada", why: "again", name: "half-end-1" });
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
     expect(calls).toEqual([
       ["end", "half-end-1", "--yes"],
       ["end", "half-end-1", "--yes"],
@@ -654,11 +668,11 @@ test("a resume given --made x that exits 1 is stopped again with the same questi
   const { calls, command } = stub();
   const w = worker(command);
   try {
-    await expect.poll(() => calls.length).toBe(1);
+    await poll(() => calls.length).toBe(1);
     expect(calls[0]?.argv).toEqual(["resume", "wrong-id-1", "--made", "seat-9"]);
     calls[0]?.io.err("seat-9 is one of this run's own seats or worlds. Check the id.");
     calls[0]?.finish(1);
-    await expect.poll(async () => (await reread(id)).state).toBe("stopped");
+    await poll(async () => (await reread(id)).state).toBe("stopped");
     expect(await reread(id)).toMatchObject({
       question,
       reason: "seat-9 is one of this run's own seats or worlds. Check the id.",
@@ -666,10 +680,10 @@ test("a resume given --made x that exits 1 is stopped again with the same questi
     });
     // The person can answer again.
     await answer(db.conn, "a", id, { by: "Ada", madeNothing: true });
-    await expect.poll(() => calls.length).toBe(2);
+    await poll(() => calls.length).toBe(2);
     expect(calls[1]?.argv).toEqual(["resume", "wrong-id-1", "--made-nothing"]);
     calls[1]?.finish(0);
-    await expect.poll(async () => (await reread(id)).state).toBe("done");
+    await poll(async () => (await reread(id)).state).toBe("done");
   } finally {
     await w.stop();
   }
@@ -693,7 +707,7 @@ test("commons worker --runs, as a process, starts, and on SIGTERM stops with 0",
   });
   const ended = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
   try {
-    await expect.poll(() => out, { timeout: 15_000 }).toContain("Runs worker started.");
+    await poll(() => out, { timeout: 15_000 }).toContain("Runs worker started.");
   } finally {
     child.kill("SIGTERM");
   }
