@@ -155,17 +155,21 @@ export async function remote(
       for (const warning of checked?.warnings ?? []) say(`warning: ${warning}`);
     }
 
-    if (command === "launch" && !flags.yes) {
+    if (command === "launch") {
       const signoff = await client.signoff(upload.id, folder.path);
       printSignoff(signoff, say);
       if (signoff.refusals.length > 0) {
         if (json) io.out(JSON.stringify({ error: signoff.refusals.join(" ") }));
         return 1;
       }
+      if (!flags.yes) {
+        say("");
+        say("Read the sign-off. To launch it, run this again with --yes.");
+        if (json) io.out(JSON.stringify({ ...result, signoff }));
+        return 0;
+      }
+      result.signoff = signoff;
       say("");
-      say("Read the sign-off. To launch it, run this again with --yes.");
-      if (json) io.out(JSON.stringify({ ...result, signoff }));
-      return 0;
     }
 
     let job = await client.ask({

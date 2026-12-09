@@ -282,6 +282,9 @@ describe("remote", () => {
     const { io, out, calls, slept } = service({
       "GET /api/token": [WHO],
       "POST /api/labs/a/uploads": [UPLOADED],
+      "GET /api/labs/a/uploads/u1/launch": [
+        ok({ refusals: [], rows: [], batches: [], models: [], grant: null, warnings: [] }),
+      ],
       "POST /api/labs/a/jobs": [job("waiting", { kind: "launch", run: "pilot-1" })],
     });
     const code = await remote(
@@ -301,6 +304,75 @@ describe("remote", () => {
     expect(out.join("\n")).toContain("https://lc.example.org/runs/pilot-1");
     expect(slept).toEqual([]);
     expect(calls.some((call) => call.url.includes("/jobs/j1"))).toBe(false);
+  });
+
+  const SIGNOFF = (refusals: string[]) =>
+    ok({
+      refusals,
+      rows: [],
+      batches: [{ batch: 1, opensAt: "2027-01-01T00:00:00Z" }],
+      models: [],
+      grant: null,
+      warnings: ["the pay is low"],
+    });
+
+  it("launch --yes prints the sign-off before it asks", async () => {
+    const { io, out, calls } = service({
+      "GET /api/token": [WHO],
+      "POST /api/labs/a/uploads": [UPLOADED],
+      "GET /api/labs/a/uploads/u1/launch": [SIGNOFF([])],
+      "POST /api/labs/a/jobs": [job("waiting", { kind: "launch", run: "pilot-1" })],
+    });
+    const code = await remote(
+      "launch",
+      join(root, "plan.yaml"),
+      { to: "https://lc.example.org", out: "pilot-1", yes: true },
+      io,
+    );
+    expect(code).toBe(0);
+    const said = out.join("\n");
+    expect(said).toContain("warning: the pay is low");
+    expect(said).toContain("Batch 1 opens at");
+    expect(said.indexOf("warning: the pay is low")).toBeLessThan(said.indexOf("Asked for launch"));
+    expect(calls.some((call) => call.url.endsWith("/jobs"))).toBe(true);
+  });
+
+  it("launch --yes stops on a refusal and asks for nothing", async () => {
+    const { io, out, calls } = service({
+      "GET /api/token": [WHO],
+      "POST /api/labs/a/uploads": [UPLOADED],
+      "GET /api/labs/a/uploads/u1/launch": [SIGNOFF(["No key pays."])],
+    });
+    const code = await remote(
+      "launch",
+      join(root, "plan.yaml"),
+      { to: "https://lc.example.org", out: "pilot-1", yes: true },
+      io,
+    );
+    expect(code).toBe(1);
+    expect(out.join("\n")).toContain("No key pays.");
+    expect(calls.some((call) => call.url.endsWith("/jobs"))).toBe(false);
+  });
+
+  it("launch --yes --json has the sign-off in the one object", async () => {
+    const { io, out } = service({
+      "GET /api/token": [WHO],
+      "POST /api/labs/a/uploads": [UPLOADED],
+      "GET /api/labs/a/uploads/u1/launch": [SIGNOFF([])],
+      "POST /api/labs/a/jobs": [job("waiting", { kind: "launch", run: "pilot-1" })],
+    });
+    const code = await remote(
+      "launch",
+      join(root, "plan.yaml"),
+      { to: "https://lc.example.org", out: "pilot-1", yes: true, json: true },
+      io,
+    );
+    expect(code).toBe(0);
+    expect(out.length).toBe(1);
+    expect(JSON.parse(out[0] ?? "")).toMatchObject({
+      job: "j1",
+      signoff: { warnings: ["the pay is low"] },
+    });
   });
 
   it("--json prints one object and nothing else on stdout", async () => {
