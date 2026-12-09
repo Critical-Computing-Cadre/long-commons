@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -37,6 +37,18 @@ describe("readFolderToSend", () => {
     expect(error).toBeInstanceOf(SendProblem);
     expect(error.message).toBe(
       "This folder is 6.0 MB; at most 5 MB is sent. Biggest: runs/n1/record.jsonl (6.0 MB), plan.yaml (0.0 MB)",
+    );
+  });
+
+  it("a file over the limits is refused with the line, without reading it", async () => {
+    await put("plan.yaml", "a: 1\n");
+    const handle = await open(join(root, "big.jsonl"), "w");
+    await handle.truncate(600_000_000);
+    await handle.close();
+    const error = await readFolderToSend(join(root, "plan.yaml")).catch((e) => e);
+    expect(error).toBeInstanceOf(SendProblem);
+    expect(error.message).toBe(
+      "This folder is 600.0 MB; at most 5 MB is sent. Biggest: big.jsonl (600.0 MB), plan.yaml (0.0 MB)",
     );
   });
 

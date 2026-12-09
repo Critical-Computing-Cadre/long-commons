@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { UPLOAD_LIMITS, type UploadFile } from "../uploads/uploads.ts";
 
@@ -13,13 +13,20 @@ function hidden(name: string): boolean {
   return name.startsWith(".") || name === "node_modules";
 }
 
-async function walk(folder: string, found: string[]): Promise<void> {
+interface Found {
+  full: string;
+  bytes: number;
+}
+
+/** Finds the files with their sizes, reading none. Stops once there are too many. */
+async function walk(folder: string, found: Found[]): Promise<void> {
   const entries = await readdir(folder, { withFileTypes: true });
   for (const entry of entries) {
+    if (found.length > UPLOAD_LIMITS.files) return;
     if (hidden(entry.name)) continue;
     const path = join(folder, entry.name);
     if (entry.isDirectory()) await walk(path, found);
-    else if (entry.isFile()) found.push(path);
+    else if (entry.isFile()) found.push({ full: path, bytes: (await stat(path)).size });
   }
 }
 
@@ -31,21 +38,17 @@ export async function readFolderToSend(
   file: string,
 ): Promise<{ name: string; files: UploadFile[]; path: string }> {
   const folder = dirname(file);
-  const paths: string[] = [];
-  await walk(folder, paths);
-  paths.sort();
-  const files: UploadFile[] = [];
-  const sizes: { path: string; bytes: number }[] = [];
-  for (const full of paths) {
-    const text = await readFile(full, "utf8");
-    const path = relative(folder, full).split(sep).join("/");
-    files.push({ path, text });
-    sizes.push({ path, bytes: Buffer.byteLength(text) });
-  }
+  const found: Found[] = [];
+  await walk(folder, found);
+  found.sort((x, y) => (x.full < y.full ? -1 : x.full > y.full ? 1 : 0));
+  const sizes = found.map((f) => ({
+    path: relative(folder, f.full).split(sep).join("/"),
+    bytes: f.bytes,
+  }));
   const total = sizes.reduce((sum, s) => sum + s.bytes, 0);
   const biggest = Math.max(0, ...sizes.map((s) => s.bytes));
   if (
-    files.length > UPLOAD_LIMITS.files ||
+    sizes.length > UPLOAD_LIMITS.files ||
     biggest > UPLOAD_LIMITS.fileBytes ||
     total > UPLOAD_LIMITS.totalBytes
   ) {
@@ -57,10 +60,17 @@ export async function readFolderToSend(
     const limit =
       total > UPLOAD_LIMITS.totalBytes
         ? `at most ${megabytes(UPLOAD_LIMITS.totalBytes).replace(".0", "")} is sent`
-        : files.length > UPLOAD_LIMITS.files
-          ? `at most ${UPLOAD_LIMITS.files} files are sent, and this has ${files.length}`
+        : sizes.length > UPLOAD_LIMITS.files
+          ? `at most ${UPLOAD_LIMITS.files} files are sent, and this has more than that`
           : `a file may be at most ${megabytes(UPLOAD_LIMITS.fileBytes).replace(".0", "")}`;
     throw new SendProblem(`This folder is ${megabytes(total)}; ${limit}. Biggest: ${top}`);
+  }
+  const files: UploadFile[] = [];
+  for (const f of found) {
+    files.push({
+      path: relative(folder, f.full).split(sep).join("/"),
+      text: await readFile(f.full, "utf8"),
+    });
   }
   return { name: basename(folder), files, path: relative(folder, file).split(sep).join("/") };
 }
