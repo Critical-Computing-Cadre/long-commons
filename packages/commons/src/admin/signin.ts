@@ -18,8 +18,10 @@ import {
   setStarterBudget,
   signIn,
   signOut,
+  type TokenHolder,
 } from "../accounts/index.ts";
 import type { Scope } from "./server.ts";
+import { bearerOf, COOKIE_AND_TOKEN, TOO_MANY, type TokenSignIn } from "./tokens.ts";
 import type { Me } from "./types.ts";
 
 /** The cookie a signed-in browser carries. Only its hash is in the database. */
@@ -31,6 +33,8 @@ export type AdminEnv = {
     scope: Scope;
     account: Account;
     membership: { slug: string; name: string; role: Role; status: LabStatus };
+    /** The token the request carries, when it carries one rather than a cookie. */
+    token?: TokenHolder;
   };
 };
 
@@ -60,37 +64,44 @@ const Status = z.strictObject({ status: z.enum(["pending", "approved", "suspende
 
 const Budget = z.strictObject({ usd: z.number().min(0).max(99_999_999).nullable() });
 
-const TOO_MANY = "Too many attempts. Please wait a minute and try again.";
+/**
+ * The client's address: behind the hosted proxy, the last address in X-Forwarded-For, which that
+ * proxy added; otherwise the socket's own.
+ */
+export function clientAddress(c: Context, hosted: boolean): string {
+  if (hosted) {
+    // The last address is the one the proxy in front added. Any before it came from the client,
+    // who could send a new one on every try.
+    const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
+    if (forwarded) return forwarded;
+  }
+  try {
+    return getConnInfo(c).remote.address ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
 
 /**
- * Signing in and out, applying (hosted only), `me`, and the operator's page, under `/api`. Tries
- * at signing in and applying are limited by the client's address: behind the hosted proxy, the
- * last address in X-Forwarded-For, which that proxy added; otherwise the socket's own.
+ * Signing in and out, applying (hosted only), `me`, a token's own details, and the operator's page,
+ * under `/api`. Tries at signing in and applying are limited by the client's address. A token
+ * reaches only `/api/token` here: `me`, signing out and the operator's page read the cookie alone.
  */
 export function signInRoutes({
   conn,
   hosted,
+  tokenSignIn,
 }: {
   conn: Connection;
   hosted: boolean;
+  /** Finds a request's token, counting failed ones by address. */
+  tokenSignIn: TokenSignIn;
 }): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
   const signInTries = rateLimiter({ max: 10, windowMs: 60_000 });
   const applyTries = rateLimiter({ max: 10, windowMs: 60_000 });
 
-  const addressOf = (c: Context): string => {
-    if (hosted) {
-      // The last address is the one the proxy in front added. Any before it came from the client,
-      // who could send a new one on every try.
-      const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
-      if (forwarded) return forwarded;
-    }
-    try {
-      return getConnInfo(c).remote.address ?? "unknown";
-    } catch {
-      return "unknown";
-    }
-  };
+  const addressOf = (c: Context) => clientAddress(c, hosted);
 
   const me = async (account: Account | null): Promise<Me> => {
     if (!account) {
@@ -119,6 +130,20 @@ export function signInRoutes({
   };
 
   app.get("/me", async (c) => c.json(await me(await accountOf(c, conn))));
+
+  // What a token is for, so a program never has to be told its lab. A cookie isn't a token.
+  app.get("/token", async (c) => {
+    const value = bearerOf(c);
+    if (value === null) return c.json({ error: "Not found." }, 404);
+    if (getCookie(c, SESSION_COOKIE) !== undefined) return c.json({ error: COOKIE_AND_TOKEN }, 400);
+    const found = await tokenSignIn(c, value);
+    if (found instanceof Response) return found;
+    return c.json({
+      lab: { slug: found.lab, name: found.labName },
+      name: found.name,
+      role: found.role,
+    });
+  });
 
   app.post("/sign-in", async (c) => {
     if (!signInTries(addressOf(c))) return c.json({ error: TOO_MANY }, 429);
