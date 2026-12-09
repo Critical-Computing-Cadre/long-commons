@@ -86,7 +86,7 @@ Launching the human pilot is the same, with a sign-off before it and no download
   `lct_` and 32 random bytes in base64url, so secret scanners can spot one in a repository. The
   database keeps its SHA-256, as for sessions.
 - **No expiry.** A token works until it's revoked. The list's "last used" shows one that's forgotten.
-  *(The builder's call, open to change: an expiry date would need someone to renew it mid-study.)*
+  _(The builder's call, open to change: an expiry date would need someone to renew it mid-study.)_
 - **A pending lab can't make tokens,** and a token of a lab that becomes pending is refused, as a
   session is. A suspended lab's tokens read, and change nothing, as its members do.
 - **Revoking is at once,** on the next request. It's kept as a row, so the list can show who revoked
@@ -141,15 +141,15 @@ These are under `/api/labs/:lab/`. Their paths, the fields named here, and their
 promised. Fields may be added, never removed or renamed, without a new ADR. Every error is
 `{ "error": "<a line for a person>" }`.
 
-| Route | What it does | Least role |
-| --- | --- | --- |
-| `POST /uploads` | Uploads a folder: `{ name, files: [{ path, text }] }`. Answers the upload: `id`, and `checked`, each plan's and sweep's `path`, `kind`, `problems` and `warnings`. | editor |
-| `GET /uploads/:id` | The same upload again. | viewer |
-| `GET /uploads/:id/launch?path=` | A plan's sign-off: the human worlds, the batches, who pays, the grant, and `refusals`. | owner |
-| `POST /jobs` | Asks for a job: `{ upload, kind: simulate \| sweep \| launch, path, run? }`. Answers the job, or a 429 over the cap. | editor; owner to launch |
-| `GET /jobs/:id` | A job: `id`, `kind`, `state` (`waiting`, `running`, `done`, `failed`, `stopped`), `reason`, `run`, and its `log`. | viewer |
-| `GET /jobs/:id/files` | A sweep's files: `[{ path, text }]`, with `steady.csv` among them. | viewer |
-| `GET /runs/:run/measures` | A run's measures: `[{ name, csv }]`. | viewer |
+| Route                           | What it does                                                                                                                                                       | Least role              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| `POST /uploads`                 | Uploads a folder: `{ name, files: [{ path, text }] }`. Answers the upload: `id`, and `checked`, each plan's and sweep's `path`, `kind`, `problems` and `warnings`. | editor                  |
+| `GET /uploads/:id`              | The same upload again.                                                                                                                                             | viewer                  |
+| `GET /uploads/:id/launch?path=` | A plan's sign-off: the human worlds, the batches, who pays, the grant, and `refusals`.                                                                             | owner                   |
+| `POST /jobs`                    | Asks for a job: `{ upload, kind: simulate \| sweep \| launch, path, run? }`. Answers the job, or a 429 over the cap.                                               | editor; owner to launch |
+| `GET /jobs/:id`                 | A job: `id`, `kind`, `state` (`waiting`, `running`, `done`, `failed`, `stopped`), `reason`, `run`, and its `log`.                                                  | viewer                  |
+| `GET /jobs/:id/files`           | A sweep's files: `[{ path, text }]`, with `steady.csv` among them.                                                                                                 | viewer                  |
+| `GET /runs/:run/measures`       | A run's measures: `[{ name, csv }]`.                                                                                                                               | viewer                  |
 
 The guide (`docs/guides/from-a-program.md`) gives each with `curl`, the loop above as a short
 script, and how long to wait between polls (every 5 seconds is fine).

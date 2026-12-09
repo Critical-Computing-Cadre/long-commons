@@ -82,12 +82,14 @@ dependency.
 ### Task 1: `lab_tokens`, `token_for()` and `labs.job_cap`
 
 **Files:**
+
 - Modify: `packages/db/src/schema.ts`
 - Create: `packages/db/migrations/0006_tokens.sql` (generated, then the RLS and function added by
   hand, as `0005_hosting.sql` does)
 - Test: `packages/db/src/tokens.itest.ts`
 
 **Interfaces:**
+
 - Produces: table `lab_tokens(id uuid pk default gen_random_uuid(), lab text not null, name text
   not null, role text not null check in ('viewer','editor','owner'), hash text not null unique,
   made_by text not null, made_at timestamptz not null default now(), last_used_at timestamptz,
@@ -107,23 +109,25 @@ dependency.
     empty.
   - `a lab's job cap is 10 unless set`.
 - [ ] **Step 2:** Run `pnpm --filter @long-commons/db test:db -- tokens`. Expected: FAIL, no
-  relation `lab_tokens`.
+      relation `lab_tokens`.
 - [ ] **Step 3:** Add `labTokens` and `jobCap` to `schema.ts`, run `pnpm --filter
   @long-commons/db db:generate --name tokens`, then append the RLS policy and `token_for()` by
-  hand.
+      hand.
 - [ ] **Step 4:** Run the tests and `labs-apart.itest.ts`. Expected: PASS, with the catalog test
-  covering `lab_tokens`.
+      covering `lab_tokens`.
 - [ ] **Step 5:** Commit: "lab_tokens, token_for() and a lab's job cap".
 
 ### Task 2: Making, listing, revoking and finding tokens
 
 **Files:**
+
 - Create: `packages/commons/src/accounts/tokens.ts`
 - Modify: `packages/commons/src/accounts/index.ts` (export it),
   `packages/commons/src/accounts/accounts.ts` (`setUpLab` inserts `job_cap` null)
 - Test: `packages/commons/src/accounts/tokens.itest.ts`
 
 **Interfaces:**
+
 - Produces:
   - `type TokenRole = "viewer" | "editor" | "owner"`
   - `interface LabToken { id: string; name: string; role: TokenRole; madeBy: string; madeAt:
@@ -153,19 +157,21 @@ dependency.
   - `a lab made with setUpLab has no job cap`.
 - [ ] **Step 2:** Run `pnpm --filter @long-commons/commons test:db -- tokens`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Hash as `sessions.ts` does. Writes go through `inLab`. `tokenFor`
-  reads through `token_for()` and sets last used inside `inLab(conn, holder.lab, …)`.
+      reads through `token_for()` and sets last used inside `inLab(conn, holder.lab, …)`.
 - [ ] **Step 4:** Run the tests. Expected: PASS.
 - [ ] **Step 5:** Commit: "Lab tokens: made, listed, revoked and found by their value".
 
 ### Task 3: The guard takes a token, and refuses it what a token can't do
 
 **Files:**
+
 - Create: `packages/commons/src/admin/tokens.ts`
 - Modify: `packages/commons/src/admin/server.ts` (the lab guard), `packages/commons/src/admin/signin.ts`
   (`AdminEnv` gains `token?: TokenHolder`; `GET /api/token`)
 - Test: `packages/commons/src/admin/tokens.itest.ts`, `packages/commons/src/admin/tokens.test.ts`
 
 **Interfaces:**
+
 - Consumes: `tokenFor`, `tokenBy`, `TokenHolder` (Task 2), `rateLimiter`.
 - Produces:
   - `bearerOf(c: Context): string | null`, the value after `Bearer ` in `Authorization`.
@@ -182,7 +188,7 @@ dependency.
     token.
 
 - [ ] **Step 1: Write the failing tests** in `tokens.itest.ts`, with labs `a` and `b` set up as
-  in `signed-in.itest.ts` and tokens made with Task 2:
+      in `signed-in.itest.ts` and tokens made with Task 2:
   - `an editor's token uploads and asks for a sweep, recorded as the token and its maker`: `POST
     /api/labs/a/uploads` with `Authorization: Bearer <value>` gives 200, and the upload's `by` is
     `"Drew's model (token, made by Ana)"`.
@@ -201,26 +207,28 @@ dependency.
   - `GET /api/token answers a token with its lab, name and role`.
 - [ ] **Step 2: Write the failing test** in `tokens.test.ts`, `every lab route is placed for
   tokens`. Build the lab app with `createAdminApp` over a stub connection, read its `routes`
-  under `/api/labs/:lab`, and check that each method and path is either in `TOKEN_REFUSED` or in a
-  `TOKEN_ALLOWED` list kept in the test. A new route then fails here until someone places it.
+      under `/api/labs/:lab`, and check that each method and path is either in `TOKEN_REFUSED` or in a
+      `TOKEN_ALLOWED` list kept in the test. A new route then fails here until someone places it.
 - [ ] **Step 3:** Run both. Expected: FAIL.
 - [ ] **Step 4:** Implement `admin/tokens.ts` and the guard. Use Hono's `routePath(c)` to match
-  `TOKEN_REFUSED`, after `next()` has found the route. Put the refusal in a middleware on each
-  route group, or check the matched route before `next()`, whichever Hono allows. The failed-token
-  limiter is its own `rateLimiter({ max: 10, windowMs: 60_000 })`, keyed by address as sign-in
-  keys it, and only a token that isn't found is counted.
+      `TOKEN_REFUSED`, after `next()` has found the route. Put the refusal in a middleware on each
+      route group, or check the matched route before `next()`, whichever Hono allows. The failed-token
+      limiter is its own `rateLimiter({ max: 10, windowMs: 60_000 })`, keyed by address as sign-in
+      keys it, and only a token that isn't found is counted.
 - [ ] **Step 5:** Run both, and `signed-in.itest.ts`, unchanged. Expected: PASS.
 - [ ] **Step 6:** Commit: "The admin API takes a lab token, and refuses it what a token can't do".
 
 ### Task 4: Tokens on Your lab
 
 **Files:**
+
 - Create: `packages/commons/src/admin/token-routes.ts`
 - Modify: `packages/commons/src/admin/server.ts` (route it), `packages/admin/src/api.ts`,
   `packages/admin/src/pages/YourLabPage.tsx`
 - Test: `packages/commons/src/admin/tokens.itest.ts` (more cases), `packages/admin/src/pages.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `makeToken`, `tokensOf`, `revokeToken` (Task 2). `TOKEN_REFUSED` already lists these
   routes (Task 3).
 - Produces (under `/api/labs/:lab`, cookie only):
@@ -241,14 +249,15 @@ dependency.
   - pages.test: `a revoked token is shown as revoked, by whom and when, with no Revoke`.
 - [ ] **Step 2:** Run them. Expected: FAIL.
 - [ ] **Step 3:** Implement the routes, the API calls and the panel, under the keys, laid out as
-  in the spec. The made value goes in component state only, never the query cache, and is cleared
-  when the panel closes it.
+      in the spec. The made value goes in component state only, never the query cache, and is cleared
+      when the panel closes it.
 - [ ] **Step 4:** Run them. Expected: PASS.
 - [ ] **Step 5:** Commit: "Your lab lists its tokens, and owners make and revoke them".
 
 ### Task 5: At most 10 waiting jobs a lab
 
 **Files:**
+
 - Modify: `packages/commons/src/jobs/jobs.ts` (`askJob`), `packages/commons/src/admin/work.ts`
   (429), `packages/commons/src/accounts/accounts.ts` (`setJobCap`), `packages/commons/src/admin/signin.ts`
   (operator route and listing), `packages/admin/src/api.ts`, `packages/admin/src/pages/OperatorPage.tsx`
@@ -256,6 +265,7 @@ dependency.
   `packages/admin/src/pages.test.tsx`
 
 **Interfaces:**
+
 - Produces:
   - `class OverCap extends JobRefused {}`, thrown by `askJob` with the 429 line from Global
     Constraints.
@@ -276,20 +286,22 @@ dependency.
 - [ ] **Step 2:** Run them. Expected: FAIL.
 - [ ] **Step 3:** Implement. In `askJob`'s insert transaction, first `select job_cap from labs
   where slug = $lab for update` through a `security definer` function if `commons_app` can't lock
-  `labs` (check `roles.itest.ts` for its grants; if it needs one, add `lock_lab_cap(lab)` to
-  migration `0006`, a new migration if `0006` has merged). Then count `waiting` jobs and throw
-  `OverCap` at or over the cap. `work.ts` answers `OverCap` with 429 before the general
-  `JobRefused` 400.
+      `labs` (check `roles.itest.ts` for its grants; if it needs one, add `lock_lab_cap(lab)` to
+      migration `0006`, a new migration if `0006` has merged). Then count `waiting` jobs and throw
+      `OverCap` at or over the cap. `work.ts` answers `OverCap` with 429 before the general
+      `JobRefused` 400.
 - [ ] **Step 4:** Run them. Expected: PASS.
 - [ ] **Step 5:** Commit: "At most 10 waiting jobs a lab, and the operator can change it".
 
 ### Task 6: Reading a plan's folder to send
 
 **Files:**
+
 - Create: `packages/commons/src/remote/folder.ts`
 - Test: `packages/commons/src/remote/folder.test.ts`
 
 **Interfaces:**
+
 - Consumes: `UPLOAD_LIMITS` from `uploads/uploads.ts`.
 - Produces: `readFolderToSend(file: string): Promise<{ name: string; files: UploadFile[]; path:
   string }>`.
@@ -318,12 +330,14 @@ dependency.
 ### Task 7: `simulate --to`, `sweep --to` and `launch --to`
 
 **Files:**
+
 - Create: `packages/commons/src/remote/client.ts`, `packages/commons/src/remote/commands.ts`
 - Modify: `packages/commons/src/cli.ts` (flags `to`, `wait`, `json`; route the three commands
   when `--to` is given; USAGE lines)
 - Test: `packages/commons/src/remote/client.test.ts`, `packages/commons/src/remote/remote.itest.ts`
 
 **Interfaces:**
+
 - Consumes: `readFolderToSend` (Task 6), `Io.fetch`, `Io.env.COMMONS_TOKEN`.
 - Produces:
   - `serviceClient(to: string, io: Io): ServiceClient`.
@@ -365,8 +379,8 @@ dependency.
   - `losing the service mid-wait gives the job's id and page, not a failure`.
   - `--json prints one object and nothing else on stdout`.
 - [ ] **Step 2: Write the failing tests** in `remote.itest.ts`, with `io.fetch` set to
-  `createAdminApp(...).fetch` over a test database, a worker started in the test as `jobs.itest.ts`
-  does, and the norms example plan:
+      `createAdminApp(...).fetch` over a test database, a worker started in the test as `jobs.itest.ts`
+      does, and the norms example plan:
   - `sweep --to --wait --out writes steady.csv from the service`.
   - `simulate --to --wait names the run's measures`.
   - `launch --to without --yes prints the sign-off and its refusals` (a fake-platform plan is
@@ -374,33 +388,35 @@ dependency.
   - `a viewer's token is refused the upload with the service's line`.
 - [ ] **Step 3:** Run both. Expected: FAIL.
 - [ ] **Step 4:** Implement. In `cli.ts`, `simulate`, `sweep` and `launch` with `values.to` call
-  `remote(...)` before anything local. A local flag that means nothing remotely (`--minds`,
-  `--platform-url`, `--service`) with `--to` is refused: `--<flag> isn't used with --to.`
+      `remote(...)` before anything local. A local flag that means nothing remotely (`--minds`,
+      `--platform-url`, `--service`) with `--to` is refused: `--<flag> isn't used with --to.`
 - [ ] **Step 5:** Run both, then the whole suite. Expected: PASS.
 - [ ] **Step 6:** Commit: "simulate, sweep and launch --to send a plan to a hosted Long Commons".
 
 ### Task 8: The promised routes, ADR 32, the guide and the roadmap
 
 **Files:**
+
 - Create: `docs/adr/0032-lab-tokens-and-promised-routes.md`, `docs/guides/from-a-program.md`
 - Modify: `docs/start/roadmap.md`, `docs/start/commands.md`, `docs/guides/human-worlds.md` (line
   about `launch --to`), `docs/README.md` (link the guide)
 - Test: `packages/commons/src/admin/promised.itest.ts`
 
 **Interfaces:**
+
 - Consumes: the routes and fields in the spec's table.
 
 - [ ] **Step 1: Write the failing test** `the promised routes keep their shape`. It walks the loop
-  with an editor's token against `createAdminApp`: upload, sweep, wait (run the worker once), job
-  files, measures of a simulation, and an owner's sign-off. For each answer it checks the fields
-  the spec names and their types (`id`, `checked[].path|kind|problems|warnings`, `refusals`,
-  `state`, `reason`, `run`, `log`, `[{ path, text }]`, `[{ name, csv }]`), and that every error is
-  `{ error: string }`.
+      with an editor's token against `createAdminApp`: upload, sweep, wait (run the worker once), job
+      files, measures of a simulation, and an owner's sign-off. For each answer it checks the fields
+      the spec names and their types (`id`, `checked[].path|kind|problems|warnings`, `refusals`,
+      `state`, `reason`, `run`, `log`, `[{ path, text }]`, `[{ name, csv }]`), and that every error is
+      `{ error: string }`.
 - [ ] **Step 2:** Run it. Expected: it fails only if a field is missing. Fix the route, not the
-  test, if one is.
+      test, if one is.
 - [ ] **Step 3:** Write ADR 32. It covers the context (programs, Drew's model's loop),
-  approaches A, B and C, the decision as the spec and Dominic's answers give it, and what's
-  known and left: no expiry; a token outlives its maker; uploads are kept for ever.
+      approaches A, B and C, the decision as the spec and Dominic's answers give it, and what's
+      known and left: no expiry; a token outlives its maker; uploads are kept for ever.
 - [ ] **Step 4:** Write `from-a-program.md`:
   - making a token;
   - each promised route with `curl`, and its least role;
@@ -409,7 +425,7 @@ dependency.
   - what a token can't do;
   - `commons sweep --to` as the ready-made client.
 - [ ] **Step 5:** Update the roadmap (3c done, part 4 next), `commands.md` (the three `--to`
-  forms, `--wait`, `--json`, `COMMONS_TOKEN`), and the human-worlds line.
+      forms, `--wait`, `--json`, `COMMONS_TOKEN`), and the human-worlds line.
 - [ ] **Step 6: The by-hand check.** In a scratch clone under `docker compose`:
   1. Hosted, approve a lab and make an editor's token in the app.
   2. Run `COMMONS_TOKEN=… commons sweep --to http://localhost:<port> examples/norms-tipping/sweep.yaml --wait --out /tmp/x`
@@ -419,5 +435,5 @@ dependency.
 
   Record what you saw in the PR description.
 - [ ] **Step 7:** Run `pnpm check && pnpm typecheck && pnpm test` and `pnpm test:db`. Expected:
-  PASS.
+      PASS.
 - [ ] **Step 8:** Commit: "ADR 32, the guide for programs, and the roadmap".
