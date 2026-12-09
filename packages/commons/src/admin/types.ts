@@ -336,3 +336,5 @@ export interface Signoff {
   /** Everything that would refuse the launch, in order. Empty when it can go. */
   refusals: string[];
 }
+
+export type { LabToken, TokenRole } from "../accounts/tokens.ts";

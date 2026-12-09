@@ -105,6 +105,19 @@ async function as(who: "ana" | "op"): Promise<string> {
   return sessions[who] as string;
 }
 
+/** A session for someone who isn't ana or op. */
+async function signedIn(who: string, email: string): Promise<string> {
+  if (!sessions[who]) {
+    const response = await app().request("/api/sign-in", {
+      method: "POST",
+      headers: { host: "admin.test", "content-type": "application/json" },
+      body: JSON.stringify({ email, password: passwords[who] }),
+    });
+    sessions[who] = (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  }
+  return sessions[who] as string;
+}
+
 let count = 0;
 /** A new token's value, made by the lab's owner. */
 async function tokenOf(lab: string, role: TokenRole, name = `t${++count}`): Promise<string> {
@@ -339,4 +352,86 @@ test("mounted under a prefix, a token is still refused the routes on the list", 
   });
   // And it reaches what it may, so the refusal above is for the route.
   expect((await at("/admin/api/labs/a/uploads")).status).toBe(200);
+});
+
+test("an owner makes and revokes a token, and an editor can't", async () => {
+  const ana = await as("ana");
+  const di = await signedIn("di", "di@a.org");
+  const made = await call("/api/labs/a/tokens", {
+    cookie: ana,
+    body: { name: "Drew's other model", role: "editor" },
+  });
+  expect(made.status).toBe(200);
+  expect(made.body.value).toMatch(/^lct_/);
+  expect(made.body.token).toMatchObject({
+    name: "Drew's other model",
+    role: "editor",
+    madeBy: "Ana",
+    revokedAt: null,
+  });
+  // The new token works.
+  expect((await call("/api/labs/a/uploads", { token: made.body.value })).status).toBe(200);
+  // An editor can read the list, and can't make or revoke.
+  const read = await call("/api/labs/a/tokens", { cookie: di });
+  expect(read.status).toBe(200);
+  expect(read.body.map((each: Json) => each.id)).toContain(made.body.token.id);
+  const only = "Only a lab's owners make or revoke tokens.";
+  const byEditor = await call("/api/labs/a/tokens", {
+    cookie: di,
+    body: { name: "Other", role: "viewer" },
+  });
+  expect([byEditor.status, byEditor.body.error]).toEqual([403, only]);
+  const revokeByEditor = await call(`/api/labs/a/tokens/${made.body.token.id}/revoke`, {
+    cookie: di,
+    body: {},
+  });
+  expect([revokeByEditor.status, revokeByEditor.body.error]).toEqual([403, only]);
+  // The owner revokes it, and it stops working.
+  const revoked = await call(`/api/labs/a/tokens/${made.body.token.id}/revoke`, {
+    cookie: ana,
+    body: {},
+  });
+  expect(revoked.status).toBe(200);
+  expect(revoked.body).toMatchObject({ id: made.body.token.id, revokedBy: "Ana" });
+  expect(revoked.body.revokedAt).not.toBeNull();
+  expect((await call("/api/labs/a/uploads", { token: made.body.value })).status).toBe(401);
+  // What a person gets wrong is a 400 or a 404, with the line.
+  const same = await call("/api/labs/a/tokens", {
+    cookie: ana,
+    body: { name: " ", role: "viewer" },
+  });
+  expect(same.status).toBe(400);
+  const badRole = await call("/api/labs/a/tokens", {
+    cookie: ana,
+    body: { name: "x", role: "admin" },
+  });
+  expect(badRole.status).toBe(400);
+  const none = await call("/api/labs/a/tokens/00000000-0000-0000-0000-000000000000/revoke", {
+    cookie: ana,
+    body: {},
+  });
+  expect([none.status, none.body.error]).toEqual([404, "There's no such token."]);
+  // A token is refused these routes, even to read.
+  const owner = await tokenOf("a", "owner");
+  const refused = "A token can't make or revoke tokens.";
+  expect(await call("/api/labs/a/tokens", { token: owner })).toEqual({
+    status: 403,
+    body: { error: refused },
+  });
+  // Another lab's owner doesn't reach this lab's tokens.
+  expect(
+    (await call("/api/labs/a/tokens", { cookie: await signedIn("bo", "bo@b.org") })).status,
+  ).toBe(404);
+});
+
+test("the list never holds a value", async () => {
+  const ana = await as("ana");
+  await call("/api/labs/a/tokens", { cookie: ana, body: { name: "listed", role: "viewer" } });
+  const read = await call("/api/labs/a/tokens", { cookie: ana });
+  expect(read.status).toBe(200);
+  expect(read.body.length).toBeGreaterThan(0);
+  for (const each of read.body) {
+    expect(each).not.toHaveProperty("value");
+    expect(each).not.toHaveProperty("hash");
+  }
 });

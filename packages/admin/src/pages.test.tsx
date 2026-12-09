@@ -21,7 +21,7 @@ import type {
   Signoff,
   UploadSummary,
 } from "./api.ts";
-import { type LabSecrets, reviewerName, setSignedIn } from "./api.ts";
+import { type LabSecrets, type LabToken, reviewerName, setSignedIn } from "./api.ts";
 import { CsvTable, parseCsv } from "./components/CsvTable.tsx";
 import { ControlStep, LiveRun } from "./components/Live.tsx";
 import { SessionContext } from "./components/Session.tsx";
@@ -38,7 +38,7 @@ import { SignInForm } from "./pages/SignInPage.tsx";
 import { LaunchSignoff, shownRun, UploadReport } from "./pages/UploadPage.tsx";
 import { UploadsTable } from "./pages/UploadsPage.tsx";
 import { MandateHistory, WorldDays } from "./pages/WorldPage.tsx";
-import { MemberTable, SecretsPanel, StarterBudget } from "./pages/YourLabPage.tsx";
+import { MemberTable, SecretsPanel, StarterBudget, TokensPanel } from "./pages/YourLabPage.tsx";
 
 /** Renders a page's part inside a router, so its links work, and returns the HTML. */
 async function render(element: ReactNode): Promise<string> {
@@ -485,6 +485,72 @@ test("Your lab shows each key and grant as set or not, and the form only to an o
   expect(seen(await panel({ canKeep: false, secrets: [] }, true))).toContain(
     "The server needs COMMONS_SECRET_KEY to keep keys. Ask whoever runs it.",
   );
+});
+
+const TOKEN: LabToken = {
+  id: "t1",
+  name: "Drew's model",
+  role: "editor",
+  madeBy: "Dominic",
+  madeAt: "2026-12-09T10:00:00.000Z",
+  lastUsedAt: "2026-12-09T11:58:00.000Z",
+  revokedBy: null,
+  revokedAt: null,
+};
+const TOKENS_NOW = new Date("2026-12-09T12:00:00.000Z");
+const tokensPanel = (
+  tokens: LabToken[],
+  owner: boolean,
+  made: { name: string; value: string } | null = null,
+) =>
+  render(
+    <TokensPanel
+      tokens={tokens}
+      owner={owner}
+      made={made}
+      busy={false}
+      error={null}
+      now={TOKENS_NOW}
+      onMake={() => {}}
+      onRevoke={() => {}}
+      onDone={() => {}}
+    />,
+  );
+
+test("the tokens panel lists name, role, maker and last used, with Revoke for owners only", async () => {
+  const never: LabToken = { ...TOKEN, id: "t2", name: "CI", role: "viewer", lastUsedAt: null };
+  const owners = seen(await tokensPanel([TOKEN, never], true));
+  expect(owners).toContain("Tokens");
+  expect(owners).toContain("Drew's model editor made by Dominic, 9 Dec last used 2 min ago");
+  expect(owners).toContain("CI viewer made by Dominic, 9 Dec never used");
+  expect(owners).toContain("Revoke");
+  expect(owners).toContain("Make a token");
+  const editors = seen(await tokensPanel([TOKEN, never], false));
+  expect(editors).toContain("Drew's model");
+  expect(editors).not.toContain("Revoke");
+  expect(editors).not.toContain("Make a token");
+});
+
+test('a token just made is shown once, with "This won\'t be shown again."', async () => {
+  const shown = await tokensPanel([TOKEN], true, { name: "CI", value: "lct_abc123" });
+  expect(seen(shown)).toContain("lct_abc123");
+  expect(seen(shown)).toContain("This won't be shown again.");
+  expect(seen(shown)).toContain("Copy");
+  const after = seen(await tokensPanel([TOKEN], true, null));
+  expect(after).not.toContain("lct_abc123");
+  expect(after).not.toContain("This won't be shown again.");
+});
+
+test("a revoked token is shown as revoked, by whom and when, with no Revoke", async () => {
+  const revoked: LabToken = {
+    ...TOKEN,
+    revokedBy: "Drew",
+    revokedAt: "2026-12-08T09:00:00.000Z",
+  };
+  const text = seen(await tokensPanel([revoked], true));
+  expect(text).toContain("revoked by Drew, 8 Dec");
+  expect(text).not.toContain("last used");
+  expect(text).not.toMatch(/Revoke\b(?! by)/);
 });
 
 test("the operator table lists pending labs first, with owners and counts", async () => {

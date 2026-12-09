@@ -25,6 +25,7 @@ import { memberRoutes } from "./members.ts";
 import { decide, reviewQueue } from "./review.ts";
 import { secretRoutes } from "./secrets.ts";
 import { type AdminEnv, accountOf, clientAddress, SESSION_COOKIE, signInRoutes } from "./signin.ts";
+import { tokenRoutes } from "./token-routes.ts";
 import {
   bearerOf,
   COOKIE_AND_TOKEN,
@@ -432,6 +433,7 @@ export function createAdminApp(opts: {
     );
   });
   lab.route("/", secretRoutes(conn, sealer(env), env.COMMONS_TRUMAN_URL || null));
+  lab.route("/", tokenRoutes(conn));
   app.route(LAB, lab);
   return app;
 }
