@@ -65,7 +65,7 @@ Use will come in bursts for a while: a pilot, or a run of sweeps, then quiet wee
   - the runs worker's 5, plus 3 for each run it holds, up to `COMMONS_MAX_RUNS`;
   - the database update's 10, and an admin task's 10.
 
-  The worker and the runs worker never overlap in a deploy (see below). A test checks each stage's worst case fits, as Truman's does. *My call:* production is `small` with `maxRuns` 20: 2×10 + 10 + 65 + 10 + 10 = 115 of 176. Staging is `micro` with `maxRuns` 6: 2×10 + 10 + 23 + 10 + 10 = 73 of 74.
+  The worker and the runs worker never overlap in a deploy (see below). A test checks each stage's worst case fits, as Truman's does. _My call:_ production is `small` with `maxRuns` 20: 2×10 + 10 + 65 + 10 + 10 = 115 of 176. Staging is `micro` with `maxRuns` 6: 2×10 + 10 + 23 + 10 + 10 = 73 of 74.
 - **The client's address.** Behind CloudFront and the load balancer, the visitor's address is the second from the end of `X-Forwarded-For`, not the last. Hosted, `signin.ts` must trust two proxies (a `COMMONS_TRUSTED_PROXIES` setting, 2 on AWS and 1 under compose), with a test. Without this, every visitor shares one sign-in limit.
 - **The app checks the Host header** (`--allow-host`). Each stage's CloudFront address and domain are passed in.
 - Plain words. An ADR (33). Test first. Sign off commits.
@@ -132,12 +132,11 @@ browser / program ──HTTPS──▶ CloudFront (commons.<Seahaven domain>)
 - **The load balancer** is internal and reached through a VPC origin, as Truman's. Its firewall lets in only CloudFront's prefix list. It checks `/api/health` on the app.
 - **The ECS cluster.** One task definition per service, all from the repo's `Dockerfile`, built by the deploy for `linux/arm64`.
 
-  | Service | Command | Count | Firewall |
-  | --- | --- | --- | --- |
-  | app | `admin --listen 0.0.0.0 --port 5190 --allow-host <addresses>` | 1 | only the load balancer |
-  | worker | `worker` | 1 | nothing in |
-  | runs | `worker --runs` | 1 | nothing in |
-
+  | Service | Command                                                       | Count | Firewall               |
+  | ------- | ------------------------------------------------------------- | ----- | ---------------------- |
+  | app     | `admin --listen 0.0.0.0 --port 5190 --allow-host <addresses>` | 1     | only the load balancer |
+  | worker  | `worker`                                                      | 1     | nothing in             |
+  | runs    | `worker --runs`                                               | 1     | nothing in             |
   - **The runs worker:** `stopTimeout` 120 s, the most Fargate allows. It is deployed with minimum 0% and maximum 100%, so the old one has finished its turns and let its locks go before the new one starts.
   - **The worker:** minimum 0% too. It works alone, and a job it held is taken again (ADR 30).
   - **The app:** minimum 100% and maximum 200%, as Truman's API.
@@ -153,21 +152,21 @@ browser / program ──HTTPS──▶ CloudFront (commons.<Seahaven domain>)
 
 ### Secrets
 
-| Secret | Made by | Given to |
-| --- | --- | --- |
-| `commons-<stage>/database-owner` | the stack, for RDS | the database update |
-| `commons-<stage>/database-app-password` | the stack | every service, the admin task |
-| `commons-<stage>/commons-secret-key` | the stack: 32 random bytes, base64 | app, runs worker |
-| `ANTHROPIC_API_KEY` (host's), production only | a person, by hand, named in `hostKeySecrets` | app, runs worker |
+| Secret                                        | Made by                                      | Given to                      |
+| --------------------------------------------- | -------------------------------------------- | ----------------------------- |
+| `commons-<stage>/database-owner`              | the stack, for RDS                           | the database update           |
+| `commons-<stage>/database-app-password`       | the stack                                    | every service, the admin task |
+| `commons-<stage>/commons-secret-key`          | the stack: 32 random bytes, base64           | app, runs worker              |
+| `ANTHROPIC_API_KEY` (host's), production only | a person, by hand, named in `hostKeySecrets` | app, runs worker              |
 
 **Staging has no host keys and no price list.** The host pays for nothing there, so every lab on staging, Dominic's included, uses its own keys from Your lab (ADR 31).
 
-**Production's default price list,** for the $5 starter budget. *My call*, from Anthropic's published prices on 2026-12-09, in dollars per million tokens:
+**Production's default price list,** for the $5 starter budget. _My call_, from Anthropic's published prices on 2026-12-09, in dollars per million tokens:
 
-| Model | Input | Output |
-| --- | --- | --- |
-| `claude-haiku-5-5` | 0.50 | 2.50 |
-| `claude-sonnet-5-5` | 2 | 10 |
+| Model               | Input | Output |
+| ------------------- | ----- | ------ |
+| `claude-haiku-5-5`  | 0.50  | 2.50   |
+| `claude-sonnet-5-5` | 2     | 10     |
 
 Haiku is priced at its rate for prompts over 100K tokens, so the host never charges less than it pays. Nothing larger than Sonnet is on the list, so a lab that wants Opus or another provider uses its own keys. At these prices $5 is roughly 700 short Sonnet turns, or about 2,800 on Haiku (a turn being about 2,000 tokens in and 300 out): enough to try a plan, not to run a study. Your lab and the guide say so, and point to adding a key. The list lives in `stages.ts` and changes by a deploy.
 
@@ -187,7 +186,7 @@ A key passes through no repo, template or log. Changing one means new containers
   - writes `asleep` to an SSM parameter, `/commons-<stage>/asleep`.
 - **Wake** starts the database and waits until it's available. Then it starts the services, sets the parameter to `awake`, and checks `/api/health` through CloudFront.
 - **RDS restarts a stopped database after 7 days.** An EventBridge rule on RDS's "started" event runs a small function. If the parameter says `asleep`, it stops the database again and logs that it did.
-- **A deploy while asleep is skipped** (*my call*). The database is stopped, so the database update can't run, and CloudFormation can't change a stopped RDS instance. The deploy job reads the parameter first. If it says `asleep`, the job ends as skipped, with "skipped: <stage> is asleep. Wake it, then re-run this deploy." in its summary, and it doesn't count as a failure. A sleeping stage never gets new code against an old database. A deploy by hand refuses the same way.
+- **A deploy while asleep is skipped** (_my call_). The database is stopped, so the database update can't run, and CloudFormation can't change a stopped RDS instance. The deploy job reads the parameter first. If it says `asleep`, the job ends as skipped, with "skipped: <stage> is asleep. Wake it, then re-run this deploy." in its summary, and it doesn't count as a failure. A sleeping stage never gets new code against an old database. A deploy by hand refuses the same way.
 - **While asleep,** CloudFront answers with a 503 and a short page: "The Long Commons is asleep. Ask the operator to wake it." A program gets the same 503. The guide for programs (3c) gains a line about it. Only a 503 or 502 gets this page. CloudFront's custom error page for those codes is acceptable, since the app itself never answers 503.
 - **What still costs money asleep:** the load balancer (about $16 a month), RDS storage and backups, secrets, the VPC origin, and logs. The docs give the estimate both ways.
 
@@ -204,7 +203,7 @@ As in Truman's ADR 88:
   2. **Launched runs going** (Dominic's decision): the job runs the admin task with `commons hosting busy`, as sleep does. If any launched run is `waiting` or `running`, the job ends as held, listing the runs, with "held: launched runs are going. Re-run this deploy when they've ended." It doesn't count as a failure either. This holds for staging's automatic deploys and production's approved ones. Simulations and sweeps don't hold a deploy: they're taken again after it (ADR 30).
 
   The reason: Fargate kills the runs worker 120 s after SIGTERM, and nothing limits how long a turn with many residents calling a model takes. A deploy that never stops a launched run can't cut one short. A deploy by hand checks the same, and a person can pass `--even-with-runs` to go ahead, which the guide warns against.
-- **The deploy role can't touch Truman** (*my call*). Our stack uses its own CDK bootstrap, with the qualifier `commons`, made once by hand in each account. Our deploy role may take on only the `cdk-commons-*` roles, so it can't deploy `truman3-<stage>`, and Truman's role can't deploy ours. The role also may run the admin task, for the checks above.
+- **The deploy role can't touch Truman** (_my call_). Our stack uses its own CDK bootstrap, with the qualifier `commons`, made once by hand in each account. Our deploy role may take on only the `cdk-commons-*` roles, so it can't deploy `truman3-<stage>`, and Truman's role can't deploy ours. The role also may run the admin task, for the checks above.
 - **One link to Truman stays.** An account can hold only one GitHub sign-in provider for `token.actions.githubusercontent.com`, and Truman's stack made it. Our stack imports it by its ARN and never changes it. If Truman's stack were removed, ours would need its own. The guide and ADR 33 say so.
 
 ### Alarms
@@ -217,13 +216,14 @@ Production only, to an SNS topic whose email subscribers are added by hand:
 
 The budget counts only resources tagged `project: long-commons`. Every resource in the stack carries that tag. The tag has to be turned on once by hand as a cost allocation tag in billing, and the guide says how. It's separate from Truman's account-wide $150 budget, which still sees everything.
 
-*My call:* `monthlyBudget` is $75 for production. That covers it awake all month (about $60, with the load balancer, a `small` database and three containers) with some room. Change it in `stages.ts`. Host model spend isn't in it, because that's billed by Anthropic, not AWS. Each lab's budget in the Long Commons limits that.
+_My call:_ `monthlyBudget` is $75 for production. That covers it awake all month (about $60, with the load balancer, a `small` database and three containers) with some room. Change it in `stages.ts`. Host model spend isn't in it, because that's billed by Anthropic, not AWS. Each lab's budget in the Long Commons limits that.
 
 The health check is muted while the stage is asleep, because it reads the asleep parameter. Staging gets no alarms.
 
 ### The first operator
 
 After the first deploy of a stage, a person:
+
 1. runs the admin task with `lab setup` and `account operator`, with the command a deploy prints;
 2. signs in and approves labs as now.
 

@@ -1,4 +1,5 @@
 ---
+
 type: note
 project: Long Commons
 status: draft
@@ -34,6 +35,7 @@ launched run is going.
 
 **Tech Stack:** Node 24 running TypeScript directly, pnpm, Postgres 18, Hono, Vitest, Biome.
 New, in `infra/` only, at Truman's versions:
+
 - `aws-cdk-lib` 2.278.0;
 - `constructs` 10.8.1;
 - `aws-cdk` 2.1149.0;
@@ -110,6 +112,7 @@ New, in `infra/` only, at Truman's versions:
 ### Task 1: `busy_jobs()` and `commons hosting busy`
 
 **Files:**
+
 - Create: `packages/db/migrations/0007_busy_jobs.sql` (and its `meta` entry, made the way 0006's
   was)
 - Modify: `packages/db/src/app-role.ts` (grant, beside `lab_activity`)
@@ -119,6 +122,7 @@ New, in `infra/` only, at Truman's versions:
   `USAGE`)
 
 **Interfaces:**
+
 - Produces: the SQL function `busy_jobs()` returns
   `TABLE (lab text, id uuid, kind text, state text, run text)`. It gives every lab's jobs in
   `waiting`, `running` or `stopped`. It's security definer, and execute is granted to the app login
@@ -129,15 +133,15 @@ New, in `infra/` only, at Truman's versions:
   `{"launched":[…],"stopped":[…],"other":[…]}`) and exits with `code`.
 
 - [ ] **Step 1: Write the failing database test.** In `labs-apart.itest.ts`, add
-  `test("busy_jobs gives every lab's waiting, running and stopped jobs, and nothing else")`. Make
-  jobs in two labs: one in each of `waiting`, `running`, `stopped`, `done` and `failed`. Call
-  `select * from busy_jobs()` as the app login with no `app.lab` set. Expect exactly the
-  `waiting`, `running` and `stopped` ones, from both labs. Add a second test: a login that isn't
-  the app login can't execute it.
+      `test("busy_jobs gives every lab's waiting, running and stopped jobs, and nothing else")`. Make
+      jobs in two labs: one in each of `waiting`, `running`, `stopped`, `done` and `failed`. Call
+      `select * from busy_jobs()` as the app login with no `app.lab` set. Expect exactly the
+      `waiting`, `running` and `stopped` ones, from both labs. Add a second test: a login that isn't
+      the app login can't execute it.
 - [ ] **Step 2: Run** `pnpm test:db -- labs-apart`. Expect FAIL: the function doesn't exist.
 - [ ] **Step 3: Write `0007_busy_jobs.sql`** in the shape of `lab_activity()` in `0004_jobs.sql`:
-  `SECURITY DEFINER SET search_path = public, pg_temp`, and `REVOKE ALL … FROM PUBLIC`. Add the
-  grant in `app-role.ts`. `migration-safety.ts` must still pass.
+      `SECURITY DEFINER SET search_path = public, pg_temp`, and `REVOKE ALL … FROM PUBLIC`. Add the
+      grant in `app-role.ts`. `migration-safety.ts` must still pass.
 - [ ] **Step 4: Run** `pnpm test:db -- labs-apart`. Expect PASS.
 - [ ] **Step 5: Write the failing unit tests** in `busy.test.ts`:
   - no rows gives code 0 and the line `Nothing is going.`
@@ -150,14 +154,15 @@ New, in `infra/` only, at Truman's versions:
   - a launched run going and a simulation together give code 10, and list both.
 - [ ] **Step 6: Run** `pnpm vitest run packages/commons/src/hosting`. Expect FAIL.
 - [ ] **Step 7: Implement `busyReport`,** and the `hosting busy` command in `cli.ts`. It reads
-  `busy_jobs()` with the app login from `DATABASE_URL`, prints, and returns the code. Add to
-  `cli.test.ts` a test that an unknown `hosting` subcommand stops with the usage.
+      `busy_jobs()` with the app login from `DATABASE_URL`, prints, and returns the code. Add to
+      `cli.test.ts` a test that an unknown `hosting` subcommand stops with the usage.
 - [ ] **Step 8: Run** `pnpm check && pnpm typecheck && pnpm test`. Expect PASS.
 - [ ] **Step 9: Commit:** "A hosted Long Commons can say what's going, for sleep and deploys".
 
 ### Task 2: The client's address behind two proxies, health on any Host, and the starter line
 
 **Files:**
+
 - Modify: `packages/commons/src/admin/signin.ts` (`clientAddress`) and its callers
 - Modify: `packages/commons/src/admin/server.ts` (the Host check)
 - Modify: `packages/commons/src/cli.ts` (`admin` reads `COMMONS_TRUSTED_PROXIES`)
@@ -166,6 +171,7 @@ New, in `infra/` only, at Truman's versions:
   `StarterBudget` now)
 
 **Interfaces:**
+
 - Produces: `clientAddress(c: Context, proxies: number): string`. `proxies` is 0 when the server
   isn't hosted.
 - Produces: `trustedProxiesFrom(env): number | null`. It's `COMMONS_TRUSTED_PROXIES` as a whole
@@ -189,14 +195,15 @@ New, in `infra/` only, at Truman's versions:
     whenever it shows the budget.
 - [ ] **Step 2: Run** the three test files. Expect FAIL.
 - [ ] **Step 3: Implement.** The proxies' count comes from the `admin` command, through
-  `createAdminApp`'s options, to `signInRoutes`. The Host check skips only `GET /api/health`.
-  Change the comment on `clientAddress` to say the proxies are counted from the end.
+      `createAdminApp`'s options, to `signInRoutes`. The Host check skips only `GET /api/health`.
+      Change the comment on `clientAddress` to say the proxies are counted from the end.
 - [ ] **Step 4: Run** `pnpm check && pnpm typecheck && pnpm test`. Expect PASS.
 - [ ] **Step 5: Commit:** "Behind CloudFront and a load balancer, a visitor's address is counted from the end".
 
 ### Task 3: `infra/` and its stages
 
 **Files:**
+
 - Create: `infra/package.json` (`@long-commons/infra`, `"type": "module"`, scripts below), and
   `infra/tsconfig.json` (as Truman's)
 - Create: `infra/cdk.json` (as Truman's, with `"app": "node bin/commons.ts"`), and
@@ -206,6 +213,7 @@ New, in `infra/` only, at Truman's versions:
   `biome.json` if it has to see `infra/cdk.out` as ignored
 
 **Interfaces:**
+
 - Produces: `interface Stage`, with these fields:
   - `name: "staging" | "production"`, `account`, `region`;
   - `holdsRealData: boolean`;
@@ -249,6 +257,7 @@ New, in `infra/` only, at Truman's versions:
 ### Task 4: The stack, part 1: database, secrets and the containers
 
 **Files:**
+
 - Create: `infra/lib/commons-stack.ts`, `infra/lib/commons-stack.test.ts`
 - Create: `infra/lib/run-database-update.cjs` and its test, copied from Truman's with our names
 - Create: `infra/bin/commons.ts`, as Truman's `bin/truman.ts`, with no dist folders.
@@ -256,6 +265,7 @@ New, in `infra/` only, at Truman's versions:
   - Its stack uses `new DefaultStackSynthesizer({ qualifier: "commons" })`.
 
 **Interfaces:**
+
 - Produces: `class CommonsStack extends Stack`, with props `{ stage: Stage; imageDirectory: string }`.
   Tests build it as Truman's tests do, with `env` set and a Dockerfile in a temporary folder.
 - Produces: `withDatabaseAddress(login, passwordVariable)`, as Truman's. On top of Truman's, the
@@ -304,7 +314,7 @@ New, in `infra/` only, at Truman's versions:
     template's settings imply.
 - [ ] **Step 2: Run** `pnpm vitest run infra`. Expect FAIL.
 - [ ] **Step 3: Implement,** following `truman-stack.ts`: the database at lines 470 to 520, the
-  containers at 560 to 790, and the database update with its custom resource.
+      containers at 560 to 790, and the database update with its custom resource.
   - Build the image from the repository's `Dockerfile` with `Platform.LINUX_ARM64`.
 - [ ] **Step 4: Run** `pnpm check && pnpm typecheck && pnpm test`. Expect PASS.
 - [ ] **Step 5: Commit:** "infra: the database, its secrets, and the three services".
@@ -312,10 +322,12 @@ New, in `infra/` only, at Truman's versions:
 ### Task 5: The stack, part 2: the load balancer, CloudFront and the asleep page
 
 **Files:**
+
 - Modify: `infra/lib/commons-stack.ts` and `commons-stack.test.ts`
 - Create: `infra/lib/asleep.html`
 
 **Interfaces:**
+
 - Consumes: Task 4's app service and its security group.
 - Produces: the output `Address`, CloudFront's domain name, or the first of `domains.names`.
 
@@ -353,12 +365,14 @@ New, in `infra/` only, at Truman's versions:
 ### Task 6: Sleep, wake, and stopping the database again after 7 days
 
 **Files:**
+
 - Create: `infra/scripts/aws.ts`, which is the clients and `runAdminTask`
 - Create: `infra/scripts/sleep.ts`, `infra/scripts/wake.ts`, and `infra/scripts/sleep-wake.test.ts`
 - Create: `infra/lib/restop.cjs` and `infra/lib/restop.test.ts`
 - Modify: `infra/lib/commons-stack.ts` and its test
 
 **Interfaces:**
+
 - Produces, in `aws.ts`:
   - `type Clients = { ecs; rds; ssm; logs; cloudwatch }`, the v3 clients;
   - `clientsFor(stage: Stage): Clients`;
@@ -413,19 +427,21 @@ New, in `infra/` only, at Truman's versions:
     - that function may only read that parameter and `rds:StopDBInstance` that instance.
 - [ ] **Step 2: Run** `pnpm vitest run infra`. Expect FAIL.
 - [ ] **Step 3: Implement.** The command lines are `pnpm --dir infra sleep <stage> [--yes]` and
-  `pnpm --dir infra wake <stage>`, using the person's own AWS login. Polls wait 10 seconds between
-  asks, with a 20-minute limit that stops with a line naming what it waited for.
+      `pnpm --dir infra wake <stage>`, using the person's own AWS login. Polls wait 10 seconds between
+      asks, with a 20-minute limit that stops with a line naming what it waited for.
 - [ ] **Step 4: Run** `pnpm check && pnpm typecheck && pnpm test`. Expect PASS.
 - [ ] **Step 5: Commit:** "infra: sleep and wake, and a sleeping database stays stopped".
 
 ### Task 7: Deploying from GitHub: skipped while asleep, held while launched runs go
 
 **Files:**
+
 - Create: `infra/scripts/before-deploy.ts`, `infra/scripts/before-deploy.test.ts`
 - Create: `.github/workflows/deploy.yml`
 - Modify: `infra/lib/commons-stack.ts` and its test (the deploy role)
 
 **Interfaces:**
+
 - Consumes: `asleepState` and `runAdminTask` from Task 6.
 - Produces: `beforeDeploy(c, stage, opts: { evenWithRuns: boolean }): Promise<{ verdict: "deploy" | "skipped" | "held"; lines: string[] }>`.
   The command `pnpm --dir infra before-deploy <stage> [--even-with-runs]` maps it like this:
@@ -456,9 +472,9 @@ New, in `infra/` only, at Truman's versions:
     - The stack makes no `AWS::IAM::OIDCProvider`.
 - [ ] **Step 2: Run** `pnpm vitest run infra`. Expect FAIL.
 - [ ] **Step 3: Implement `before-deploy.ts`** and the role, following `truman-stack.ts` at about
-  lines 1280 to 1340.
+      lines 1280 to 1340.
 - [ ] **Step 4: Write `deploy.yml`** on Truman's `deploy.yml`, with the same pinned actions and
-  `.nvmrc`:
+      `.nvmrc`:
   - **Triggers:** pushes to main, ignoring `docs/**` and `*.md`.
   - **Jobs:**
     - `staging`;
@@ -479,9 +495,11 @@ New, in `infra/` only, at Truman's versions:
 ### Task 8: Alarms and the Long Commons' own budget
 
 **Files:**
+
 - Modify: `infra/lib/commons-stack.ts` and its test
 
 **Interfaces:**
+
 - Produces: the three alarms, by the names in Global Constraints, which Task 6's sleep and wake
   already disable and enable.
 
@@ -503,6 +521,7 @@ New, in `infra/` only, at Truman's versions:
 ### Task 9: ADR 33, the deploying guide, and the roadmap
 
 **Files:**
+
 - Create: `docs/adr/0033-the-hosted-long-commons-on-aws.md`
 - Create: `docs/guides/deploying.md`
 - Modify: `docs/guides/self-hosting.md`, `docs/guides/from-a-program.md`, `docs/start/roadmap.md`,
