@@ -12,6 +12,8 @@ name: Deploy
 # - launched runs going: the deploy is held, since people are in those worlds. Re-run the job once
 #   they've ended.
 # Either way the job passes, and the step summary says why nothing was deployed.
+# Production checks its own stage, and deploys after approval even if staging was skipped or held.
+# So whoever approves should look at staging's summary first.
 on:
   push:
     branches: [main]

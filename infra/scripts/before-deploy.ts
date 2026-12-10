@@ -4,6 +4,7 @@
 //
 // It exits 0 whether the deploy goes ahead, is skipped or is held, and says which in GitHub's
 // step output `verdict`. It exits 1 when it can't tell.
+import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import type { Stage } from "../lib/stages.ts";
 import {
@@ -72,26 +73,63 @@ export async function beforeDeploy(
   );
 }
 
-/** Writes to a file GitHub Actions names in the environment, when there is one. */
-function toGitHub(variable: "GITHUB_OUTPUT" | "GITHUB_STEP_SUMMARY", text: string): void {
-  const file = process.env[variable];
-  if (file) appendFileSync(file, text);
+/** What the command line reads from its surroundings, so a test can hand in its own. */
+export type Surroundings = {
+  env: Record<string, string | undefined>;
+  clientsFor: (stage: Stage) => Clients;
+  print: (line: string) => void;
+  timing?: Timing;
+  /** The token that turns the runner's workflow commands off and on again. */
+  token?: () => string;
+};
+
+/**
+ * Runs `before-deploy` with the command line's arguments, and gives the exit code: 0 for every
+ * verdict, 1 when it can't tell. The admin task's lines name labs and runs, which researchers
+ * choose, so in GitHub Actions they're never read as workflow commands or as Markdown.
+ */
+export async function beforeDeployCommand(args: string[], s: Surroundings): Promise<number> {
+  const inActions = s.env.GITHUB_ACTIONS === "true";
+  const write = (variable: "GITHUB_OUTPUT" | "GITHUB_STEP_SUMMARY", text: string) => {
+    const file = s.env[variable];
+    if (file) appendFileSync(file, text);
+  };
+  const say = (lines: string[]) => {
+    if (inActions) {
+      const token = (s.token ?? randomUUID)();
+      s.print(`::stop-commands::${token}`);
+      for (const line of lines) s.print(line);
+      s.print(`::${token}::`);
+    } else {
+      for (const line of lines) s.print(line);
+    }
+    write("GITHUB_STEP_SUMMARY", fenced(lines));
+  };
+  try {
+    const stage = stageFrom(args.find((arg) => !arg.startsWith("--")));
+    const { verdict, lines } = await beforeDeploy(s.clientsFor(stage), stage, {
+      evenWithRuns: args.includes("--even-with-runs"),
+      ...(s.timing ? { timing: s.timing } : {}),
+    });
+    say(lines);
+    write("GITHUB_OUTPUT", `verdict=${verdict}\n`);
+    return 0;
+  } catch (error) {
+    say((error as Error).message.split("\n"));
+    return 1;
+  }
+}
+
+/** Lines as a Markdown code block. A line can't close it early: its backtick runs are broken up. */
+export function fenced(lines: string[]): string {
+  const safe = lines.map((line) => line.replace(/`{3,}/g, (run) => run.split("").join(" ")));
+  return `\`\`\`\n${safe.join("\n")}\n\`\`\`\n`;
 }
 
 if (import.meta.main) {
-  const args = process.argv.slice(2);
-  try {
-    const stage = stageFrom(args.find((arg) => !arg.startsWith("--")));
-    const { verdict, lines } = await beforeDeploy(clientsFor(stage), stage, {
-      evenWithRuns: args.includes("--even-with-runs"),
-    });
-    for (const line of lines) console.log(line);
-    toGitHub("GITHUB_OUTPUT", `verdict=${verdict}\n`);
-    toGitHub("GITHUB_STEP_SUMMARY", `${lines.join("\n\n")}\n`);
-  } catch (error) {
-    const message = (error as Error).message;
-    console.error(message);
-    toGitHub("GITHUB_STEP_SUMMARY", `${message.split("\n").join("\n\n")}\n`);
-    process.exitCode = 1;
-  }
+  process.exitCode = await beforeDeployCommand(process.argv.slice(2), {
+    env: process.env,
+    clientsFor,
+    print: (line) => console.log(line),
+  });
 }
