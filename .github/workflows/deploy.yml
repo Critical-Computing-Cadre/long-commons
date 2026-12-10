@@ -14,6 +14,11 @@ name: Deploy
 # Either way the job passes, and the step summary says why nothing was deployed.
 # Production checks its own stage, and deploys after approval even if staging was skipped or held.
 # So whoever approves should look at staging's summary first.
+#
+# Neither job runs until the repository variable COMMONS_DEPLOYS is `on`, which is set by hand
+# after each stage's first deploy (docs/guides/deploying.md). Before that there's no deploy role
+# to take on. Production needs staging, so a staging job that didn't run doesn't run production,
+# and production checks the variable itself as well.
 on:
   push:
     branches: [main]
@@ -24,6 +29,7 @@ permissions:
 
 jobs:
   staging:
+    if: vars.COMMONS_DEPLOYS == 'on'
     # The image is built for ARM, which this builds without emulation.
     runs-on: ubuntu-24.04-arm
     environment: staging
@@ -74,6 +80,7 @@ jobs:
 
   production:
     needs: staging
+    if: vars.COMMONS_DEPLOYS == 'on'
     runs-on: ubuntu-24.04-arm
     # This environment has required reviewers, so the job waits here until one of them approves.
     environment: production
