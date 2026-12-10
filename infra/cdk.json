@@ -1,0 +1,8 @@
+{
+  "app": "node bin/commons.ts",
+  "toolkitStackName": "CDKToolkit-commons",
+  "requireApproval": "broadening",
+  "output": "cdk.out",
+  "versionReporting": false,
+  "notices": false
+}

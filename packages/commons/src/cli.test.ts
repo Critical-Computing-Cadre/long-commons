@@ -173,6 +173,14 @@ test("an unknown command, or none, prints the commands and exits 1", async () =>
   }
 });
 
+test("an unknown hosting command prints the commands and exits 1", async () => {
+  for (const argv of [["hosting", "nope"], ["hosting"]]) {
+    const { code, err } = await run(argv);
+    expect(code).toBe(1);
+    expect(err).toContain("hosting busy");
+  }
+});
+
 test("measure on a folder that isn't a run says so", async () => {
   const { code, err } = await run(["measure", "/nowhere/run"]);
   expect(code).toBe(1);

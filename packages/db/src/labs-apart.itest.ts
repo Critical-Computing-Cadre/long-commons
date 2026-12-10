@@ -143,6 +143,55 @@ test("every table with a lab column is under row-level security, but lab_members
   expect(tables.map((row) => row.table).sort()).toEqual([...LAB_TABLES].sort());
 });
 
+test("busy_jobs gives every lab's waiting, running and stopped jobs, and nothing else", async () => {
+  const [upload] = await owner<{ id: string }[]>`select id from uploads where lab = 'a' limit 1`;
+  const [uploadB] = await owner<{ id: string }[]>`select id from uploads where lab = 'b' limit 1`;
+  const states = ["waiting", "running", "stopped", "done", "failed"];
+  for (const [lab, from] of [
+    ["a", upload],
+    ["b", uploadB],
+  ] as const) {
+    for (const state of states) {
+      await owner`insert into jobs (lab, upload, kind, path, run, by, state)
+        values (${lab}, ${from?.id ?? ""}, 'launch', 'plan.yaml', ${`${lab}-${state}`}, 'Ada', ${state})`;
+    }
+  }
+  try {
+    // Each lab's sweep from runIn is waiting too, and has no run name.
+    const rows = await app<{ lab: string; kind: string; state: string; run: string | null }[]>`
+      select * from busy_jobs() order by lab, state, kind`;
+    expect(rows.map((row) => `${row.lab}/${row.state}/${row.kind}/${row.run}`)).toEqual([
+      "a/running/launch/a-running",
+      "a/stopped/launch/a-stopped",
+      "a/waiting/launch/a-waiting",
+      "a/waiting/sweep/null",
+      "b/running/launch/b-running",
+      "b/stopped/launch/b-stopped",
+      "b/waiting/launch/b-waiting",
+      "b/waiting/sweep/null",
+    ]);
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(["id", "kind", "lab", "run", "state"]);
+  } finally {
+    await owner`delete from jobs where run like '%-waiting' or run like '%-running'
+      or run like '%-stopped' or run like '%-done' or run like '%-failed'`;
+  }
+});
+
+test("a login that isn't the app login can't execute busy_jobs", async () => {
+  const role = `busy_other_${Math.random().toString(36).slice(2, 10)}`;
+  await owner.unsafe(`create role ${role} login password 'other_test_only'`);
+  const url = new URL(made.url);
+  url.username = role;
+  url.password = "other_test_only";
+  const other = postgres(url.toString(), { onnotice: () => {} });
+  try {
+    await expect(other`select * from busy_jobs()`).rejects.toThrow(/permission denied/);
+  } finally {
+    await other.end();
+    await owner.unsafe(`drop role ${role}`);
+  }
+});
+
 test("lab_activity counts uploads and jobs for each lab, and nothing of a row", async () => {
   const rows = await app`select * from lab_activity() order by lab`;
   expect(rows.map((row) => row.lab)).toEqual(["a", "b"]);

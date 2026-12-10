@@ -713,3 +713,41 @@ test("commons worker --runs, as a process, starts, and on SIGTERM stops with 0",
   }
   expect(await ended).toBe(0);
 });
+
+test("commons worker --runs lets go of the connection it checked the database with", async () => {
+  // Hosting counts 5 + 3 a run for this worker (infra/lib/stages.ts), and nothing more.
+  const name = `runs-worker-${randomBytes(4).toString("hex")}`;
+  const child = spawn(
+    process.execPath,
+    [join(import.meta.dirname, "../cli.ts"), "worker", "--runs"],
+    {
+      env: {
+        ...process.env,
+        DATABASE_URL: db.made.url,
+        COMMONS_SECRET_KEY: SECRET_KEY,
+        PGAPPNAME: name,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let out = "";
+  child.stdout.on("data", (chunk) => {
+    out += String(chunk);
+  });
+  const ended = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
+  const open = async () => {
+    const [row] = await db.owner.sql<{ n: number }[]>`
+      select count(*)::int as n from pg_stat_activity where application_name = ${name}`;
+    return row?.n ?? 0;
+  };
+  try {
+    await poll(() => out, { timeout: 15_000 }).toContain("Runs worker started.");
+    // Its own pool's one connection, for finding work, once it has looked.
+    await poll(open).toBe(1);
+    await new Promise((settle) => setTimeout(settle, 500));
+    expect(await open()).toBe(1);
+  } finally {
+    child.kill("SIGTERM");
+  }
+  expect(await ended).toBe(0);
+});

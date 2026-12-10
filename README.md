@@ -34,8 +34,10 @@ view, each resident's mandate history, and the checker's review queue
 on Truman 3. A lab can run it all in one container beside Postgres, with runs kept in the database
 ([how](docs/guides/self-hosting.md)). Truman 3 passes the contract's
 tests for worlds, seats, the record and the clock
-([how](docs/guides/running-on-truman.md)). Its civic and scheduled doors, which steering and
-scheduled violations need, are designed and not built. See
+([how](docs/guides/running-on-truman.md)). It also has the civic and scheduled doors that
+steering and scheduled violations need, and the shared reactions, folding and `read_post` the
+norms study needs. Three small asks of Truman are still open. The hosted Long Commons is built to run
+on AWS beside hosted Truman, and its first deploy is pending ([how](docs/guides/deploying.md)). See
 [what it can do now](docs/start/what-it-can-do.md) and [where it's going](docs/start/roadmap.md).
 
 ## What's here

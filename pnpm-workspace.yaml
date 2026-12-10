@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - infra
 
 # Install scripts are off by default, since they can run anything.
 allowBuilds:

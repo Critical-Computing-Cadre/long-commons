@@ -130,6 +130,13 @@ test("a plan file linked to somewhere outside the root is refused, and its words
   expect(status).toBe(404);
 });
 
+test("the health check answers on any host, and nothing else does", async () => {
+  const app = createAdminApp({ root, hosts: () => ["127.0.0.1:5190"] });
+  const headers = { host: "10.0.1.7:5190" };
+  expect((await app.request("http://10.0.1.7:5190/api/health", { headers })).status).toBe(200);
+  expect((await app.request("http://10.0.1.7:5190/api/me", { headers })).status).toBe(403);
+});
+
 test("a plan's problems name paths under the root, never the machine's own", async () => {
   const { body } = await get(`/api/plans?path=${encodeURIComponent("who-1")}`);
   expect(JSON.stringify(body?.problems ?? [])).not.toContain(root);

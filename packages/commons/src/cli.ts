@@ -7,8 +7,10 @@ import { createFakePlatform } from "@long-commons/fake-platform";
 import { AccountProblem } from "./accounts/index.ts";
 import { writeReviewCsv } from "./admin/review.ts";
 import { startAdmin } from "./admin/serve.ts";
+import { trustedProxiesFrom } from "./admin/signin.ts";
 import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
+import { busyJobs, busyReport, groupBusy } from "./hosting/busy.ts";
 import { agreement, parseSample, sample, sampleCsv } from "./judge/agreement.ts";
 import { checkRun, refuseSameFamily, scoreChecker, toCheck } from "./judge/check.ts";
 import { codeRun, itemsToCode } from "./judge/code.ts";
@@ -131,6 +133,9 @@ Commands:
   unpause <dir> (same)            Undo one pause. Any other switch still holds
   budget <dir> (--line | --world <key>) <dollars>
                                   Set a budget by hand, in dollars, in place of the plan's
+  hosting busy [--json]           Whether anything is going, for sleep and deploys. Exits 0 when
+                                  nothing is, 10 when a launched run is, 11 when only a
+                                  simulation or sweep is. Needs DATABASE_URL
   admin [--runs <dir>] [--port 5190]
       [--listen 127.0.0.1]
       [--allow-host <host:port>]  Open the admin app on this computer: the runs, a line view,
@@ -202,6 +207,18 @@ const LOCAL_ONLY = ["minds", "platform-url", "service", "translator", "content-c
 
 /** A reason to stop that is the researcher's to fix, not a bug. */
 class Stop extends Error {}
+
+/** `hosting busy`: prints what is going and exits with the code sleep and deploys read. */
+async function hostingBusy(flags: { json?: boolean }, io: Io): Promise<number> {
+  const rows = await busyJobs(await openConnection(io.env));
+  if (flags.json) {
+    io.out(JSON.stringify(groupBusy(rows)));
+    return busyReport(rows).code;
+  }
+  const report = busyReport(rows);
+  for (const line of report.lines) io.out(line);
+  return report.code;
+}
 
 /** Things worth knowing about a plan that don't stop it running. */
 
@@ -1198,7 +1215,12 @@ async function worker(args: string[], io: Io): Promise<number> {
     if (error instanceof PlaceProblem) throw new Stop(error.message);
     throw error;
   });
-  if (args.includes("--runs")) return runsWorker(io.env.DATABASE_URL, io);
+  if (args.includes("--runs")) {
+    // The check is made. The runs worker keeps its own pool and each run its own, so this one is
+    // let go: hosting counts no other connection for it.
+    await closePlaces();
+    return runsWorker(io.env.DATABASE_URL, io);
+  }
   const { runWorker } = await import("./jobs/worker.ts");
   io.out("Worker started. Waiting for jobs.");
   await runWorker({
@@ -1524,9 +1546,15 @@ async function admin(
   if (!/^\d+$/.test(given) || port > 65535) throw new Stop("--port is a number up to 65535.");
   const host = flags.listen ?? "127.0.0.1";
   const allowHosts = flags["allow-host"] ?? [];
+  const hosted = io.env.HOSTED === "true";
+  // Not hosted, no proxy is trusted, whatever the variable says.
+  const proxies = hosted ? trustedProxiesFrom(io.env) : 0;
+  if (proxies === null) {
+    throw new Stop("COMMONS_TRUSTED_PROXIES is a whole number of proxies, from 1.");
+  }
   const server = await startAdmin({
     ...(shelf ? { shelf } : {}),
-    ...(conn ? { database: { conn, hosted: io.env.HOSTED === "true" } } : {}),
+    ...(conn ? { database: { conn, hosted, proxies } } : {}),
     root,
     port,
     host,
@@ -1756,6 +1784,10 @@ async function command(argv: string[], given: Io): Promise<number> {
     if (command === "lab" || command === "account") {
       await labCommand(command, positionals.slice(1), values, io.env, io.out);
       return 0;
+    }
+    if (command === "hosting") {
+      if (target !== "busy") throw new Stop(USAGE);
+      return await hostingBusy(values, io);
     }
     if (command === "admin") return await admin(values, io);
     if (command === "db" && target === "migrate") return await migrateDatabase(io);

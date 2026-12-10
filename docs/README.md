@@ -46,6 +46,10 @@ The guides, in the order you'd likely meet them:
   kept running on a server, and picked up after a stop.
 - [Sending plans from a program](guides/from-a-program.md): a lab's token, the routes a program can
   rely on, and `--to` on the command line.
+- [Running the Long Commons yourself](guides/self-hosting.md): one container beside Postgres,
+  with labs, sign-in and a worker.
+- [Deploying the Long Commons](guides/deploying.md): the hosted service on AWS, its first operator,
+  sleep and wake, and what it costs.
 - [Running on Truman 3](guides/running-on-truman.md): the same lines on a real platform.
 - [Implementing the contract](guides/implementing-the-contract.md): adding the Long Commons's doors
   to another platform.

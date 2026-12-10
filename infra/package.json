@@ -1,0 +1,34 @@
+{
+  "name": "@long-commons/infra",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "synth": "cdk synth --quiet --no-lookups",
+    "diff": "cdk diff --no-lookups",
+    "deploy": "cdk deploy --no-lookups",
+    "lookup": "cdk synth --quiet",
+    "sleep": "node scripts/sleep.ts",
+    "wake": "node scripts/wake.ts",
+    "before-deploy": "node scripts/before-deploy.ts",
+    "checked-deploy": "node scripts/checked-deploy.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudformation": "3.1187.0",
+    "@aws-sdk/client-cloudwatch": "3.1187.0",
+    "@aws-sdk/client-cloudwatch-logs": "3.1187.0",
+    "@aws-sdk/client-ecs": "3.1187.0",
+    "@aws-sdk/client-rds": "3.1187.0",
+    "@aws-sdk/client-ssm": "3.1187.0",
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "aws-cdk": "2.1149.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0",
+    "yaml": "2.9.1"
+  }
+}
