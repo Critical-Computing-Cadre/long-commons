@@ -63,6 +63,8 @@ export async function applyAppRole(
     // The operator's counts, which see every lab, as numbers only (ADR 29).
     await run("GRANT EXECUTE ON FUNCTION lab_counts() TO %I");
     await run("GRANT EXECUTE ON FUNCTION lab_activity() TO %I");
+    // Sleep and deploys ask what is going across labs, as ids and names only.
+    await run("GRANT EXECUTE ON FUNCTION busy_jobs() TO %I");
     // A worker takes a job across labs, and sees only its id, lab and attempts (ADR 30).
     await run("GRANT EXECUTE ON FUNCTION take_job() TO %I");
     // The runs worker takes a launched run the same way, and the operator sees hosting as numbers.
