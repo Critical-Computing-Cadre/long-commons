@@ -1215,7 +1215,12 @@ async function worker(args: string[], io: Io): Promise<number> {
     if (error instanceof PlaceProblem) throw new Stop(error.message);
     throw error;
   });
-  if (args.includes("--runs")) return runsWorker(io.env.DATABASE_URL, io);
+  if (args.includes("--runs")) {
+    // The check is made. The runs worker keeps its own pool and each run its own, so this one is
+    // let go: hosting counts no other connection for it.
+    await closePlaces();
+    return runsWorker(io.env.DATABASE_URL, io);
+  }
   const { runWorker } = await import("./jobs/worker.ts");
   io.out("Worker started. Waiting for jobs.");
   await runWorker({

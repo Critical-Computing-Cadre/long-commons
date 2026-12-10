@@ -400,18 +400,31 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
 });
 
 describe("what differs between the stages", () => {
-  it("gives only production's runs the host's key, made by hand, and its prices", () => {
+  it("gives production's app and runs the host's key, made by hand, and its prices", () => {
     const runs = tasks(templates.production)["commons-production-runs"]?.container as Container;
-    expect(secretNames(runs)).toContain("ANTHROPIC_API_KEY");
-    const key = runs.Secrets?.find(({ Name }) => Name === "ANTHROPIC_API_KEY");
-    expect(JSON.stringify(key?.ValueFrom)).toContain("secret:commons-production/anthropic-api-key");
+    const app = tasks(templates.production)["commons-production-app"]?.container as Container;
+    // The app signs off a launch, which checks a model the host pays for has the host's key.
+    for (const container of [app, runs]) {
+      expect(secretNames(container)).toContain("ANTHROPIC_API_KEY");
+      const key = container.Secrets?.find(({ Name }) => Name === "ANTHROPIC_API_KEY");
+      expect(JSON.stringify(key?.ValueFrom)).toContain(
+        "secret:commons-production/anthropic-api-key",
+      );
+    }
     expect(JSON.parse(settings(runs).COMMONS_HOST_PRICES_JSON as string)).toEqual(
       production.hostPrices,
     );
-    const app = tasks(templates.production)["commons-production-app"]?.container as Container;
     expect(JSON.parse(settings(app).COMMONS_HOST_PRICES_JSON as string)).toEqual(
       production.hostPrices,
     );
+  });
+
+  it("gives production's worker and admin task no host's key", () => {
+    for (const family of ["worker", "admin", "database-update"]) {
+      const { container } = tasks(templates.production)[`commons-production-${family}`] ?? {};
+      expect(container, family).toBeDefined();
+      expect(secretNames(container as Container), family).not.toContain("ANTHROPIC_API_KEY");
+    }
   });
 
   it("gives no staging container a host's key or prices", () => {

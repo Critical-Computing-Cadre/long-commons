@@ -15,7 +15,7 @@ import * as cr from "aws-cdk-lib/custom-resources";
 import type { Construct } from "constructs";
 import type { Stage } from "./stages.ts";
 
-/** These don't need escaping in a database address, so a password can go straight into one. */
+/** These would need escaping in a database address, so the owner's password leaves them out. */
 const NOT_SAFE_IN_ADDRESS = " !\"#$%&'()*+,/:;<=>?@[\\]^`{|}~";
 
 /** The database's name, and its two logins (ADR 28). `db migrate` makes the app's login. */
@@ -187,6 +187,11 @@ export class CommonsStack extends Stack {
     };
     const appPasswordSecret = { [APP_PASSWORD]: ecs.Secret.fromSecretsManager(appPassword) };
     const secretKeySecret = { COMMONS_SECRET_KEY: ecs.Secret.fromSecretsManager(secretKey) };
+    // The host's key, for the models the host pays for: the app checks it when it signs off a
+    // launch, and the runs worker uses it. The plain worker and the one-off tasks never get it.
+    const hostKeySecret: Record<string, ecs.Secret> = hostAnthropicKey
+      ? { ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(hostAnthropicKey) }
+      : {};
 
     // The admin app.
     const appTask = taskDefinition("AppTask", "app", stage.appCpu, stage.appMemoryMb);
@@ -194,7 +199,7 @@ export class CommonsStack extends Stack {
       ...asApp,
       command: ["admin", "--listen", "0.0.0.0", "--port", String(ADMIN_PORT)],
       environment: { ...settings, ...forRuns },
-      secrets: { ...appPasswordSecret, ...secretKeySecret },
+      secrets: { ...appPasswordSecret, ...secretKeySecret, ...hostKeySecret },
       logging: ecs.LogDrivers.awsLogs({
         logGroup: logGroup("AppLogs", "app", logs.RetentionDays.TWO_WEEKS),
         streamPrefix: "app",
@@ -220,7 +225,7 @@ export class CommonsStack extends Stack {
       }),
     });
 
-    // The runs labs launch. Only this one has the host's key, for the runs the host pays for.
+    // The runs labs launch.
     const runsTask = taskDefinition("RunsTask", "runs", stage.runsCpu, stage.runsMemoryMb);
     runsTask.addContainer("runs", {
       ...asApp,
@@ -229,9 +234,7 @@ export class CommonsStack extends Stack {
       secrets: {
         ...appPasswordSecret,
         ...secretKeySecret,
-        ...(hostAnthropicKey
-          ? { ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(hostAnthropicKey) }
-          : {}),
+        ...hostKeySecret,
       },
       // Time to put down the runs it holds, for the next runs worker to take up.
       stopTimeout: Duration.seconds(120),
