@@ -4,6 +4,9 @@ The Long Commons runs as one container beside Postgres, on a laptop or a server,
 `docker compose`. A lab can also go on with run folders and no database at all: everything here is
 optional.
 
+The hosted Long Commons, Seahaven's service, runs on AWS instead. See
+[Deploying the Long Commons](deploying.md).
+
 ## Start it
 
 You need Docker with compose. The database is Postgres 18, as compose sets it up; your own

@@ -139,6 +139,11 @@ At the cap, asking for a run name that a waiting job already holds also gives th
 name-taken 400. A 429 can also come from a valid token sent from an address that has already sent
 ten tokens that weren't valid in the last minute. Wait a minute.
 
+## When it says 503
+
+A 503 with the asleep page means the service is asleep. Ask its operator. Trying again won't wake
+it. The same page can show for a minute while the service restarts.
+
 ## What a token can't do
 
 - Sign in to the app, or reach `/api/me`, applying or the operator's routes.

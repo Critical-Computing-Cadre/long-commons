@@ -40,6 +40,6 @@
     }
   },
   "files": {
-    "includes": ["**", "!packages/contract/openapi.json"]
+    "includes": ["**", "!packages/contract/openapi.json", "!infra/bootstrap-template.yaml"]
   }
 }
