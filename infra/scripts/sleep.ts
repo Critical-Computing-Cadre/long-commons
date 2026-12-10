@@ -87,12 +87,51 @@ export async function sleep(
     return 1;
   }
 
+  // The check above isn't a lock: a lab could launch a run since. So the app stops first, and
+  // with it the only way to launch one, and then sleep looks again. The alarms aren't touched
+  // until that second look is clear, so going back means starting the app and nothing else.
+  out("Stopping the app, so no run can be launched, then looking again.");
+  let again: { exitCode: number; lines: string[] };
   try {
-    // The alarms first, so the services stopping doesn't page anyone.
+    await setServices(c, stage, 0, ["app"]);
+    await waitForServices(c, stage, 0, "the app to stop", timing, ["app"]);
+  } catch (error) {
+    out((error as Error).message);
+    return await startAppAgain(c, stage, "Not going on with the app half stopped.", out, timing);
+  }
+  try {
+    again = await runAdminTask(c, stage, ["hosting", "busy"], timing);
+  } catch (error) {
+    out((error as Error).message);
+    return await startAppAgain(c, stage, `So ${name} may not be idle.`, out, timing);
+  }
+  if (again.exitCode === LAUNCHED_RUNS) {
+    for (const line of again.lines) out(line);
+    return await startAppAgain(
+      c,
+      stage,
+      "A launched run started before the app stopped.",
+      out,
+      timing,
+    );
+  }
+  if (again.exitCode !== IDLE && again.exitCode !== ONLY_SIMULATIONS) {
+    for (const line of again.lines) out(line);
+    return await startAppAgain(
+      c,
+      stage,
+      `\`hosting busy\` exited ${again.exitCode}, so ${name} may not be idle.`,
+      out,
+      timing,
+    );
+  }
+
+  try {
+    // The alarms before the rest, so the services stopping doesn't page anyone.
     if (alarmNames(stage).length > 0) out("Turning off the alarms' actions.");
     await setAlarmActions(c, stage, false);
-    out(`Stopping ${SERVICES_SAID}.`);
-    await setServices(c, stage, 0);
+    out("Stopping the worker and the runs worker.");
+    await setServices(c, stage, 0, ["worker", "runs"]);
     await waitForServices(c, stage, 0, `${SERVICES_SAID} to stop`, timing);
     await setAsleepState(c, stage, "asleep");
     out("Stopping the database.");
@@ -104,6 +143,30 @@ export async function sleep(
   }
   out(`${name} is asleep. Wake it with: pnpm --dir infra wake ${name}`);
   return 0;
+}
+
+/**
+ * After sleep's second look found something going, or couldn't tell: starts the app again, the
+ * only thing sleep had changed, and gives 1.
+ */
+async function startAppAgain(
+  c: Clients,
+  stage: Stage,
+  why: string,
+  out: (line: string) => void,
+  timing: Timing,
+): Promise<number> {
+  out(`${why} Starting the app again.`);
+  try {
+    await setServices(c, stage, 1, ["app"]);
+    await waitForServices(c, stage, 1, "the app to be running", timing, ["app"]);
+  } catch (error) {
+    out((error as Error).message);
+    out(`The app may still be stopped. Start it with: pnpm --dir infra wake ${stage.name}`);
+    return 1;
+  }
+  out(`The app is running again, and nothing else changed. ${stage.name} stays awake.`);
+  return 1;
 }
 
 /**

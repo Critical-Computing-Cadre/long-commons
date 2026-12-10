@@ -83,7 +83,8 @@ export async function waitFor<T>(
 }
 
 export const prefixOf = (stage: Stage) => `commons-${stage.name}`;
-const SERVICES = ["app", "worker", "runs"] as const;
+export const SERVICES = ["app", "worker", "runs"] as const;
+export type Service = (typeof SERVICES)[number];
 export const SERVICES_SAID = "the app, the worker and the runs worker";
 /** The alarms whose actions sleep turns off. Only production has alarms. */
 export const alarmNames = (stage: Stage) =>
@@ -126,9 +127,14 @@ export async function setAsleepState(c: Clients, stage: Stage, state: AsleepStat
   );
 }
 
-/** Sets each of the three services to run `count` tasks. */
-export async function setServices(c: Clients, stage: Stage, count: number): Promise<void> {
-  for (const name of SERVICES) {
+/** Sets each of the services named (all three unless said) to run `count` tasks. */
+export async function setServices(
+  c: Clients,
+  stage: Stage,
+  count: number,
+  names: readonly Service[] = SERVICES,
+): Promise<void> {
+  for (const name of names) {
     await c.ecs.send(
       new UpdateServiceCommand({
         cluster: prefixOf(stage),
@@ -140,8 +146,8 @@ export async function setServices(c: Clients, stage: Stage, count: number): Prom
 }
 
 /**
- * Waits until every service runs `count` tasks, from one finished deployment. With 0 that's when
- * the last task has stopped.
+ * Waits until every service named (all three unless said) runs `count` tasks, from one finished
+ * deployment. With 0 that's when the last task has stopped.
  */
 export async function waitForServices(
   c: Clients,
@@ -149,6 +155,7 @@ export async function waitForServices(
   count: number,
   what: string,
   timing: Timing,
+  names: readonly Service[] = SERVICES,
 ): Promise<void> {
   await waitFor(
     what,
@@ -156,7 +163,7 @@ export async function waitForServices(
       const found = await c.ecs.send(
         new DescribeServicesCommand({
           cluster: prefixOf(stage),
-          services: SERVICES.map((name) => `${prefixOf(stage)}-${name}`),
+          services: names.map((name) => `${prefixOf(stage)}-${name}`),
         }),
       );
       if (found.failures?.length) {
@@ -170,7 +177,7 @@ export async function waitForServices(
           (s.pendingCount ?? 0) === 0 &&
           (count === 0 || (s.deployments?.length ?? 0) === 1),
       );
-      return found.services?.length === SERVICES.length && settled ? true : undefined;
+      return found.services?.length === names.length && settled ? true : undefined;
     },
     timing,
   );

@@ -39,6 +39,7 @@ function fakeAws(answers: Record<string, Answer>) {
     ssm: client("ssm"),
     logs: client("logs"),
     cloudwatch: client("cloudwatch"),
+    cloudformation: client("cloudformation"),
   } as unknown as Clients;
   const out = (line: string) => log.push(`out: ${line}`);
   const sent = (what: string) => inputs.filter(([name]) => name === what).map(([, i]) => i);
@@ -105,28 +106,59 @@ function adminTask(exitCode: number | undefined, lines: string[], stoppedReason?
   };
 }
 
-/** The three services, which reach what they were last told after one more look. */
-function services() {
-  let desired = 1;
-  let looks = 0;
+/**
+ * The admin task run once for each of `runs`, in order: each stops with its exit code and has its
+ * lines, or can't be placed.
+ */
+function adminTasks(runs: ({ exitCode: number; lines: string[] } | "fails to start")[]) {
+  let run = -1;
+  const now = () => runs[Math.min(run, runs.length - 1)];
+  return {
+    RunTask: () => {
+      run += 1;
+      return now() === "fails to start"
+        ? { tasks: [], failures: [{ reason: "RESOURCE:CPU" }] }
+        : { tasks: [{ taskArn: TASK }] };
+    },
+    DescribeTasks: () => {
+      const found = now();
+      const exitCode = found === "fails to start" ? undefined : found?.exitCode;
+      return { tasks: [{ lastStatus: "STOPPED", containers: [{ exitCode }] }] };
+    },
+    GetLogEvents: (input: Record<string, unknown>) => {
+      const found = now();
+      const lines = found === "fails to start" || !found ? [] : found.lines;
+      return input.nextToken === "f/1"
+        ? { events: [], nextForwardToken: "f/1" }
+        : { events: lines.map((message) => ({ message })), nextForwardToken: "f/1" };
+    },
+  };
+}
+
+/**
+ * The three services, each of which reaches what it was last told after one more look. `desired`
+ * holds each one's count by its full name; one not in it runs 1.
+ */
+function services(desired: Record<string, number> = {}) {
+  const looks: Record<string, number> = {};
   return {
     UpdateService: (input: Record<string, unknown>) => {
-      desired = input.desiredCount as number;
-      looks = 0;
+      desired[input.service as string] = input.desiredCount as number;
+      looks[input.service as string] = 0;
       return {};
     },
-    DescribeServices: (input: Record<string, unknown>) => {
-      looks += 1;
-      const running = looks < 2 ? 1 - desired : desired;
-      return {
-        services: (input.services as string[]).map((serviceName) => ({
+    DescribeServices: (input: Record<string, unknown>) => ({
+      services: (input.services as string[]).map((serviceName) => {
+        const count = desired[serviceName] ?? 1;
+        looks[serviceName] = (looks[serviceName] ?? 1) + 1;
+        return {
           serviceName,
-          desiredCount: desired,
-          runningCount: running,
+          desiredCount: count,
+          runningCount: (looks[serviceName] ?? 2) < 2 ? 1 - count : count,
           deployments: [{}],
-        })),
-      };
-    },
+        };
+      }),
+    }),
   };
 }
 
@@ -141,21 +173,47 @@ function database(statuses: string[]) {
   };
 }
 
-const alarms = { DisableAlarmActions: () => ({}), EnableAlarmActions: () => ({}) };
+/** The production alarms, whose actions are on unless `on` says not. */
+function alarms(on = true) {
+  return {
+    DisableAlarmActions: () => ({}),
+    EnableAlarmActions: () => ({}),
+    DescribeAlarms: (input: Record<string, unknown>) => ({
+      MetricAlarms: (input.AlarmNames as string[]).map((AlarmName) => ({
+        AlarmName,
+        ActionsEnabled: on,
+      })),
+    }),
+  };
+}
+
+/** The stack, with its Address output. */
+const ADDRESS = "d1234abcd.cloudfront.net";
+const stack = {
+  DescribeStacks: () => ({
+    Stacks: [{ Outputs: [{ OutputKey: "Address", OutputValue: ADDRESS }] }],
+  }),
+};
 
 function aStage(
   stage: string,
-  { asleep = "awake" as string | undefined, busy = adminTask(0, ["Nothing is going."]) } = {},
+  {
+    asleep = "awake" as string | undefined,
+    busy = adminTask(0, ["Nothing is going."]) as Record<string, Answer>,
+    desired = {} as Record<string, number>,
+    alarmsOn = true,
+  } = {},
 ) {
   const params = parameters(stage, asleep);
   const aws = fakeAws({
     ...params.answers,
     ...busy,
-    ...services(),
+    ...services(desired),
     ...database(["stopped", "starting", "available"]),
-    ...alarms,
+    ...alarms(alarmsOn),
+    ...stack,
   });
-  return { ...aws, params: params.values };
+  return { ...aws, params: params.values, desired };
 }
 
 /** What changes something, in order, with what was said. */
@@ -374,7 +432,7 @@ describe("sleep", () => {
     expect(log).toContain("rds StopDBInstance");
   });
 
-  it("turns off the alarms, then stops the services, sets asleep and stops the database", async () => {
+  it("stops the app, looks again, then turns off the alarms, stops the rest and the database", async () => {
     const stopped = "Launched run beta (lab-2) is stopped, waiting for a person.";
     const { clients, log, out, sent, params } = aStage("production", {
       busy: adminTask(0, [stopped]),
@@ -383,10 +441,12 @@ describe("sleep", () => {
     expect(changes(log)).toEqual([
       "ecs RunTask",
       `out: ${stopped}`,
+      "out: Stopping the app, so no run can be launched, then looking again.",
+      "ecs UpdateService",
+      "ecs RunTask",
       "out: Turning off the alarms' actions.",
       "cloudwatch DisableAlarmActions",
-      "out: Stopping the app, the worker and the runs worker.",
-      "ecs UpdateService",
+      "out: Stopping the worker and the runs worker.",
       "ecs UpdateService",
       "ecs UpdateService",
       "ssm PutParameter",
@@ -394,7 +454,13 @@ describe("sleep", () => {
       "rds StopDBInstance",
       "out: production is asleep. Wake it with: pnpm --dir infra wake production",
     ]);
-    // It waited for the services to stop before going on.
+    // It waited for the app to stop before looking again.
+    const runs = log.flatMap((line, i) => (line === "ecs RunTask" ? [i] : []));
+    const appStopped = log.indexOf("ecs UpdateService");
+    expect(log.slice(appStopped, runs[1]).filter((l) => l === "ecs DescribeServices")).toHaveLength(
+      2,
+    );
+    // And for the services to stop before going on.
     const lastLook = log.lastIndexOf("ecs DescribeServices");
     expect(lastLook).toBeGreaterThan(log.lastIndexOf("ecs UpdateService"));
     expect(lastLook).toBeLessThan(log.indexOf("ssm PutParameter"));
@@ -407,11 +473,111 @@ describe("sleep", () => {
     );
     expect(sent("DescribeServices")[0]).toEqual({
       cluster: "commons-production",
+      services: ["commons-production-app"],
+    });
+    expect(sent("DescribeServices").at(-1)).toEqual({
+      cluster: "commons-production",
       services: SERVICES.map((name) => `commons-production-${name}`),
     });
     expect(sent("DisableAlarmActions")).toEqual([{ AlarmNames: ALARMS }]);
     expect(params["/commons-production/asleep"]).toBe("asleep");
     expect(sent("StopDBInstance")).toEqual([{ DBInstanceIdentifier: "commons-production" }]);
+  });
+
+  describe("when a launch got in before the app stopped", () => {
+    const simulation =
+      "A simulation (lab-1, job-1) is running. It's taken again after a wake or a deploy.";
+    const launched = "Launched run alpha (lab-1) is running.";
+
+    /** What it changed, each the app's: what it was set to. Nothing else may change. */
+    const onlyTheApp = (sent: (what: string) => Record<string, unknown>[], log: string[]) => {
+      expect(sent("UpdateService")).toEqual([
+        { cluster: "commons-production", service: "commons-production-app", desiredCount: 0 },
+        { cluster: "commons-production", service: "commons-production-app", desiredCount: 1 },
+      ]);
+      expect(log.some((line) => line.startsWith("cloudwatch"))).toBe(false);
+      expect(log.some((line) => / (PutParameter|StopDBInstance)$/.test(line))).toBe(false);
+    };
+
+    it("starts the app again and changes nothing else, when the second look finds a launched run", async () => {
+      const { clients, log, out, sent, params } = aStage("production", {
+        busy: adminTasks([
+          { exitCode: 11, lines: [simulation] },
+          { exitCode: 10, lines: [launched] },
+        ]),
+      });
+      const { asked, options } = go(false, true);
+      await expect(sleep(clients, production, options(out))).resolves.toBe(1);
+      expect(asked).toHaveLength(1);
+      expect(changes(log)).toEqual([
+        "ecs RunTask",
+        `out: ${simulation}`,
+        "out: Stopping the app, so no run can be launched, then looking again.",
+        "ecs UpdateService",
+        "ecs RunTask",
+        `out: ${launched}`,
+        "out: A launched run started before the app stopped. Starting the app again.",
+        "ecs UpdateService",
+        "out: The app is running again, and nothing else changed. production stays awake.",
+      ]);
+      onlyTheApp(sent, log);
+      // It waited for the app to be running again before saying so.
+      expect(log.lastIndexOf("ecs DescribeServices")).toBeGreaterThan(
+        log.lastIndexOf("ecs UpdateService"),
+      );
+      expect(params["/commons-production/asleep"]).toBe("awake");
+    });
+
+    it("starts the app again and changes nothing else, when the second look fails", async () => {
+      const { clients, log, out, sent } = aStage("production", {
+        busy: adminTasks([{ exitCode: 0, lines: [] }, "fails to start"]),
+      });
+      await expect(sleep(clients, production, go(true).options(out))).resolves.toBe(1);
+      expect(changes(log).slice(-4)).toEqual([
+        "out: The admin task didn't start: RESOURCE:CPU.",
+        "out: So production may not be idle. Starting the app again.",
+        "ecs UpdateService",
+        "out: The app is running again, and nothing else changed. production stays awake.",
+      ]);
+      onlyTheApp(sent, log);
+    });
+
+    it("starts the app again and changes nothing else, when the second look exits another code", async () => {
+      const { clients, log, out, sent } = aStage("production", {
+        busy: adminTasks([
+          { exitCode: 0, lines: [] },
+          { exitCode: 3, lines: ["Couldn't reach the database."] },
+        ]),
+      });
+      await expect(sleep(clients, production, go(true).options(out))).resolves.toBe(1);
+      expect(changes(log).slice(-4)).toEqual([
+        "out: Couldn't reach the database.",
+        "out: `hosting busy` exited 3, so production may not be idle. Starting the app again.",
+        "ecs UpdateService",
+        "out: The app is running again, and nothing else changed. production stays awake.",
+      ]);
+      onlyTheApp(sent, log);
+    });
+
+    it("says how to start the app if it can't", async () => {
+      const { clients, log, out } = fakeAws({
+        ...parameters("staging", "awake").answers,
+        ...adminTasks([
+          { exitCode: 0, lines: [] },
+          { exitCode: 10, lines: [launched] },
+        ]),
+        ...services(),
+        UpdateService: (input: Record<string, unknown>) => {
+          if (input.desiredCount === 1) throw new Error("Service is draining.");
+          return {};
+        },
+      });
+      await expect(sleep(clients, staging, go(true).options(out))).resolves.toBe(1);
+      expect(log.slice(-2)).toEqual([
+        "out: Service is draining.",
+        "out: The app may still be stopped. Start it with: pnpm --dir infra wake staging",
+      ]);
+    });
   });
 
   it("leaves out the alarms on staging, which has none", async () => {
@@ -505,8 +671,12 @@ describe("sleep", () => {
       ...parameters("staging", "awake").answers,
       ...adminTask(0, []),
       ...services(),
-      DescribeServices: () => ({
-        services: SERVICES.map((n) => ({ serviceName: n, desiredCount: 0, runningCount: 1 })),
+      DescribeServices: (input: Record<string, unknown>) => ({
+        services: (input.services as string[]).map((n) => ({
+          serviceName: n,
+          desiredCount: 0,
+          runningCount: n.endsWith("-app") ? 0 : 1,
+        })),
       }),
       ...database(["available"]),
     });
