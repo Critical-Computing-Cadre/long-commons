@@ -363,6 +363,60 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
     });
   });
 
+  describe("sleeping", () => {
+    const asleepParameter = () =>
+      resources(template(), "AWS::SSM::Parameter").find(
+        ([, each]) => each.Properties.Name === `/${prefix}/asleep`,
+      ) as [string, Resource];
+    const restopFunction = () => {
+      const code = readFileSync(path.join(import.meta.dirname, "restop.cjs"), "utf8");
+      const found = resources(template(), "AWS::Lambda::Function").filter(
+        ([, each]) => each.Properties.Code.ZipFile === code,
+      );
+      expect(found).toHaveLength(1);
+      return found[0] as [string, Resource];
+    };
+
+    it("starts the asleep parameter as awake", () => {
+      expect(asleepParameter()[1].Properties.Value).toBe("awake");
+    });
+
+    it("runs restop.cjs when RDS says the database has started", () => {
+      const [functionId, restop] = restopFunction();
+      const [, rule] = one(template(), "AWS::Events::Rule");
+      expect(rule.Properties.EventPattern).toEqual({
+        source: ["aws.rds"],
+        "detail-type": ["RDS DB Instance Event"],
+        detail: { EventID: ["RDS-EVENT-0088"], SourceIdentifier: [prefix] },
+      });
+      expect(rule.Properties.Targets).toEqual([
+        expect.objectContaining({ Arn: { "Fn::GetAtt": [functionId, "Arn"] } }),
+      ]);
+      expect(restop.Properties.Environment.Variables).toEqual({
+        PARAMETER: { Ref: asleepParameter()[0] },
+        DATABASE: prefix,
+      });
+    });
+
+    it("lets that function only read the parameter and stop the database", () => {
+      const [, restop] = restopFunction();
+      const role = (restop.Properties.Role as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+      const policies = resources(template(), "AWS::IAM::Policy").filter(([, each]) =>
+        (each.Properties.Roles as { Ref: string }[]).some(({ Ref }) => Ref === role),
+      );
+      expect(policies).toHaveLength(1);
+      const statements = (policies[0] as [string, Resource])[1].Properties.PolicyDocument
+        .Statement as { Action: string; Resource: unknown }[];
+      expect(statements.map(({ Action }) => Action)).toEqual([
+        "ssm:GetParameter",
+        "rds:StopDBInstance",
+      ]);
+      expect(JSON.stringify(statements[0]?.Resource)).toContain(`"Ref":"${asleepParameter()[0]}"`);
+      const [database] = one(template(), "AWS::RDS::DBInstance");
+      expect(JSON.stringify(statements[1]?.Resource)).toContain(`:db:",{"Ref":"${database}"}`);
+    });
+  });
+
   describe("the load balancer", () => {
     it("is internal, in the private subnets", () => {
       const [, balancer] = one(template(), "AWS::ElasticLoadBalancingV2::LoadBalancer");

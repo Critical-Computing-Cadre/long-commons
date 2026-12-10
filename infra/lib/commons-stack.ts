@@ -16,6 +16,8 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as elb from "aws-cdk-lib/aws-elasticloadbalancingv2";
+import * as events from "aws-cdk-lib/aws-events";
+import * as eventTargets from "aws-cdk-lib/aws-events-targets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
@@ -494,6 +496,50 @@ export class CommonsStack extends Stack {
         subnets,
         securityGroups: [tasksFirewall.securityGroupId],
       }),
+    });
+
+    // Whether the stage is asleep: `asleep`, `waking` or `awake`. Sleep and wake set it, and a
+    // deploy reads it. A deploy leaves it as it is, since "awake" here never changes.
+    const asleep = new ssm.StringParameter(this, "AsleepState", {
+      parameterName: `/${prefix}/asleep`,
+      description: "Whether this stage is asleep: asleep, waking or awake.",
+      stringValue: "awake",
+    });
+
+    // RDS starts a stopped database again after 7 days. While the stage is asleep, this stops it.
+    const restop = new lambda.Function(this, "RestopDatabase", {
+      functionName: `${prefix}-restop-database`,
+      description: "Stops the database again when RDS starts it while the stage is asleep.",
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      code: lambda.Code.fromInline(
+        readFileSync(path.join(import.meta.dirname, "restop.cjs"), "utf8"),
+      ),
+      timeout: Duration.seconds(30),
+      environment: { PARAMETER: asleep.parameterName, DATABASE: prefix },
+      logGroup: logGroup("RestopDatabaseLogs", "restop-database", logs.RetentionDays.TWO_WEEKS),
+    });
+    // It may read whether the stage is asleep, and stop this database. Nothing else.
+    restop.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter"],
+        resources: [asleep.parameterArn],
+      }),
+    );
+    restop.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["rds:StopDBInstance"],
+        resources: [database.instanceArn],
+      }),
+    );
+    new events.Rule(this, "DatabaseStarted", {
+      description: `When ${prefix}'s database has started.`,
+      eventPattern: {
+        source: ["aws.rds"],
+        detailType: ["RDS DB Instance Event"],
+        detail: { EventID: ["RDS-EVENT-0088"], SourceIdentifier: [prefix] },
+      },
+      targets: [new eventTargets.LambdaFunction(restop)],
     });
 
     // Every deploy brings the database up to date before it touches the services. This starts the

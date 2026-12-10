@@ -1,0 +1,118 @@
+// `pnpm --dir infra sleep <stage> [--yes]`: stops a stage's services and database, so it costs
+// little. It never sleeps a stage with launched runs going: people are in those worlds.
+import { createInterface } from "node:readline/promises";
+import { StopDBInstanceCommand } from "@aws-sdk/client-rds";
+import type { Stage } from "../lib/stages.ts";
+import {
+  alarmNames,
+  asleepState,
+  type Clients,
+  clientsFor,
+  prefixOf,
+  REAL_TIMING,
+  runAdminTask,
+  SERVICES_SAID,
+  setAlarmActions,
+  setAsleepState,
+  setServices,
+  stageFrom,
+  type Timing,
+  waitForServices,
+} from "./aws.ts";
+
+/** `hosting busy`'s exit codes (see packages/commons/src/hosting/busy.ts). */
+const IDLE = 0;
+const LAUNCHED_RUNS = 10;
+const ONLY_SIMULATIONS = 11;
+
+export async function sleep(
+  c: Clients,
+  stage: Stage,
+  opts: {
+    yes: boolean;
+    ask: (q: string) => Promise<boolean>;
+    out: (line: string) => void;
+    timing?: Timing;
+  },
+): Promise<number> {
+  const { out, timing = REAL_TIMING } = opts;
+  const name = stage.name;
+  if ((await asleepState(c, stage)) === "asleep") {
+    out(`${name} is asleep already.`);
+    return 0;
+  }
+
+  // What's going. Anything but 0, 10 or 11 is a failure, never taken for idle.
+  let busy: { exitCode: number; lines: string[] };
+  try {
+    busy = await runAdminTask(c, stage, ["hosting", "busy"], timing);
+  } catch (error) {
+    out(`${(error as Error).message} Nothing changed.`);
+    return 1;
+  }
+  if (busy.exitCode === LAUNCHED_RUNS) {
+    for (const line of busy.lines) out(line);
+    out(`${name} has launched runs going. End them or wait for them, then sleep.`);
+    return 1;
+  }
+  if (busy.exitCode === ONLY_SIMULATIONS) {
+    for (const line of busy.lines) out(line);
+    const question =
+      "Simulations or sweeps are going. They're taken again after a wake. Sleep anyway?";
+    if (!opts.yes && !(await opts.ask(question))) {
+      out("Nothing changed.");
+      return 1;
+    }
+  } else if (busy.exitCode === IDLE) {
+    // A launched run stopped for a person doesn't hold a sleep, but whoever sleeps should know.
+    for (const line of busy.lines.filter((l) => l.includes("is stopped, waiting for a person."))) {
+      out(line);
+    }
+  } else {
+    for (const line of busy.lines) out(line);
+    out(`\`hosting busy\` exited ${busy.exitCode}, so ${name} may not be idle. Nothing changed.`);
+    return 1;
+  }
+
+  try {
+    out(`Stopping ${SERVICES_SAID}.`);
+    await setServices(c, stage, 0);
+    await waitForServices(c, stage, 0, `${SERVICES_SAID} to stop`, timing);
+    if (alarmNames(stage).length > 0) out("Turning off the alarms' actions.");
+    await setAlarmActions(c, stage, false);
+    await setAsleepState(c, stage, "asleep");
+    out("Stopping the database.");
+    await c.rds.send(new StopDBInstanceCommand({ DBInstanceIdentifier: prefixOf(stage) }));
+  } catch (error) {
+    out((error as Error).message);
+    return 1;
+  }
+  out(`${name} is asleep. Wake it with: pnpm --dir infra wake ${name}`);
+  return 0;
+}
+
+/** Asks a yes or no question on the terminal. */
+async function askTerminal(question: string): Promise<boolean> {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await terminal.question(`${question} (y/n) `);
+    return /^y(es)?$/i.test(answer.trim());
+  } finally {
+    terminal.close();
+  }
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  try {
+    const stage = stageFrom(args.find((arg) => !arg.startsWith("--")));
+    process.exitCode = await sleep(clientsFor(stage), stage, {
+      yes: args.includes("--yes"),
+      ask: askTerminal,
+      out: (line) => console.log(line),
+    });
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exitCode = 1;
+  }
+}

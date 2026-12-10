@@ -1,0 +1,512 @@
+import { describe, expect, it } from "vitest";
+import { STAGES } from "../lib/stages.ts";
+import { asleepState, type Clients, runAdminTask, stageFrom, type Timing } from "./aws.ts";
+import { sleep } from "./sleep.ts";
+import { wake } from "./wake.ts";
+
+const staging = STAGES.staging;
+const production = STAGES.production;
+const SERVICES = ["app", "worker", "runs"];
+const ALARMS = [
+  "commons-production-health",
+  "commons-production-database-storage",
+  "commons-production-database-connections",
+];
+
+type Answer = (input: Record<string, unknown>) => unknown;
+
+/**
+ * Stand-ins for the AWS clients. Each records what it was asked, in order, in `log`, as
+ * `<client> <command>`; `out` lines go in the same log, so what was said can be put among them.
+ * `answers` gives what a command returns, or throws, by its name.
+ */
+function fakeAws(answers: Record<string, Answer>) {
+  const log: string[] = [];
+  const inputs: [string, Record<string, unknown>][] = [];
+  const client = (name: string) => ({
+    send: async (command: { constructor: { name: string }; input: Record<string, unknown> }) => {
+      const what = command.constructor.name.replace(/Command$/, "");
+      log.push(`${name} ${what}`);
+      inputs.push([what, command.input]);
+      const answer = answers[what];
+      if (!answer) throw new Error(`No answer for ${what}`);
+      return answer(command.input);
+    },
+  });
+  const clients = {
+    ecs: client("ecs"),
+    rds: client("rds"),
+    ssm: client("ssm"),
+    logs: client("logs"),
+    cloudwatch: client("cloudwatch"),
+  } as unknown as Clients;
+  const out = (line: string) => log.push(`out: ${line}`);
+  const sent = (what: string) => inputs.filter(([name]) => name === what).map(([, i]) => i);
+  return { clients, log, out, sent };
+}
+
+/** A clock that only moves when the scripts wait, so nothing sleeps. */
+function fakeTime() {
+  let now = 0;
+  const waits: number[] = [];
+  const timing: Timing = {
+    now: () => now,
+    wait: async (ms) => {
+      waits.push(ms);
+      now += ms;
+    },
+  };
+  return { timing, waits };
+}
+
+const notFound = () => {
+  throw Object.assign(new Error("not found"), { name: "ParameterNotFound" });
+};
+
+/** The parameters, kept as the scripts set them. `asleep: undefined` is a missing parameter. */
+function parameters(stage: string, asleep: string | undefined) {
+  const values: Record<string, string | undefined> = {
+    [`/commons-${stage}/asleep`]: asleep,
+    [`/commons-${stage}/admin-task`]: JSON.stringify({
+      subnets: ["subnet-a", "subnet-b"],
+      securityGroups: ["sg-1"],
+    }),
+  };
+  const answers = {
+    GetParameter: (input: Record<string, unknown>) => {
+      const value = values[input.Name as string];
+      return value === undefined ? notFound() : { Parameter: { Value: value } };
+    },
+    PutParameter: (input: Record<string, unknown>) => {
+      values[input.Name as string] = input.Value as string;
+      return {};
+    },
+  };
+  return { values, answers };
+}
+
+const TASK = "arn:aws:ecs:us-east-1:966038456825:task/commons-staging/0123abcd";
+
+/** The admin task: it runs once, stops with `exitCode`, and its log has `lines`. */
+function adminTask(exitCode: number | undefined, lines: string[], stoppedReason?: string) {
+  let asked = 0;
+  return {
+    RunTask: () => ({ tasks: [{ taskArn: TASK }] }),
+    DescribeTasks: () => {
+      asked += 1;
+      return asked < 2
+        ? { tasks: [{ lastStatus: "RUNNING" }] }
+        : { tasks: [{ lastStatus: "STOPPED", stoppedReason, containers: [{ exitCode }] }] };
+    },
+    GetLogEvents: (input: Record<string, unknown>) =>
+      input.nextToken === "f/1"
+        ? { events: [], nextForwardToken: "f/1" }
+        : { events: lines.map((message) => ({ message })), nextForwardToken: "f/1" },
+  };
+}
+
+/** The three services, which reach what they were last told after one more look. */
+function services() {
+  let desired = 1;
+  let looks = 0;
+  return {
+    UpdateService: (input: Record<string, unknown>) => {
+      desired = input.desiredCount as number;
+      looks = 0;
+      return {};
+    },
+    DescribeServices: (input: Record<string, unknown>) => {
+      looks += 1;
+      const running = looks < 2 ? 1 - desired : desired;
+      return {
+        services: (input.services as string[]).map((serviceName) => ({
+          serviceName,
+          desiredCount: desired,
+          runningCount: running,
+          deployments: [{}],
+        })),
+      };
+    },
+  };
+}
+
+/** The database, which goes through `statuses` one look at a time, staying on the last. */
+function database(statuses: string[]) {
+  return {
+    DescribeDBInstances: () => ({
+      DBInstances: [{ DBInstanceStatus: statuses.length > 1 ? statuses.shift() : statuses[0] }],
+    }),
+    StartDBInstance: () => ({}),
+    StopDBInstance: () => ({}),
+  };
+}
+
+const alarms = { DisableAlarmActions: () => ({}), EnableAlarmActions: () => ({}) };
+
+function aStage(
+  stage: string,
+  { asleep = "awake" as string | undefined, busy = adminTask(0, ["Nothing is going."]) } = {},
+) {
+  const params = parameters(stage, asleep);
+  const aws = fakeAws({
+    ...params.answers,
+    ...busy,
+    ...services(),
+    ...database(["stopped", "starting", "available"]),
+    ...alarms,
+  });
+  return { ...aws, params: params.values };
+}
+
+/** What changes something, in order, with what was said. */
+const changes = (log: string[]) =>
+  log.filter(
+    (line) =>
+      !/ (GetParameter|DescribeTasks|GetLogEvents|DescribeServices|DescribeDBInstances)$/.test(
+        line,
+      ),
+  );
+
+describe("asleepState", () => {
+  it("reads the asleep parameter", async () => {
+    for (const state of ["asleep", "waking", "awake"]) {
+      const { clients, sent } = aStage("staging", { asleep: state });
+      await expect(asleepState(clients, staging)).resolves.toBe(state);
+      expect(sent("GetParameter")).toEqual([{ Name: "/commons-staging/asleep" }]);
+    }
+  });
+
+  it("reads a missing parameter as awake, as on a stage's first deploy", async () => {
+    const { clients } = aStage("staging", { asleep: undefined });
+    await expect(asleepState(clients, staging)).resolves.toBe("awake");
+  });
+
+  it("refuses a value it doesn't know", async () => {
+    const { clients } = aStage("staging", { asleep: "dozing" });
+    await expect(asleepState(clients, staging)).rejects.toThrow(
+      '/commons-staging/asleep holds "dozing"',
+    );
+  });
+});
+
+describe("runAdminTask", () => {
+  it("runs the admin task where the parameter says, and gives its exit code and log", async () => {
+    const { clients, sent } = aStage("staging", {
+      busy: adminTask(11, ["A simulation (lab-1, job-1) is running."]),
+    });
+    const { timing, waits } = fakeTime();
+    await expect(
+      runAdminTask(clients, staging, ["hosting", "busy", "--json"], timing),
+    ).resolves.toEqual({ exitCode: 11, lines: ["A simulation (lab-1, job-1) is running."] });
+    expect(sent("GetParameter")).toEqual([{ Name: "/commons-staging/admin-task" }]);
+    expect(sent("RunTask")).toEqual([
+      {
+        cluster: "commons-staging",
+        taskDefinition: "commons-staging-admin",
+        launchType: "FARGATE",
+        networkConfiguration: {
+          awsvpcConfiguration: {
+            subnets: ["subnet-a", "subnet-b"],
+            securityGroups: ["sg-1"],
+            assignPublicIp: "ENABLED",
+          },
+        },
+        overrides: {
+          containerOverrides: [{ name: "task", command: ["hosting", "busy", "--json"] }],
+        },
+      },
+    ]);
+    expect(sent("DescribeTasks")[0]).toEqual({ cluster: "commons-staging", tasks: [TASK] });
+    expect(sent("GetLogEvents")[0]).toMatchObject({
+      logGroupName: "/commons-staging/admin",
+      logStreamName: "admin/task/0123abcd",
+      startFromHead: true,
+    });
+    expect(waits.every((ms) => ms === 10_000)).toBe(true);
+  });
+
+  it("throws when the task can't be placed", async () => {
+    const { clients } = aStage("staging", {
+      busy: {
+        ...adminTask(0, []),
+        RunTask: () => ({ tasks: [], failures: [{ reason: "RESOURCE:MEMORY" }] }),
+      },
+    });
+    await expect(
+      runAdminTask(clients, staging, ["hosting", "busy"], fakeTime().timing),
+    ).rejects.toThrow("The admin task didn't start: RESOURCE:MEMORY.");
+  });
+
+  it("throws when the task stops with no exit code", async () => {
+    const { clients } = aStage("staging", {
+      busy: adminTask(undefined, [], "CannotPullContainerError"),
+    });
+    await expect(
+      runAdminTask(clients, staging, ["hosting", "busy"], fakeTime().timing),
+    ).rejects.toThrow("The admin task didn't start: CannotPullContainerError.");
+  });
+
+  it("stops waiting after 20 minutes, and says what for", async () => {
+    const { clients } = aStage("staging", {
+      busy: { ...adminTask(0, []), DescribeTasks: () => ({ tasks: [{ lastStatus: "RUNNING" }] }) },
+    });
+    const { timing, waits } = fakeTime();
+    await expect(runAdminTask(clients, staging, ["hosting", "busy"], timing)).rejects.toThrow(
+      "Stopped waiting after 20 minutes for the admin task to finish.",
+    );
+    expect(waits).toHaveLength(120);
+  });
+});
+
+describe("sleep", () => {
+  const go = (yes = false, answer = false) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      options: (out: (line: string) => void) => ({
+        yes,
+        out,
+        ask: async (question: string) => {
+          asked.push(question);
+          return answer;
+        },
+        timing: fakeTime().timing,
+      }),
+    };
+  };
+
+  it("refuses while launched runs are going, and changes nothing", async () => {
+    const lines = [
+      "Launched run alpha (lab-1) is running.",
+      "Launched run beta (lab-2) is stopped, waiting for a person.",
+    ];
+    const { clients, log, out, params } = aStage("staging", { busy: adminTask(10, lines) });
+    await expect(sleep(clients, staging, go().options(out))).resolves.toBe(1);
+    expect(changes(log)).toEqual([
+      "ecs RunTask",
+      `out: ${lines[0]}`,
+      `out: ${lines[1]}`,
+      "out: staging has launched runs going. End them or wait for them, then sleep.",
+    ]);
+    expect(params["/commons-staging/asleep"]).toBe("awake");
+  });
+
+  it("asks before stopping simulations or sweeps, and stops if told not to", async () => {
+    const lines = ["A sweep (lab-1, job-9) is running. It's taken again after a wake or a deploy."];
+    const { clients, log, out } = aStage("staging", { busy: adminTask(11, lines) });
+    const { asked, options } = go(false, false);
+    await expect(sleep(clients, staging, options(out))).resolves.toBe(1);
+    expect(asked).toEqual([
+      "Simulations or sweeps are going. They're taken again after a wake. Sleep anyway?",
+    ]);
+    expect(changes(log)).toEqual(["ecs RunTask", `out: ${lines[0]}`, "out: Nothing changed."]);
+  });
+
+  it("goes on when told to", async () => {
+    const { clients, log, out } = aStage("staging", { busy: adminTask(11, []) });
+    const { asked, options } = go(false, true);
+    await expect(sleep(clients, staging, options(out))).resolves.toBe(0);
+    expect(asked).toHaveLength(1);
+    expect(log).toContain("rds StopDBInstance");
+  });
+
+  it("goes on without asking with --yes", async () => {
+    const { clients, log, out } = aStage("staging", { busy: adminTask(11, []) });
+    const { asked, options } = go(true);
+    await expect(sleep(clients, staging, options(out))).resolves.toBe(0);
+    expect(asked).toEqual([]);
+    expect(log).toContain("rds StopDBInstance");
+  });
+
+  it("stops the services, then the alarms, the parameter and the database, in that order", async () => {
+    const stopped = "Launched run beta (lab-2) is stopped, waiting for a person.";
+    const { clients, log, out, sent, params } = aStage("production", {
+      busy: adminTask(0, [stopped]),
+    });
+    await expect(sleep(clients, production, go().options(out))).resolves.toBe(0);
+    expect(changes(log)).toEqual([
+      "ecs RunTask",
+      `out: ${stopped}`,
+      "out: Stopping the app, the worker and the runs worker.",
+      "ecs UpdateService",
+      "ecs UpdateService",
+      "ecs UpdateService",
+      "out: Turning off the alarms' actions.",
+      "cloudwatch DisableAlarmActions",
+      "ssm PutParameter",
+      "out: Stopping the database.",
+      "rds StopDBInstance",
+      "out: production is asleep. Wake it with: pnpm --dir infra wake production",
+    ]);
+    // It waited for the services to stop before going on.
+    const lastLook = log.lastIndexOf("ecs DescribeServices");
+    expect(lastLook).toBeGreaterThan(log.lastIndexOf("ecs UpdateService"));
+    expect(lastLook).toBeLessThan(log.indexOf("cloudwatch DisableAlarmActions"));
+    expect(sent("UpdateService")).toEqual(
+      SERVICES.map((name) => ({
+        cluster: "commons-production",
+        service: `commons-production-${name}`,
+        desiredCount: 0,
+      })),
+    );
+    expect(sent("DescribeServices")[0]).toEqual({
+      cluster: "commons-production",
+      services: SERVICES.map((name) => `commons-production-${name}`),
+    });
+    expect(sent("DisableAlarmActions")).toEqual([{ AlarmNames: ALARMS }]);
+    expect(params["/commons-production/asleep"]).toBe("asleep");
+    expect(sent("StopDBInstance")).toEqual([{ DBInstanceIdentifier: "commons-production" }]);
+  });
+
+  it("leaves out the alarms on staging, which has none", async () => {
+    const { clients, log, out } = aStage("staging");
+    await expect(sleep(clients, staging, go().options(out))).resolves.toBe(0);
+    expect(log.some((line) => line.startsWith("cloudwatch"))).toBe(false);
+    expect(log).toContain("rds StopDBInstance");
+  });
+
+  it("stops with the error, changing nothing, when busy exits with another code", async () => {
+    const { clients, log, out } = aStage("staging", {
+      busy: adminTask(3, ["Couldn't reach the database."]),
+    });
+    await expect(sleep(clients, staging, go(true).options(out))).resolves.toBe(1);
+    expect(changes(log)).toEqual([
+      "ecs RunTask",
+      "out: Couldn't reach the database.",
+      "out: `hosting busy` exited 3, so staging may not be idle. Nothing changed.",
+    ]);
+  });
+
+  it("stops with the error, changing nothing, when busy doesn't start", async () => {
+    const { clients, log, out } = aStage("staging", {
+      busy: { ...adminTask(0, []), RunTask: () => ({ tasks: [], failures: [{ reason: "nope" }] }) },
+    });
+    await expect(sleep(clients, staging, go(true).options(out))).resolves.toBe(1);
+    expect(changes(log)).toEqual([
+      "ecs RunTask",
+      "out: The admin task didn't start: nope. Nothing changed.",
+    ]);
+  });
+
+  it("does nothing on a stage that's asleep already, and says so", async () => {
+    const { clients, log, out } = aStage("staging", { asleep: "asleep" });
+    await expect(sleep(clients, staging, go(true).options(out))).resolves.toBe(0);
+    expect(log).toEqual(["ssm GetParameter", "out: staging is asleep already."]);
+  });
+
+  it("stops with a line naming what it waited for, if the services don't stop", async () => {
+    const { clients, log, out } = fakeAws({
+      ...parameters("staging", "awake").answers,
+      ...adminTask(0, []),
+      ...services(),
+      DescribeServices: () => ({
+        services: SERVICES.map((n) => ({ serviceName: n, desiredCount: 0, runningCount: 1 })),
+      }),
+      ...database(["available"]),
+    });
+    await expect(sleep(clients, staging, go().options(out))).resolves.toBe(1);
+    expect(log.at(-1)).toBe(
+      "out: Stopped waiting after 20 minutes for the app, the worker and the runs worker to stop.",
+    );
+    expect(log).not.toContain("rds StopDBInstance");
+  });
+});
+
+describe("wake", () => {
+  it("sets waking, starts the database, then the services, the alarms, and sets awake", async () => {
+    const { clients, log, out, sent, params } = aStage("production", { asleep: "asleep" });
+    await expect(wake(clients, production, out, fakeTime().timing)).resolves.toBe(0);
+    expect(changes(log)).toEqual([
+      "ssm PutParameter",
+      "out: Starting the database. This takes a few minutes.",
+      "rds StartDBInstance",
+      "out: Starting the app, the worker and the runs worker.",
+      "ecs UpdateService",
+      "ecs UpdateService",
+      "ecs UpdateService",
+      "out: Turning on the alarms' actions.",
+      "cloudwatch EnableAlarmActions",
+      "ssm PutParameter",
+      "out: production is awake.",
+    ]);
+    expect(sent("PutParameter")).toEqual([
+      { Name: "/commons-production/asleep", Value: "waking", Type: "String", Overwrite: true },
+      { Name: "/commons-production/asleep", Value: "awake", Type: "String", Overwrite: true },
+    ]);
+    expect(params["/commons-production/asleep"]).toBe("awake");
+    expect(sent("StartDBInstance")).toEqual([{ DBInstanceIdentifier: "commons-production" }]);
+    // It waited until the database was available before starting the services.
+    const looks = log.filter((line) => line === "rds DescribeDBInstances");
+    expect(looks).toHaveLength(3);
+    expect(log.lastIndexOf("rds DescribeDBInstances")).toBeLessThan(
+      log.indexOf("ecs UpdateService"),
+    );
+    // And until the services were stable before the alarms.
+    expect(log.lastIndexOf("ecs DescribeServices")).toBeLessThan(
+      log.indexOf("cloudwatch EnableAlarmActions"),
+    );
+    expect(sent("UpdateService").map((each) => each.desiredCount)).toEqual([1, 1, 1]);
+    expect(sent("EnableAlarmActions")).toEqual([{ AlarmNames: ALARMS }]);
+  });
+
+  it("leaves out the alarms on staging", async () => {
+    const { clients, log, out } = aStage("staging", { asleep: "asleep" });
+    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(0);
+    expect(log.some((line) => line.startsWith("cloudwatch"))).toBe(false);
+    expect(log.at(-1)).toBe("out: staging is awake.");
+  });
+
+  it("finishes a wake that stopped part way, without starting a database that's running", async () => {
+    const { clients, log, out } = fakeAws({
+      ...parameters("staging", "waking").answers,
+      ...services(),
+      ...database(["available"]),
+    });
+    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(0);
+    expect(log).not.toContain("rds StartDBInstance");
+    expect(log.at(-1)).toBe("out: staging is awake.");
+  });
+
+  it("waits for a database that's still stopping before starting it", async () => {
+    const { clients, log, out } = fakeAws({
+      ...parameters("staging", "asleep").answers,
+      ...services(),
+      ...database(["stopping", "stopped", "starting", "available"]),
+    });
+    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(0);
+    const starts = log.indexOf("rds StartDBInstance");
+    expect(log.slice(0, starts).filter((l) => l === "rds DescribeDBInstances")).toHaveLength(2);
+  });
+
+  it("does nothing on a stage that's awake already, and says so", async () => {
+    const { clients, log, out } = aStage("staging", { asleep: "awake" });
+    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(0);
+    expect(log).toEqual(["ssm GetParameter", "out: staging is awake already."]);
+  });
+
+  it("stops with a line naming what it waited for, and stays waking", async () => {
+    const params = parameters("staging", "asleep");
+    const { clients, log, out } = fakeAws({
+      ...params.answers,
+      ...services(),
+      ...database(["starting"]),
+    });
+    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(1);
+    expect(log.at(-1)).toBe(
+      "out: Stopped waiting after 20 minutes for the database to be available.",
+    );
+    expect(params.values["/commons-staging/asleep"]).toBe("waking");
+    expect(log).not.toContain("ecs UpdateService");
+  });
+});
+
+describe("the command line", () => {
+  it("takes a stage by name", () => {
+    expect(stageFrom("production")).toBe(production);
+  });
+
+  it("refuses a stage it doesn't know", () => {
+    expect(() => stageFrom("prod")).toThrow(`There's no stage called "prod".`);
+    expect(() => stageFrom(undefined)).toThrow("Say which stage");
+  });
+});
