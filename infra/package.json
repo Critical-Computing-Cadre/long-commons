@@ -11,7 +11,8 @@
     "lookup": "cdk synth --quiet",
     "sleep": "node scripts/sleep.ts",
     "wake": "node scripts/wake.ts",
-    "before-deploy": "node scripts/before-deploy.ts"
+    "before-deploy": "node scripts/before-deploy.ts",
+    "checked-deploy": "node scripts/checked-deploy.ts"
   },
   "dependencies": {
     "@aws-sdk/client-cloudformation": "3.1187.0",
