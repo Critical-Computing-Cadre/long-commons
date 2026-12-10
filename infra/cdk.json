@@ -1,0 +1,7 @@
+{
+  "app": "node bin/commons.ts",
+  "requireApproval": "broadening",
+  "output": "cdk.out",
+  "versionReporting": false,
+  "notices": false
+}

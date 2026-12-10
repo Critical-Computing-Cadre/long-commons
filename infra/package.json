@@ -1,0 +1,26 @@
+{
+  "name": "@long-commons/infra",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "synth": "cdk synth --quiet --no-lookups",
+    "diff": "cdk diff --no-lookups",
+    "deploy": "cdk deploy --no-lookups",
+    "lookup": "cdk synth --quiet",
+    "sleep": "node scripts/sleep.ts",
+    "wake": "node scripts/wake.ts",
+    "before-deploy": "node scripts/before-deploy.ts"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "aws-cdk": "2.1149.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}
