@@ -237,6 +237,22 @@ describe("runAdminTask", () => {
     ).rejects.toThrow("The admin task didn't start: RESOURCE:MEMORY.");
   });
 
+  it("gives no lines when the task printed nothing, so it has no log stream", async () => {
+    const { clients } = aStage("staging", {
+      busy: {
+        ...adminTask(0, []),
+        GetLogEvents: () => {
+          throw Object.assign(new Error("The specified log stream does not exist."), {
+            name: "ResourceNotFoundException",
+          });
+        },
+      },
+    });
+    await expect(
+      runAdminTask(clients, staging, ["hosting", "busy"], fakeTime().timing),
+    ).resolves.toEqual({ exitCode: 0, lines: [] });
+  });
+
   it("throws when the task stops with no exit code", async () => {
     const { clients } = aStage("staging", {
       busy: adminTask(undefined, [], "CannotPullContainerError"),
@@ -318,7 +334,7 @@ describe("sleep", () => {
     expect(log).toContain("rds StopDBInstance");
   });
 
-  it("stops the services, then the alarms, the parameter and the database, in that order", async () => {
+  it("turns off the alarms, then stops the services, sets asleep and stops the database", async () => {
     const stopped = "Launched run beta (lab-2) is stopped, waiting for a person.";
     const { clients, log, out, sent, params } = aStage("production", {
       busy: adminTask(0, [stopped]),
@@ -327,12 +343,12 @@ describe("sleep", () => {
     expect(changes(log)).toEqual([
       "ecs RunTask",
       `out: ${stopped}`,
+      "out: Turning off the alarms' actions.",
+      "cloudwatch DisableAlarmActions",
       "out: Stopping the app, the worker and the runs worker.",
       "ecs UpdateService",
       "ecs UpdateService",
       "ecs UpdateService",
-      "out: Turning off the alarms' actions.",
-      "cloudwatch DisableAlarmActions",
       "ssm PutParameter",
       "out: Stopping the database.",
       "rds StopDBInstance",
@@ -341,7 +357,7 @@ describe("sleep", () => {
     // It waited for the services to stop before going on.
     const lastLook = log.lastIndexOf("ecs DescribeServices");
     expect(lastLook).toBeGreaterThan(log.lastIndexOf("ecs UpdateService"));
-    expect(lastLook).toBeLessThan(log.indexOf("cloudwatch DisableAlarmActions"));
+    expect(lastLook).toBeLessThan(log.indexOf("ssm PutParameter"));
     expect(sent("UpdateService")).toEqual(
       SERVICES.map((name) => ({
         cluster: "commons-production",
@@ -391,7 +407,57 @@ describe("sleep", () => {
   it("does nothing on a stage that's asleep already, and says so", async () => {
     const { clients, log, out } = aStage("staging", { asleep: "asleep" });
     await expect(sleep(clients, staging, go(true).options(out))).resolves.toBe(0);
-    expect(log).toEqual(["ssm GetParameter", "out: staging is asleep already."]);
+    expect(log).toEqual([
+      "ssm GetParameter",
+      "rds DescribeDBInstances",
+      "out: staging is asleep already.",
+    ]);
+  });
+
+  it("finishes a sleep whose database didn't stop, when run again", async () => {
+    let stops = 0;
+    const params = parameters("staging", "awake");
+    const { clients, log, out, sent } = fakeAws({
+      ...params.answers,
+      ...adminTask(0, []),
+      ...services(),
+      ...database(["available"]),
+      StopDBInstance: () => {
+        stops += 1;
+        if (stops === 1) {
+          throw Object.assign(new Error("Instance is backing up."), {
+            name: "InvalidDBInstanceStateFault",
+          });
+        }
+        return {};
+      },
+    });
+    await expect(sleep(clients, staging, go().options(out))).resolves.toBe(1);
+    expect(log.slice(-2)).toEqual([
+      "out: Instance is backing up.",
+      "out: staging is part way asleep. Run sleep again to finish.",
+    ]);
+    expect(params.values["/commons-staging/asleep"]).toBe("asleep");
+
+    log.length = 0;
+    await expect(sleep(clients, staging, go().options(out))).resolves.toBe(0);
+    expect(changes(log)).toEqual([
+      "out: staging is asleep, but its database is available.",
+      "out: Stopping the database.",
+      "rds StopDBInstance",
+      "out: staging is asleep. Wake it with: pnpm --dir infra wake staging",
+    ]);
+    expect(sent("StopDBInstance")).toHaveLength(2);
+  });
+
+  it("waits for an asleep stage's starting database before stopping it", async () => {
+    const { clients, log, out } = fakeAws({
+      ...parameters("staging", "asleep").answers,
+      ...database(["starting", "starting", "available"]),
+    });
+    await expect(sleep(clients, staging, go().options(out))).resolves.toBe(0);
+    expect(log.filter((l) => l === "rds DescribeDBInstances")).toHaveLength(3);
+    expect(log.indexOf("rds StopDBInstance")).toBe(log.lastIndexOf("rds DescribeDBInstances") + 2);
   });
 
   it("stops with a line naming what it waited for, if the services don't stop", async () => {
@@ -405,9 +471,10 @@ describe("sleep", () => {
       ...database(["available"]),
     });
     await expect(sleep(clients, staging, go().options(out))).resolves.toBe(1);
-    expect(log.at(-1)).toBe(
+    expect(log.slice(-2)).toEqual([
       "out: Stopped waiting after 20 minutes for the app, the worker and the runs worker to stop.",
-    );
+      "out: staging is part way asleep. Run sleep again to finish.",
+    ]);
     expect(log).not.toContain("rds StopDBInstance");
   });
 });
@@ -492,9 +559,10 @@ describe("wake", () => {
       ...database(["starting"]),
     });
     await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(1);
-    expect(log.at(-1)).toBe(
+    expect(log.slice(-2)).toEqual([
       "out: Stopped waiting after 20 minutes for the database to be available.",
-    );
+      "out: staging is part way awake. Run wake again to finish.",
+    ]);
     expect(params.values["/commons-staging/asleep"]).toBe("waking");
     expect(log).not.toContain("ecs UpdateService");
   });

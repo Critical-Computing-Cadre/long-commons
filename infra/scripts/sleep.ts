@@ -1,7 +1,7 @@
 // `pnpm --dir infra sleep <stage> [--yes]`: stops a stage's services and database, so it costs
 // little. It never sleeps a stage with launched runs going: people are in those worlds.
 import { createInterface } from "node:readline/promises";
-import { StopDBInstanceCommand } from "@aws-sdk/client-rds";
+import { DescribeDBInstancesCommand, StopDBInstanceCommand } from "@aws-sdk/client-rds";
 import type { Stage } from "../lib/stages.ts";
 import {
   alarmNames,
@@ -17,6 +17,7 @@ import {
   setServices,
   stageFrom,
   type Timing,
+  waitFor,
   waitForServices,
 } from "./aws.ts";
 
@@ -38,6 +39,18 @@ export async function sleep(
   const { out, timing = REAL_TIMING } = opts;
   const name = stage.name;
   if ((await asleepState(c, stage)) === "asleep") {
+    // A sleep that failed at the last step leaves the database running, and the function that
+    // stops it again only acts when it starts. So an asleep stage's database is checked here.
+    try {
+      if (await stopRunningDatabase(c, stage, out, timing)) {
+        out(`${name} is asleep. Wake it with: pnpm --dir infra wake ${name}`);
+        return 0;
+      }
+    } catch (error) {
+      out((error as Error).message);
+      out(`${name} is part way asleep. Run sleep again to finish.`);
+      return 1;
+    }
     out(`${name} is asleep already.`);
     return 0;
   }
@@ -75,20 +88,51 @@ export async function sleep(
   }
 
   try {
+    // The alarms first, so the services stopping doesn't page anyone.
+    if (alarmNames(stage).length > 0) out("Turning off the alarms' actions.");
+    await setAlarmActions(c, stage, false);
     out(`Stopping ${SERVICES_SAID}.`);
     await setServices(c, stage, 0);
     await waitForServices(c, stage, 0, `${SERVICES_SAID} to stop`, timing);
-    if (alarmNames(stage).length > 0) out("Turning off the alarms' actions.");
-    await setAlarmActions(c, stage, false);
     await setAsleepState(c, stage, "asleep");
     out("Stopping the database.");
     await c.rds.send(new StopDBInstanceCommand({ DBInstanceIdentifier: prefixOf(stage) }));
   } catch (error) {
     out((error as Error).message);
+    out(`${name} is part way asleep. Run sleep again to finish.`);
     return 1;
   }
   out(`${name} is asleep. Wake it with: pnpm --dir infra wake ${name}`);
   return 0;
+}
+
+/**
+ * Stops an asleep stage's database if it's running, or starting (waiting until it can be stopped).
+ * Says whether it stopped it.
+ */
+async function stopRunningDatabase(
+  c: Clients,
+  stage: Stage,
+  out: (line: string) => void,
+  timing: Timing,
+): Promise<boolean> {
+  const DBInstanceIdentifier = prefixOf(stage);
+  const status = async () =>
+    (await c.rds.send(new DescribeDBInstancesCommand({ DBInstanceIdentifier }))).DBInstances?.[0]
+      ?.DBInstanceStatus;
+  const now = await status();
+  if (now !== "available" && now !== "starting") return false;
+  out(`${stage.name} is asleep, but its database is ${now}.`);
+  if (now === "starting") {
+    await waitFor(
+      "the database to be available, to stop it",
+      async () => ((await status()) === "available" ? true : undefined),
+      timing,
+    );
+  }
+  out("Stopping the database.");
+  await c.rds.send(new StopDBInstanceCommand({ DBInstanceIdentifier }));
+  return true;
 }
 
 /** Asks a yes or no question on the terminal. */

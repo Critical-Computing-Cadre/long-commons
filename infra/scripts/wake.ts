@@ -43,6 +43,7 @@ export async function wake(
   } catch (error) {
     // The stage stays `waking`, so running wake again picks up from here.
     out((error as Error).message);
+    out(`${name} is part way awake. Run wake again to finish.`);
     return 1;
   }
   out(`${name} is awake.`);

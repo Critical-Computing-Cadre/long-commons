@@ -5,7 +5,11 @@ import {
   DisableAlarmActionsCommand,
   EnableAlarmActionsCommand,
 } from "@aws-sdk/client-cloudwatch";
-import { CloudWatchLogsClient, GetLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
+import {
+  CloudWatchLogsClient,
+  GetLogEventsCommand,
+  type GetLogEventsCommandOutput,
+} from "@aws-sdk/client-cloudwatch-logs";
 import {
   DescribeServicesCommand,
   DescribeTasksCommand,
@@ -234,14 +238,21 @@ export async function runAdminTask(
   const lines: string[] = [];
   let nextToken: string | undefined;
   for (;;) {
-    const page = await c.logs.send(
-      new GetLogEventsCommand({
-        logGroupName: `/${prefix}/admin`,
-        logStreamName: `admin/task/${task.split("/").at(-1)}`,
-        startFromHead: true,
-        ...(nextToken ? { nextToken } : {}),
-      }),
-    );
+    let page: GetLogEventsCommandOutput;
+    try {
+      page = await c.logs.send(
+        new GetLogEventsCommand({
+          logGroupName: `/${prefix}/admin`,
+          logStreamName: `admin/task/${task.split("/").at(-1)}`,
+          startFromHead: true,
+          ...(nextToken ? { nextToken } : {}),
+        }),
+      );
+    } catch (error) {
+      // The task printed nothing, so there's no stream.
+      if ((error as Error).name === "ResourceNotFoundException") break;
+      throw error;
+    }
     lines.push(...(page.events ?? []).map((e) => e.message ?? ""));
     if (!page.nextForwardToken || page.nextForwardToken === nextToken) break;
     nextToken = page.nextForwardToken;
