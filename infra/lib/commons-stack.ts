@@ -1,13 +1,29 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { CustomResource, Duration, RemovalPolicy, Stack, type StackProps, Tags } from "aws-cdk-lib";
+import {
+  CfnOutput,
+  CustomResource,
+  Duration,
+  RemovalPolicy,
+  Stack,
+  type StackProps,
+  Tags,
+} from "aws-cdk-lib";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import * as ecs from "aws-cdk-lib/aws-ecs";
+import * as elb from "aws-cdk-lib/aws-elasticloadbalancingv2";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as rds from "aws-cdk-lib/aws-rds";
+import * as route53 from "aws-cdk-lib/aws-route53";
+import * as route53Targets from "aws-cdk-lib/aws-route53-targets";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as deploy from "aws-cdk-lib/aws-s3-deployment";
 import * as secrets from "aws-cdk-lib/aws-secretsmanager";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { IgnoreMode } from "aws-cdk-lib/core";
@@ -26,6 +42,8 @@ const OWNER_LOGIN = "commons_owner";
 const APP_PASSWORD = "COMMONS_APP_PASSWORD";
 const DATABASE_PORT = 5432;
 const ADMIN_PORT = 5190;
+/** CloudFront's origin-facing prefix list, by region: the only addresses the load balancer lets in. */
+const CLOUDFRONT_PREFIX_LISTS: Record<string, string> = { "us-east-1": "pl-3b927c52" };
 /** Where the image's command line is: the Dockerfile's ENTRYPOINT, which the wrapper replaces. */
 const CLI = "packages/commons/src/cli.ts";
 
@@ -142,6 +160,132 @@ export class CommonsStack extends Stack {
       "From the containers and tasks",
     );
 
+    // The load balancer has no public address. CloudFront reaches it from inside the network.
+    const balancerFirewall = new ec2.SecurityGroup(this, "BalancerFirewall", {
+      vpc,
+      description: "The load balancer for the admin app. Only CloudFront gets in.",
+      allowAllOutbound: false,
+    });
+    const prefixList = CLOUDFRONT_PREFIX_LISTS[stage.region];
+    if (!prefixList) {
+      throw new Error(`Add CloudFront's prefix list for ${stage.region} to commons-stack.ts.`);
+    }
+    balancerFirewall.addIngressRule(
+      ec2.Peer.prefixList(prefixList),
+      ec2.Port.tcp(80),
+      "From CloudFront",
+    );
+    const balancer = new elb.ApplicationLoadBalancer(this, "Balancer", {
+      vpc,
+      vpcSubnets: privateSubnets,
+      internetFacing: false,
+      securityGroup: balancerFirewall,
+      dropInvalidHeaderFields: true,
+    });
+
+    // The page CloudFront shows while the app is asleep or restarting. Only CloudFront can read it.
+    const asleepBucket = new s3.Bucket(this, "Asleep", {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      // Only the page is here, and a deploy puts it back.
+      removalPolicy: RemovalPolicy.DESTROY,
+      autoDeleteObjects: true,
+    });
+
+    // With a zone in this account, the stack makes the certificate and the records itself, as
+    // Truman's does.
+    const zone =
+      stage.domains && "hostedZone" in stage.domains
+        ? route53.HostedZone.fromHostedZoneAttributes(this, "Zone", {
+            hostedZoneId: stage.domains.hostedZone.id,
+            zoneName: stage.domains.hostedZone.name,
+          })
+        : null;
+    const certificate = !stage.domains
+      ? null
+      : "certificateArn" in stage.domains
+        ? acm.Certificate.fromCertificateArn(this, "Certificate", stage.domains.certificateArn)
+        : new acm.Certificate(this, "Certificate", {
+            domainName: stage.domains.names[0],
+            subjectAlternativeNames: stage.domains.names.slice(1),
+            validation: acm.CertificateValidation.fromDns(zone as route53.IHostedZone),
+          });
+
+    // CloudFront is the one way in. Nothing the app answers is cached. When the app doesn't answer
+    // (asleep, or a deploy replacing it), people get the asleep page, checked afresh each time.
+    const security = cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS;
+    const asleepPage = {
+      responseHttpStatus: 503,
+      responsePagePath: "/asleep.html",
+      ttl: Duration.seconds(0),
+    };
+    const distribution = new cloudfront.Distribution(this, "Edge", {
+      comment: `The Long Commons ${stage.name}`,
+      priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+      ...(stage.domains && certificate
+        ? {
+            domainNames: stage.domains.names,
+            minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+            certificate,
+          }
+        : {}),
+      defaultBehavior: {
+        origin: origins.VpcOrigin.withApplicationLoadBalancer(balancer, {
+          protocolPolicy: cloudfront.OriginProtocolPolicy.HTTP_ONLY,
+          httpPort: 80,
+          readTimeout: Duration.seconds(60),
+        }),
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+        cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+        originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER,
+        responseHeadersPolicy: security,
+      },
+      additionalBehaviors: {
+        "/asleep.html": {
+          origin: origins.S3BucketOrigin.withOriginAccessControl(asleepBucket),
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          responseHeadersPolicy: security,
+        },
+      },
+      errorResponses: [
+        { httpStatus: 502, ...asleepPage },
+        { httpStatus: 503, ...asleepPage },
+      ],
+    });
+    new deploy.BucketDeployment(this, "AsleepPage", {
+      sources: [
+        deploy.Source.data(
+          "asleep.html",
+          readFileSync(path.join(import.meta.dirname, "asleep.html"), "utf8"),
+        ),
+      ],
+      destinationBucket: asleepBucket,
+      contentType: "text/html; charset=utf-8",
+      cacheControl: [deploy.CacheControl.noCache()],
+    });
+    if (zone && stage.domains) {
+      for (const [index, name] of stage.domains.names.entries()) {
+        const target = route53.RecordTarget.fromAlias(
+          new route53Targets.CloudFrontTarget(distribution),
+        );
+        new route53.ARecord(this, `Address${index + 1}`, { zone, recordName: name, target });
+        new route53.AaaaRecord(this, `Address${index + 1}Ipv6`, {
+          zone,
+          recordName: name,
+          target,
+        });
+      }
+    }
+    // The names the app answers on. CloudFront passes on the viewer's Host, which has no port.
+    const hostNames = [distribution.distributionDomainName, ...(stage.domains?.names ?? [])];
+    new CfnOutput(this, "Address", {
+      value: stage.domains?.names[0] ?? distribution.distributionDomainName,
+      description: "Where the Long Commons is, without https://",
+    });
+
     // The image, built on this computer and sent to AWS by `cdk deploy`. .dockerignore keeps to a
     // list of what's needed, so .env can't get in.
     const image = ecs.ContainerImage.fromAsset(props.imageDirectory, {
@@ -197,7 +341,14 @@ export class CommonsStack extends Stack {
     const appTask = taskDefinition("AppTask", "app", stage.appCpu, stage.appMemoryMb);
     appTask.addContainer("app", {
       ...asApp,
-      command: ["admin", "--listen", "0.0.0.0", "--port", String(ADMIN_PORT)],
+      command: [
+        "admin",
+        "--listen",
+        "0.0.0.0",
+        "--port",
+        String(ADMIN_PORT),
+        ...hostNames.flatMap((name) => ["--allow-host", name]),
+      ],
       environment: { ...settings, ...forRuns },
       secrets: { ...appPasswordSecret, ...secretKeySecret, ...hostKeySecret },
       logging: ecs.LogDrivers.awsLogs({
@@ -290,7 +441,11 @@ export class CommonsStack extends Stack {
       id: string,
       name: string,
       task: ecs.FargateTaskDefinition,
-      deployment: { minHealthyPercent: number; maxHealthyPercent: number },
+      deployment: {
+        minHealthyPercent: number;
+        maxHealthyPercent: number;
+        healthCheckGracePeriod?: Duration;
+      },
     ) =>
       new ecs.FargateService(this, id, {
         serviceName: `${prefix}-${name}`,
@@ -303,11 +458,32 @@ export class CommonsStack extends Stack {
         ...deployment,
         circuitBreaker: { rollback: true },
       });
+    const appService = service("App", "app", appTask, {
+      minHealthyPercent: 100,
+      maxHealthyPercent: 200,
+      // Time to start before the load balancer's checks count.
+      healthCheckGracePeriod: Duration.seconds(60),
+    });
     const services = [
-      service("App", "app", appTask, { minHealthyPercent: 100, maxHealthyPercent: 200 }),
+      appService,
       service("Worker", "worker", workerTask, { minHealthyPercent: 0, maxHealthyPercent: 100 }),
       service("Runs", "runs", runsTask, { minHealthyPercent: 0, maxHealthyPercent: 100 }),
     ];
+
+    // The load balancer sends everything to the app, and lets it into the tasks' firewall on 5190.
+    balancer
+      .addListener("Http", { port: 80, protocol: elb.ApplicationProtocol.HTTP, open: false })
+      .addTargets("App", {
+        port: ADMIN_PORT,
+        protocol: elb.ApplicationProtocol.HTTP,
+        targets: [appService.loadBalancerTarget({ containerName: "app" })],
+        healthCheck: {
+          path: "/api/health",
+          port: String(ADMIN_PORT),
+          interval: Duration.seconds(30),
+        },
+        deregistrationDelay: Duration.seconds(30),
+      });
 
     const subnets = vpc.selectSubnets(publicSubnets).subnetIds;
     // Where sleep and wake run the admin task.

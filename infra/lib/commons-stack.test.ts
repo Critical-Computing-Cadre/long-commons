@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CommonsStack } from "./commons-stack.ts";
 import {
@@ -245,6 +246,8 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
         "0.0.0.0",
         "--port",
         "5190",
+        "--allow-host",
+        { "Fn::GetAtt": [expect.stringMatching(/^Edge/), "DomainName"] },
       ]);
       expect(ofStage("worker").container.Command).toEqual(["worker"]);
       expect(ofStage("runs").container.Command).toEqual(["worker", "--runs"]);
@@ -360,6 +363,168 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
     });
   });
 
+  describe("the load balancer", () => {
+    it("is internal, in the private subnets", () => {
+      const [, balancer] = one(template(), "AWS::ElasticLoadBalancingV2::LoadBalancer");
+      expect(balancer.Properties).toMatchObject({ Scheme: "internal", Subnets: PRIVATE });
+    });
+
+    it("lets in only CloudFront's origin-facing prefix list", () => {
+      const [, balancer] = one(template(), "AWS::ElasticLoadBalancingV2::LoadBalancer");
+      const groups = balancer.Properties.SecurityGroups as { "Fn::GetAtt": [string, string] }[];
+      expect(groups).toHaveLength(1);
+      const groupId = groups[0]!["Fn::GetAtt"][0];
+      const [, group] = resources(template(), "AWS::EC2::SecurityGroup").find(
+        ([id]) => id === groupId,
+      ) as [string, Resource];
+      // Rules can sit on the group or beside it. Either way, there's one.
+      const into = [
+        ...((group.Properties.SecurityGroupIngress as Loose[] | undefined) ?? []),
+        ...resources(template(), "AWS::EC2::SecurityGroupIngress")
+          .map(([, rule]) => rule.Properties)
+          .filter((rule) => rule.GroupId["Fn::GetAtt"]?.[0] === groupId),
+      ];
+      expect(into).toEqual([
+        expect.objectContaining({
+          IpProtocol: "tcp",
+          FromPort: 80,
+          ToPort: 80,
+          SourcePrefixListId: "pl-3b927c52",
+        }),
+      ]);
+    });
+
+    it("sends the app's traffic to 5190, and checks /api/health there", () => {
+      const [, targets] = one(template(), "AWS::ElasticLoadBalancingV2::TargetGroup");
+      expect(targets.Properties).toMatchObject({
+        Port: 5190,
+        Protocol: "HTTP",
+        TargetType: "ip",
+        HealthCheckPath: "/api/health",
+        HealthCheckPort: "5190",
+      });
+      const app = services(template())[`${prefix}-app`];
+      expect(app?.Properties.LoadBalancers).toEqual([
+        expect.objectContaining({ ContainerName: "app", ContainerPort: 5190 }),
+      ]);
+    });
+  });
+
+  describe("CloudFront", () => {
+    const distribution = () => one(template(), "AWS::CloudFront::Distribution")[1];
+    const config = () => distribution().Properties.DistributionConfig;
+    const originOf = (id: string) =>
+      (config().Origins as { Id: string; [key: string]: unknown }[]).find(
+        (origin) => origin.Id === id,
+      );
+
+    it("reaches the load balancer through a VPC origin, with nothing cached", () => {
+      const [vpcOriginId, vpcOrigin] = one(template(), "AWS::CloudFront::VpcOrigin");
+      expect(vpcOrigin.Properties.VpcOriginEndpointConfig).toMatchObject({
+        Arn: { Ref: expect.stringMatching(/^Balancer/) },
+        OriginProtocolPolicy: "http-only",
+        HTTPPort: 80,
+      });
+      const behaviour = config().DefaultCacheBehavior;
+      expect(originOf(behaviour.TargetOriginId)?.VpcOriginConfig).toMatchObject({
+        VpcOriginId: { "Fn::GetAtt": [vpcOriginId, "Id"] },
+      });
+      expect(behaviour).toMatchObject({
+        CachePolicyId: cloudfront.CachePolicy.CACHING_DISABLED.cachePolicyId,
+        OriginRequestPolicyId: cloudfront.OriginRequestPolicy.ALL_VIEWER.originRequestPolicyId,
+        ViewerProtocolPolicy: "redirect-to-https",
+      });
+      expect([...behaviour.AllowedMethods].sort()).toEqual(
+        ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"].sort(),
+      );
+    });
+
+    it("uses PriceClass_100 and AWS's security headers, which have HSTS", () => {
+      expect(config().PriceClass).toBe("PriceClass_100");
+      expect(config().DefaultCacheBehavior.ResponseHeadersPolicyId).toBe(
+        cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS.responseHeadersPolicyId,
+      );
+    });
+
+    it("answers 502 and 503 with the asleep page, as 503, and doesn't cache it", () => {
+      expect(config().CustomErrorResponses).toEqual([
+        {
+          ErrorCode: 502,
+          ResponseCode: 503,
+          ResponsePagePath: "/asleep.html",
+          ErrorCachingMinTTL: 0,
+        },
+        {
+          ErrorCode: 503,
+          ResponseCode: 503,
+          ResponsePagePath: "/asleep.html",
+          ErrorCachingMinTTL: 0,
+        },
+      ]);
+    });
+
+    it("serves /asleep.html from a private bucket, through origin access control", () => {
+      const behaviours = config().CacheBehaviors as { PathPattern: string; [k: string]: Loose }[];
+      expect(behaviours.map(({ PathPattern }) => PathPattern)).toEqual(["/asleep.html"]);
+      const asleep = behaviours[0]!;
+      expect(asleep.ViewerProtocolPolicy).toBe("redirect-to-https");
+      const origin = originOf(asleep.TargetOriginId) as Record<string, Loose>;
+      expect(origin.OriginAccessControlId).toEqual({
+        "Fn::GetAtt": [expect.stringMatching(/OriginAccessControl/), "Id"],
+      });
+      // Origin access control, not the old origin access identity.
+      expect(origin.S3OriginConfig).toEqual({ OriginAccessIdentity: "" });
+      expect(resources(template(), "AWS::CloudFront::CloudFrontOriginAccessIdentity")).toEqual([]);
+
+      const [bucketId, bucket] = one(template(), "AWS::S3::Bucket");
+      expect(JSON.stringify(origin.DomainName)).toContain(bucketId);
+      expect(bucket.Properties.PublicAccessBlockConfiguration).toEqual({
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      });
+      expect(bucket.Properties.WebsiteConfiguration).toBeUndefined();
+      // Only CloudFront, this distribution, may read it.
+      const [, policy] = one(template(), "AWS::S3::BucketPolicy");
+      const reads = (
+        policy.Properties.PolicyDocument.Statement as {
+          Action: string | string[];
+          Effect: string;
+          Principal: unknown;
+          Condition?: unknown;
+        }[]
+      ).filter(
+        ({ Effect, Action }) => Effect === "Allow" && [Action].flat().includes("s3:GetObject"),
+      );
+      expect(reads).toEqual([
+        expect.objectContaining({
+          Principal: { Service: "cloudfront.amazonaws.com" },
+          Condition: {
+            StringEquals: {
+              "AWS:SourceArn": expect.anything(),
+            },
+          },
+        }),
+      ]);
+    });
+
+    it("puts the asleep page in the bucket", () => {
+      const [, put] = one(template(), "Custom::CDKBucketDeployment");
+      expect(JSON.stringify(put.Properties.DestinationBucketName)).toContain(
+        one(template(), "AWS::S3::Bucket")[0],
+      );
+    });
+
+    it("lets the app answer on the distribution's address, and says what it is", () => {
+      expect(template().findOutputs("Address").Address?.Value).toEqual({
+        "Fn::GetAtt": [expect.stringMatching(/^Edge/), "DomainName"],
+      });
+      expect(resources(template(), "AWS::CertificateManager::Certificate")).toEqual([]);
+      expect(resources(template(), "AWS::Route53::RecordSet")).toEqual([]);
+    });
+  });
+
   it("tags everything that can be tagged project: long-commons", () => {
     const all = template().toJSON().Resources as Record<string, Resource & { Type: string }>;
     const tagged = Object.values(all).filter(({ Properties }) => Properties?.Tags);
@@ -438,5 +603,107 @@ describe("what differs between the stages", () => {
     for (const { container } of Object.values(tasks(templates.staging))) {
       expect(Object.keys(settings(container))).not.toContain("COMMONS_TRUMAN_URL");
     }
+  });
+});
+
+describe("the asleep page", () => {
+  const read = () => readFileSync(path.join(import.meta.dirname, "asleep.html"), "utf8");
+
+  it("says the Long Commons is asleep, and who can wake it", () => {
+    const text = read()
+      .replace(/<head>[\s\S]*<\/head>/, "")
+      .replace(/<[^>]+>/g, "\n")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    expect(text).toEqual([
+      "The Long Commons is asleep or restarting.",
+      "If it isn't back in a few minutes, ask the operator to wake it.",
+    ]);
+  });
+
+  it("loads nothing else", () => {
+    const page = read();
+    expect(page).not.toMatch(/\b(src|href|srcset|action)\s*=/i);
+    expect(page).not.toMatch(/@import|url\(|<script|<link|<img|<iframe/i);
+  });
+});
+
+describe("a stage with its own domains", () => {
+  /** Made up: no real stage has domains yet. */
+  const withZone: Stage = {
+    ...staging,
+    domains: {
+      names: ["commons.example.org", "www.commons.example.org"],
+      hostedZone: { id: "Z0000000000EXAMPLE", name: "commons.example.org" },
+    },
+  };
+  const withCertificate: Stage = {
+    ...staging,
+    domains: {
+      names: ["commons.example.org"],
+      certificateArn: "arn:aws:acm:us-east-1:966038456825:certificate/made-up",
+    },
+  };
+  let zoned: Template;
+  let certified: Template;
+  beforeAll(() => {
+    zoned = build(withZone);
+    certified = build(withCertificate);
+  });
+
+  it("lets the app answer on each name, as well as the distribution's", () => {
+    const command = tasks(zoned)["commons-staging-app"]?.container.Command;
+    expect(command?.slice(5)).toEqual([
+      "--allow-host",
+      { "Fn::GetAtt": [expect.stringMatching(/^Edge/), "DomainName"] },
+      "--allow-host",
+      "commons.example.org",
+      "--allow-host",
+      "www.commons.example.org",
+    ]);
+  });
+
+  it("gives the first name as the address", () => {
+    expect(zoned.findOutputs("Address").Address?.Value).toBe("commons.example.org");
+    expect(certified.findOutputs("Address").Address?.Value).toBe("commons.example.org");
+  });
+
+  it("with a zone, makes the certificate and an alias record for each name", () => {
+    zoned.hasResourceProperties("AWS::CertificateManager::Certificate", {
+      DomainName: "commons.example.org",
+      SubjectAlternativeNames: ["www.commons.example.org"],
+      ValidationMethod: "DNS",
+    });
+    const config = one(zoned, "AWS::CloudFront::Distribution")[1].Properties.DistributionConfig;
+    expect(config.Aliases).toEqual(["commons.example.org", "www.commons.example.org"]);
+    expect(config.ViewerCertificate).toMatchObject({
+      AcmCertificateArn: { Ref: expect.stringMatching(/^Certificate/) },
+      MinimumProtocolVersion: "TLSv1.2_2021",
+      SslSupportMethod: "sni-only",
+    });
+    const records = resources(zoned, "AWS::Route53::RecordSet").map(([, record]) => [
+      record.Properties.Name,
+      record.Properties.Type,
+      record.Properties.HostedZoneId,
+      JSON.stringify(record.Properties.AliasTarget.DNSName),
+    ]);
+    expect(records.map(([name, type, zone]) => [name, type, zone]).sort()).toEqual([
+      ["commons.example.org.", "A", "Z0000000000EXAMPLE"],
+      ["commons.example.org.", "AAAA", "Z0000000000EXAMPLE"],
+      ["www.commons.example.org.", "A", "Z0000000000EXAMPLE"],
+      ["www.commons.example.org.", "AAAA", "Z0000000000EXAMPLE"],
+    ]);
+    for (const [, , , target] of records) expect(target).toMatch(/Edge[A-Z0-9]+.*DomainName/);
+  });
+
+  it("with a certificate made by hand, uses it and makes no records", () => {
+    expect(resources(certified, "AWS::CertificateManager::Certificate")).toEqual([]);
+    expect(resources(certified, "AWS::Route53::RecordSet")).toEqual([]);
+    const config = one(certified, "AWS::CloudFront::Distribution")[1].Properties.DistributionConfig;
+    expect(config.Aliases).toEqual(["commons.example.org"]);
+    expect(config.ViewerCertificate.AcmCertificateArn).toBe(
+      "arn:aws:acm:us-east-1:966038456825:certificate/made-up",
+    );
   });
 });
