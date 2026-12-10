@@ -1,7 +1,9 @@
 // What sleep, wake and a deploy share: the AWS clients, the stage's state, polling, and running the
 // admin task. Everything takes its clients as an argument, so tests can hand in stand-ins.
+import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";
 import {
   CloudWatchClient,
+  DescribeAlarmsCommand,
   DisableAlarmActionsCommand,
   EnableAlarmActionsCommand,
 } from "@aws-sdk/client-cloudwatch";
@@ -27,6 +29,7 @@ export type Clients = {
   ssm: SSMClient;
   logs: CloudWatchLogsClient;
   cloudwatch: CloudWatchClient;
+  cloudformation: CloudFormationClient;
 };
 
 /** Clients for the stage's region, using the person's own AWS login. */
@@ -38,6 +41,7 @@ export function clientsFor(stage: Stage): Clients {
     ssm: new SSMClient({ region }),
     logs: new CloudWatchLogsClient({ region }),
     cloudwatch: new CloudWatchClient({ region }),
+    cloudformation: new CloudFormationClient({ region }),
   };
 }
 
@@ -181,6 +185,46 @@ export async function waitForServices(
     },
     timing,
   );
+}
+
+/** Each service's desired count, by its short name. */
+export async function servicesDesired(c: Clients, stage: Stage): Promise<Record<Service, number>> {
+  const found = await c.ecs.send(
+    new DescribeServicesCommand({
+      cluster: prefixOf(stage),
+      services: SERVICES.map((name) => `${prefixOf(stage)}-${name}`),
+    }),
+  );
+  if (found.failures?.length) {
+    throw new Error(
+      `ECS couldn't find ${found.failures.map((f) => f.arn ?? f.reason).join(", ")}.`,
+    );
+  }
+  const counts = {} as Record<Service, number>;
+  for (const name of SERVICES) {
+    const service = found.services?.find((s) => s.serviceName === `${prefixOf(stage)}-${name}`);
+    counts[name] = service?.desiredCount ?? 0;
+  }
+  return counts;
+}
+
+/** Whether every one of the stage's alarms has its actions on. True on staging, which has none. */
+export async function alarmActionsOn(c: Clients, stage: Stage): Promise<boolean> {
+  const AlarmNames = alarmNames(stage);
+  if (AlarmNames.length === 0) return true;
+  const found = await c.cloudwatch.send(new DescribeAlarmsCommand({ AlarmNames }));
+  const alarms = found.MetricAlarms ?? [];
+  return alarms.length === AlarmNames.length && alarms.every((a) => a.ActionsEnabled === true);
+}
+
+/** Where the stage is, from its stack's `Address` output, without https://. */
+export async function stackAddress(c: Clients, stage: Stage): Promise<string> {
+  const found = await c.cloudformation.send(
+    new DescribeStacksCommand({ StackName: prefixOf(stage) }),
+  );
+  const address = found.Stacks?.[0]?.Outputs?.find((o) => o.OutputKey === "Address")?.OutputValue;
+  if (!address) throw new Error(`The stack ${prefixOf(stage)} has no Address output.`);
+  return address;
 }
 
 /** Turns the production alarms' actions on or off. Staging has none, so this asks nothing there. */

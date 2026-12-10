@@ -195,6 +195,19 @@ const stack = {
   }),
 };
 
+/**
+ * /api/health, answering each of `statuses` in turn and staying on the last. Each ask goes in
+ * `log` as `get <url>`.
+ */
+function health(log: string[], statuses: (number | "unreachable")[] = [200]) {
+  return async (url: string) => {
+    log.push(`get ${url}`);
+    const status = statuses.length > 1 ? statuses.shift() : statuses[0];
+    if (status === "unreachable") throw new Error("fetch failed");
+    return status ?? 200;
+  };
+}
+
 function aStage(
   stage: string,
   {
@@ -220,7 +233,7 @@ function aStage(
 const changes = (log: string[]) =>
   log.filter(
     (line) =>
-      !/ (GetParameter|DescribeTasks|GetLogEvents|DescribeServices|DescribeDBInstances)$/.test(
+      !/ (GetParameter|DescribeTasks|GetLogEvents|DescribeServices|DescribeDBInstances|DescribeStacks|DescribeAlarms)$/.test(
         line,
       ),
   );
@@ -690,9 +703,11 @@ describe("sleep", () => {
 });
 
 describe("wake", () => {
-  it("sets waking, starts the database, then the services, the alarms, and sets awake", async () => {
+  const HEALTH = `get https://${ADDRESS}/api/health`;
+
+  it("sets waking, starts the database, the services, checks health, the alarms, sets awake", async () => {
     const { clients, log, out, sent, params } = aStage("production", { asleep: "asleep" });
-    await expect(wake(clients, production, out, fakeTime().timing)).resolves.toBe(0);
+    await expect(wake(clients, production, out, fakeTime().timing, health(log))).resolves.toBe(0);
     expect(changes(log)).toEqual([
       "ssm PutParameter",
       "out: Starting the database. This takes a few minutes.",
@@ -701,6 +716,7 @@ describe("wake", () => {
       "ecs UpdateService",
       "ecs UpdateService",
       "ecs UpdateService",
+      HEALTH,
       "out: Turning on the alarms' actions.",
       "cloudwatch EnableAlarmActions",
       "ssm PutParameter",
@@ -718,19 +734,43 @@ describe("wake", () => {
     expect(log.lastIndexOf("rds DescribeDBInstances")).toBeLessThan(
       log.indexOf("ecs UpdateService"),
     );
-    // And until the services were stable before the alarms.
+    // And until the services were stable before asking for the address and its health.
     expect(log.lastIndexOf("ecs DescribeServices")).toBeLessThan(
-      log.indexOf("cloudwatch EnableAlarmActions"),
+      log.indexOf("cloudformation DescribeStacks"),
     );
+    expect(sent("DescribeStacks")).toEqual([{ StackName: "commons-production" }]);
     expect(sent("UpdateService").map((each) => each.desiredCount)).toEqual([1, 1, 1]);
     expect(sent("EnableAlarmActions")).toEqual([{ AlarmNames: ALARMS }]);
   });
 
   it("leaves out the alarms on staging", async () => {
     const { clients, log, out } = aStage("staging", { asleep: "asleep" });
-    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(0);
+    await expect(wake(clients, staging, out, fakeTime().timing, health(log))).resolves.toBe(0);
     expect(log.some((line) => line.startsWith("cloudwatch"))).toBe(false);
     expect(log.at(-1)).toBe("out: staging is awake.");
+  });
+
+  it("asks /api/health every 10 seconds until it answers 200", async () => {
+    const { clients, log, out } = aStage("staging", { asleep: "asleep" });
+    const { timing, waits } = fakeTime();
+    const get = health(log, ["unreachable", 503, 200]);
+    await expect(wake(clients, staging, out, timing, get)).resolves.toBe(0);
+    const asks = log.flatMap((line, i) => (line === HEALTH ? [i] : []));
+    expect(asks).toHaveLength(3);
+    expect(waits.slice(-2)).toEqual([10_000, 10_000]);
+    expect(log.at(-1)).toBe("out: staging is awake.");
+  });
+
+  it("stays waking, and says so, when /api/health never answers 200", async () => {
+    const { clients, log, out, params } = aStage("production", { asleep: "asleep" });
+    const get = health(log, [503]);
+    await expect(wake(clients, production, out, fakeTime().timing, get)).resolves.toBe(1);
+    expect(log.slice(-2)).toEqual([
+      `out: Stopped waiting after 20 minutes for https://${ADDRESS}/api/health to answer.`,
+      "out: production is part way awake. Run wake again to finish.",
+    ]);
+    expect(log).not.toContain("out: production is awake.");
+    expect(params["/commons-production/asleep"]).toBe("waking");
   });
 
   it("finishes a wake that stopped part way, without starting a database that's running", async () => {
@@ -738,8 +778,9 @@ describe("wake", () => {
       ...parameters("staging", "waking").answers,
       ...services(),
       ...database(["available"]),
+      ...stack,
     });
-    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(0);
+    await expect(wake(clients, staging, out, fakeTime().timing, health(log))).resolves.toBe(0);
     expect(log).not.toContain("rds StartDBInstance");
     expect(log.at(-1)).toBe("out: staging is awake.");
   });
@@ -749,16 +790,68 @@ describe("wake", () => {
       ...parameters("staging", "asleep").answers,
       ...services(),
       ...database(["stopping", "stopped", "starting", "available"]),
+      ...stack,
     });
-    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(0);
+    await expect(wake(clients, staging, out, fakeTime().timing, health(log))).resolves.toBe(0);
     const starts = log.indexOf("rds StartDBInstance");
     expect(log.slice(0, starts).filter((l) => l === "rds DescribeDBInstances")).toHaveLength(2);
   });
 
   it("does nothing on a stage that's awake already, and says so", async () => {
     const { clients, log, out } = aStage("staging", { asleep: "awake" });
-    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(0);
-    expect(log).toEqual(["ssm GetParameter", "out: staging is awake already."]);
+    await expect(wake(clients, staging, out, fakeTime().timing, health(log))).resolves.toBe(0);
+    expect(log).toEqual([
+      "ssm GetParameter",
+      "ecs DescribeServices",
+      "out: staging is awake already.",
+    ]);
+  });
+
+  it("looks at production's alarms too before saying it's awake already", async () => {
+    const { clients, log, out, sent } = aStage("production", { asleep: "awake" });
+    await expect(wake(clients, production, out, fakeTime().timing, health(log))).resolves.toBe(0);
+    expect(log).toEqual([
+      "ssm GetParameter",
+      "ecs DescribeServices",
+      "cloudwatch DescribeAlarms",
+      "out: production is awake already.",
+    ]);
+    expect(sent("DescribeAlarms")).toEqual([{ AlarmNames: ALARMS }]);
+  });
+
+  it("finishes waking a stage marked awake whose app a sleep left stopped", async () => {
+    const params = parameters("staging", "awake");
+    const { clients, log, out, sent } = fakeAws({
+      ...params.answers,
+      ...services({ "commons-staging-app": 0 }),
+      ...database(["available"]),
+      ...stack,
+    });
+    await expect(wake(clients, staging, out, fakeTime().timing, health(log))).resolves.toBe(0);
+    expect(changes(log)).toEqual([
+      "out: staging is marked awake, but the app is stopped. Finishing the wake.",
+      "ssm PutParameter",
+      "out: Starting the database. This takes a few minutes.",
+      "out: Starting the app, the worker and the runs worker.",
+      "ecs UpdateService",
+      "ecs UpdateService",
+      "ecs UpdateService",
+      HEALTH,
+      "ssm PutParameter",
+      "out: staging is awake.",
+    ]);
+    expect(sent("UpdateService").map((each) => each.desiredCount)).toEqual([1, 1, 1]);
+    expect(params.values["/commons-staging/asleep"]).toBe("awake");
+  });
+
+  it("finishes waking production when its alarms' actions are off", async () => {
+    const { clients, log, out, sent } = aStage("production", { asleep: "awake", alarmsOn: false });
+    await expect(wake(clients, production, out, fakeTime().timing, health(log))).resolves.toBe(0);
+    expect(log).toContain(
+      "out: production is marked awake, but the alarms' actions are off. Finishing the wake.",
+    );
+    expect(sent("EnableAlarmActions")).toEqual([{ AlarmNames: ALARMS }]);
+    expect(log.at(-1)).toBe("out: production is awake.");
   });
 
   it("stops with a line naming what it waited for, and stays waking", async () => {
@@ -768,7 +861,7 @@ describe("wake", () => {
       ...services(),
       ...database(["starting"]),
     });
-    await expect(wake(clients, staging, out, fakeTime().timing)).resolves.toBe(1);
+    await expect(wake(clients, staging, out, fakeTime().timing, health(log))).resolves.toBe(1);
     expect(log.slice(-2)).toEqual([
       "out: Stopped waiting after 20 minutes for the database to be available.",
       "out: staging is part way awake. Run wake again to finish.",
