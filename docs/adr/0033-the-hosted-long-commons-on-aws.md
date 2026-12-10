@@ -32,20 +32,26 @@ host's keys; and a small default price list for the $5 starter budget. The desig
 - **Truman's VPC, found by its Name tag** `truman3-<stage>/Network`, with `Vpc.fromLookup`. The
   result is committed in `infra/cdk.context.json`, and synth and deploy run with `--no-lookups`, so
   CI asks AWS nothing at synth. CDK gives Truman's VPC that tag from its place in Truman's stack,
-  so Truman needed no change. Truman's VPC has no NAT gateway: the containers sit in its public subnets with public
-  addresses, and the database and load balancer in its private ones.
+  so Truman needed no change. Truman's VPC has no NAT gateway: the containers sit in its public
+  subnets with public addresses, and the database and load balancer in its private ones.
 - **Our own database:** RDS for PostgreSQL 18, `micro` on staging and `small` on production, in
   Truman's private subnets, one zone, encrypted, with 7 and 30 days of backups. Truman's production
   database has no connections to spare, and a shared one would tie each side's load, restores and
   backups to the other's. A test keeps each stage's worst case under its limit: 73 of 74 on staging
   (`maxRuns` 6) and 115 of 176 on production (`maxRuns` 20).
 - **Sleep by hand.** `pnpm --dir infra sleep <stage>` refuses while a launched run is `waiting` or
-  `running`, asks before stopping simulations or sweeps, then sets the services to 0, writes
-  `asleep` to `/commons-<stage>/asleep`, and stops the database. `wake` starts the database, then
-  the services. RDS starts a stopped database after 7 days, so a function on RDS's "started" event
-  stops it again while the parameter says `asleep`. Both ask `commons hosting busy` in the admin
-  task, which exits 0 when nothing is going, 10 for launched runs and 11 for only simulations or
-  sweeps. Any other code is a failure and is never taken for idle.
+  `running`, and asks before stopping simulations or sweeps. That look isn't a lock, so sleep then
+  stops the app, the only way to launch a run, and looks again. If the second look finds a
+  launched run, or can't tell, sleep starts the app again and stops, with nothing else changed:
+  the alarms are only touched after it. Then it turns off production's alarms' actions, sets the
+  worker and the runs worker to 0, writes `asleep` to `/commons-<stage>/asleep`, and stops the
+  database. `wake` starts the database, then the services, waits until
+  `https://<Address>/api/health` answers 200, turns the alarms' actions on, and writes `awake`. A
+  stage marked `awake` with a service stopped or its alarms off is woken the rest of the way. RDS
+  starts a stopped database after 7 days, so a function on RDS's "started" event stops it again
+  while the parameter says `asleep`. Sleep and the deploy check ask `commons hosting busy` in the
+  admin task, which exits 0 when nothing is going, 10 for launched runs and 11 for only
+  simulations or sweeps. Any other code is a failure and is never taken for idle.
 - **While asleep, CloudFront answers 503 with a short page:** the Long Commons is asleep, ask the
   operator to wake it. CloudFront shows that page for every 502 and 503, including the app's own.
   The app answers 503 only when `COMMONS_SECRET_KEY` is missing, which the stack always sets, so in
@@ -80,7 +86,10 @@ host's keys; and a small default price list for the $5 starter budget. The desig
     Simulations and sweeps don't hold a deploy: they're taken again after it (ADR 30).
 
   Skipped and held aren't failures. The job passes and its summary says why nothing was deployed.
-  A person can pass `--even-with-runs`, which the guide warns against.
+  A person can pass `--even-with-runs`, which the guide warns against. A deploy by hand,
+  `pnpm --dir infra checked-deploy <stage>`, runs the same check and deploys only on `deploy`.
+  Neither deploy job runs until the repository variable `COMMONS_DEPLOYS` is `on`, set by hand
+  after the first deploys, so a merge before then doesn't fail for want of a deploy role.
 - **The asleep parameter belongs to the stack,** which makes it `awake`. CloudFormation writes it
   only when the template's value changes, which it never does, and no deploy runs while a stage is
   asleep. So a deploy can't put a sleeping stage's parameter back to `awake`.
@@ -93,11 +102,17 @@ host's keys; and a small default price list for the $5 starter budget. The desig
   price list: every lab there, Dominic's included, uses its own keys.
 - **A budget by tag.** Everything in the stack is tagged `project: long-commons`, and the services
   and one-off tasks pass the tag on to each container they start. Production has a budget of $75 a
-  month that counts only costs with that tag, so Truman's costs in the same account don't count. It alerts at 80% of the forecast and 100% of the actual, to a topic whose email
-  subscribers are added by hand, with the alarms on the app's health from outside and the
-  database's storage and connections. The tag has to be turned on once as a cost allocation tag in
-  billing, or the budget sees nothing. Truman's account-wide budget still sees everything. Staging
-  has no budget and no alarms.
+  month that counts only costs with that tag, so Truman's costs in the same account don't count.
+  It alerts at 80% of the forecast and 100% of the actual, to a topic whose email subscribers are
+  added by hand, with the alarms on the app's health from outside and the database's storage and
+  connections. The connections alarm is 26 under what the database's size allows: 150 of 176 on a
+  `small` one. The tag has to be turned on once as a cost allocation tag in billing, or the budget
+  sees nothing. Truman's account-wide budget still sees everything. Staging has no budget and no
+  alarms.
+- **$75 is less than a month awake,** which the guide estimates at about $119. So the forecast alert
+  ($60) goes off in any month production is awake for more than about half of it. That's on
+  purpose for now. If it's unwanted, raising `monthlyBudget` in `infra/lib/stages.ts` is a one-line
+  change.
 
 ## Alternatives
 
@@ -127,14 +142,18 @@ host's keys; and a small default price list for the $5 starter budget. The desig
 - **Truman's own bootstrap is CDK's default,** whose deploy role has CloudFormation rights on every
   stack. So Truman's deploys could change `commons-<stage>`, though nothing in Truman's stack tries
   to. Narrowing it is Truman's to decide.
-- **A launched run can start between `hosting busy` and the deploy or sleep that follows it.** The
-  check takes a minute or two, and a lab can press Launch in that time. A runs worker stopped then
+- **A launched run can start between `hosting busy` and the deploy that follows it.** The deploy
+  replaces the runs worker several minutes after the check, once the image is built and pushed and
+  the database update has run, and a lab can press Launch in that time. A runs worker stopped then
   lets each run finish its turn, and the next one resumes it. A turn longer than 120 seconds is cut
-  short.
+  short. Sleep closes this gap by stopping the app and looking again.
+- **While sleep looks again, production's alarms are still on,** so the health alarm can go off if
+  the app is down for more than about three and a half minutes before the alarms are turned off.
 - **Production deploys after its approval even if staging's deploy was skipped or held.** Each job
   checks its own stage. Whoever approves should read staging's summary first.
-- **`pnpm --dir infra run deploy` doesn't check for itself.** A person deploying by hand runs
-  `before-deploy` first. A stack's very first deploy can't: the admin task isn't there yet.
+- **A stack's very first deploy can't be checked:** the admin task isn't there yet. It's
+  `pnpm --dir infra run deploy`, which doesn't check. Every later deploy by hand is
+  `checked-deploy`.
 - **Changing `COMMONS_SECRET_KEY`** makes every lab enter its keys and grants again (ADR 31). The
   stack makes it once. Removing staging's stack removes it.
 - **Seahaven's domain is still to come.** Until then each stage is reached at its CloudFront

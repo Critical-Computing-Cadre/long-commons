@@ -36,8 +36,8 @@ on Truman 3. A lab can run it all in one container beside Postgres, with runs ke
 tests for worlds, seats, the record and the clock
 ([how](docs/guides/running-on-truman.md)). It also has the civic and scheduled doors that
 steering and scheduled violations need, and the shared reactions, folding and `read_post` the
-norms study needs. Three small asks of Truman are still open. The hosted Long Commons runs on AWS
-beside hosted Truman ([how](docs/guides/deploying.md)). See
+norms study needs. Three small asks of Truman are still open. The hosted Long Commons is built to run
+on AWS beside hosted Truman, and its first deploy is pending ([how](docs/guides/deploying.md)). See
 [what it can do now](docs/start/what-it-can-do.md) and [where it's going](docs/start/roadmap.md).
 
 ## What's here

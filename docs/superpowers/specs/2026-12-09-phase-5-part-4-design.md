@@ -254,3 +254,24 @@ The guide walks through it.
 ## Open until Dominic says
 
 - **Seahaven's domain,** and whether its DNS is a Route 53 zone in Truman's production account. Until then, production has no domain and is reached at its CloudFront address. That's fine for a check, not for Drew's lab.
+
+## Changed in the build
+
+What the build does differently from the design above, which is left as it was written:
+
+- **The alarms are turned off by sleep, not muted by the parameter.** Sleep disables the production
+  alarms' actions and wake enables them again, by name. Nothing reads the asleep parameter for them.
+- **Sleep looks twice.** After the first `hosting busy`, it stops the app, the only way to launch a
+  run, and asks again. If a launched run got in, or the check fails, it starts the app again and
+  changes nothing else.
+- **The cost estimate is now about $119 a month for production awake,** not about $60. The budget
+  stays $75, so its forecast alert goes off in any month production is awake for more than about
+  half of it. The guide and ADR 33 say so.
+- **A deploy by hand is `pnpm --dir infra checked-deploy <stage>`,** which runs the same check as a
+  deploy from GitHub and deploys only on `deploy`. Plain `run deploy` is only for a stage's first
+  deploy, before the admin task exists.
+- **Wake checks `/api/health`** through CloudFront, at the stack's `Address`, and says the stage is
+  awake only after it answers 200. It also finishes a stage marked `awake` that a sleep left part
+  way.
+- **Deploys from GitHub wait for the repository variable `COMMONS_DEPLOYS` to be `on`,** set by hand
+  after the first deploys.
