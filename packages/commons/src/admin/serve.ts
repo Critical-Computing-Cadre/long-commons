@@ -41,7 +41,12 @@ export async function startAdmin(opts: {
    */
   allowHosts?: string[];
   /** Runs in the database, behind sign-in (ADR 29). */
-  database?: { conn: Connection; hosted: boolean; env?: Record<string, string | undefined> };
+  database?: {
+    conn: Connection;
+    hosted: boolean;
+    proxies?: number;
+    env?: Record<string, string | undefined>;
+  };
   dist?: string;
 }): Promise<{ url: string; built: boolean; close: () => Promise<void> }> {
   const dist = opts.dist ?? ADMIN_DIST;

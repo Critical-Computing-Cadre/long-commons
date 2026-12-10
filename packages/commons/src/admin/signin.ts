@@ -67,14 +67,19 @@ const JobCap = z.strictObject({ cap: z.number().int().min(1).max(1000).nullable(
 const Budget = z.strictObject({ usd: z.number().min(0).max(99_999_999).nullable() });
 
 /**
- * The client's address: behind the hosted proxy, the last address in X-Forwarded-For, which that
- * proxy added; otherwise the socket's own.
+ * The client's address. Behind `proxies` proxies, each adds the address it saw to the end of
+ * X-Forwarded-For, so the proxies are counted from the end: the client is that many places from
+ * the end. Any address before it came from the client, who could send a new one on every try.
+ * With none, or no header, the socket's own address.
  */
-export function clientAddress(c: Context, hosted: boolean): string {
-  if (hosted) {
-    // The last address is the one the proxy in front added. Any before it came from the client,
-    // who could send a new one on every try.
-    const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
+export function clientAddress(c: Context, proxies: number): string {
+  if (proxies > 0) {
+    const seen = c.req
+      .header("x-forwarded-for")
+      ?.split(",")
+      .map((each) => each.trim());
+    // A header shorter than the proxies' count has only the client's address, or the first one.
+    const forwarded = seen?.at(-proxies) ?? seen?.[0];
     if (forwarded) return forwarded;
   }
   try {
@@ -85,6 +90,18 @@ export function clientAddress(c: Context, hosted: boolean): string {
 }
 
 /**
+ * How many proxies sit in front of a hosted server: COMMONS_TRUSTED_PROXIES as a whole number from
+ * 1, or 1 when unset. Null when it is set to anything else.
+ */
+export function trustedProxiesFrom(env: Record<string, string | undefined>): number | null {
+  const given = env.COMMONS_TRUSTED_PROXIES;
+  if (given === undefined) return 1;
+  if (!/^\d+$/.test(given)) return null;
+  const count = Number(given);
+  return count >= 1 ? count : null;
+}
+
+/**
  * Signing in and out, applying (hosted only), `me`, a token's own details, and the operator's page,
  * under `/api`. Tries at signing in and applying are limited by the client's address. A token
  * reaches only `/api/token` here: `me`, signing out and the operator's page read the cookie alone.
@@ -92,10 +109,13 @@ export function clientAddress(c: Context, hosted: boolean): string {
 export function signInRoutes({
   conn,
   hosted,
+  proxies,
   tokenSignIn,
 }: {
   conn: Connection;
   hosted: boolean;
+  /** How many proxies are in front, counted from the end of X-Forwarded-For. 0 when not hosted. */
+  proxies: number;
   /** Finds a request's token, counting failed ones by address. */
   tokenSignIn: TokenSignIn;
 }): Hono<AdminEnv> {
@@ -103,7 +123,7 @@ export function signInRoutes({
   const signInTries = rateLimiter({ max: 10, windowMs: 60_000 });
   const applyTries = rateLimiter({ max: 10, windowMs: 60_000 });
 
-  const addressOf = (c: Context) => clientAddress(c, hosted);
+  const addressOf = (c: Context) => clientAddress(c, proxies);
 
   const me = async (account: Account | null): Promise<Me> => {
     if (!account) {

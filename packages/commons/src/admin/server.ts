@@ -304,6 +304,8 @@ export function createAdminApp(opts: {
   database?: {
     conn: Connection;
     hosted: boolean;
+    /** The proxies in front, counted from the end of X-Forwarded-For. 0 unless hosted. */
+    proxies?: number;
     /** Where COMMONS_SECRET_KEY and COMMONS_TRUMAN_URL are read: the process's, unless said. */
     env?: Record<string, string | undefined>;
   };
@@ -311,11 +313,14 @@ export function createAdminApp(opts: {
   const { root } = opts;
   const now = opts.now ?? (() => new Date());
   const hosted = opts.database?.hosted ?? false;
+  const proxies = hosted ? (opts.database?.proxies ?? 1) : 0;
   const app = newApp();
 
   app.use("*", async (c, next) => {
     const host = c.req.header("host") ?? "";
-    if (opts.hosts && !opts.hosts().includes(host)) {
+    // A load balancer's health check sends the target's IP as its host.
+    const health = c.req.method === "GET" && c.req.path === "/api/health";
+    if (opts.hosts && !health && !opts.hosts().includes(host)) {
       return c.text("This server only answers on its own address.", 403);
     }
     // A write only from this app: as JSON, which a page elsewhere can't send without asking
@@ -350,8 +355,8 @@ export function createAdminApp(opts: {
   }
 
   const { conn } = opts.database;
-  const tokenSignIn = makeTokenSignIn(conn, (c) => clientAddress(c, hosted));
-  app.route("/api", signInRoutes({ conn, hosted, tokenSignIn }));
+  const tokenSignIn = makeTokenSignIn(conn, (c) => clientAddress(c, proxies));
+  app.route("/api", signInRoutes({ conn, hosted, proxies, tokenSignIn }));
   const LAB = "/api/labs/:lab";
   const lab = newApp();
   /** What a member, or a token, may do here once let in. */

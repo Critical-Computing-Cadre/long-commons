@@ -1061,6 +1061,9 @@ test("Your lab shows the starter budget used, and nothing when there is none", a
     seen(await render(<StarterBudget hosting={{ starterBudgetUsd: 5, usedUsd: 0.4 }} />)),
   ).toContain("Starter budget: $0.4 of $5 used");
   expect(
+    seen(await render(<StarterBudget hosting={{ starterBudgetUsd: 5, usedUsd: 0.4 }} />)),
+  ).toContain("The starter budget is for trying a plan. For a study, add your own key below.");
+  expect(
     seen(await render(<StarterBudget hosting={{ starterBudgetUsd: null, usedUsd: 3 }} />)),
   ).not.toContain("Starter budget");
 });

@@ -7,6 +7,7 @@ import { createFakePlatform } from "@long-commons/fake-platform";
 import { AccountProblem } from "./accounts/index.ts";
 import { writeReviewCsv } from "./admin/review.ts";
 import { startAdmin } from "./admin/serve.ts";
+import { trustedProxiesFrom } from "./admin/signin.ts";
 import { exportLine } from "./export/export.ts";
 import { type ContentCheck, modelContentCheck } from "./gate/content.ts";
 import { busyJobs, busyReport, groupBusy } from "./hosting/busy.ts";
@@ -1540,9 +1541,15 @@ async function admin(
   if (!/^\d+$/.test(given) || port > 65535) throw new Stop("--port is a number up to 65535.");
   const host = flags.listen ?? "127.0.0.1";
   const allowHosts = flags["allow-host"] ?? [];
+  const hosted = io.env.HOSTED === "true";
+  // Not hosted, no proxy is trusted, whatever the variable says.
+  const proxies = hosted ? trustedProxiesFrom(io.env) : 0;
+  if (proxies === null) {
+    throw new Stop("COMMONS_TRUSTED_PROXIES is a whole number of proxies, from 1.");
+  }
   const server = await startAdmin({
     ...(shelf ? { shelf } : {}),
-    ...(conn ? { database: { conn, hosted: io.env.HOSTED === "true" } } : {}),
+    ...(conn ? { database: { conn, hosted, proxies } } : {}),
     root,
     port,
     host,

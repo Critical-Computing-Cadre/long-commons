@@ -156,9 +156,12 @@ export function StarterBudget({ hosting }: { hosting: LabHosting }) {
   if (hosting.starterBudgetUsd === null) return null;
   const dollars = (amount: number) => `$${Number(amount.toFixed(2))}`;
   return (
-    <p className="mb-6 text-sm">
-      Starter budget: {dollars(hosting.usedUsd)} of {dollars(hosting.starterBudgetUsd)} used
-    </p>
+    <div className="mb-6 text-sm">
+      <p>
+        Starter budget: {dollars(hosting.usedUsd)} of {dollars(hosting.starterBudgetUsd)} used
+      </p>
+      <p>The starter budget is for trying a plan. For a study, add your own key below.</p>
+    </div>
   );
 }
 
