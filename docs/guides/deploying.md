@@ -27,8 +27,14 @@ Every command here runs from the repository's root, with that stage's AWS login,
 
    `bootstrap-template.yaml` is CDK's own template, changed so that its deploy role can change
    only `commons-*` stacks and `CDKToolkit-commons`, never Truman's. The top of the file says
-   what changed. Use it every time you bootstrap, also when upgrading CDK, or the deploy role goes
-   back to reaching every stack.
+   what changed. Use it every time you bootstrap, also when upgrading CDK. It names its own
+   variant, so a `cdk bootstrap` without `--template` refuses to put CDK's wider deploy role back.
+
+   This keeps a deploy to `commons-*` stacks. It doesn't make a deploy safe: CloudFormation still
+   works as CDK's execution role, with AdministratorAccess, so a hostile template in a
+   `commons-*` stack could do anything in the account. The other guards are that a change widening
+   permissions or a firewall stops for a person (`--require-approval broadening`), and that
+   production waits for its reviewers.
 
 2. **Find Truman's network,** and commit what was found:
 
@@ -100,7 +106,7 @@ Then check it answers: `curl https://<Address>/api/health`.
 ## The first operator
 
 Nobody can sign in yet. Make your lab, and make yourself an operator, with the admin task. It runs
-the command line inside the network, as the app's login. This needs `jq` 1.7 or later:
+the command line inside the network, as the app's login. This needs `jq` 1.7.1 or later:
 
 ```sh
 stage=staging
@@ -142,7 +148,8 @@ main that changes more than docs, then production once a reviewer approves it on
 Before deploying, each job runs `before-deploy`, which reads the stage:
 
 - **Asleep, or waking:** the deploy is skipped. The summary says "skipped: <stage> is asleep. Wake
-  it, then re-run this deploy." Wake it, then press Re-run on the job.
+  it, then re-run this deploy." or "skipped: <stage> is waking. Re-run this deploy when it's
+  awake." Wake it, or let the wake finish, then press Re-run on the job.
 - **Launched runs going:** the deploy is held, and the summary lists them, with "held: launched
   runs are going. Re-run this deploy when they've ended." Re-run it once they have.
 - **Otherwise** it deploys, and checks `/api/health` through CloudFront. Simulations and sweeps
@@ -163,8 +170,13 @@ pnpm --dir infra before-deploy <stage>
 pnpm --dir infra run deploy -c stage=<stage>
 ```
 
-`run deploy` doesn't check for itself. Deploy only when `before-deploy` ends with `deploy:`. If it
-can't tell, it exits 1 and says why; don't deploy then either.
+`run deploy` doesn't check for itself, so read what `before-deploy` decided. In GitHub it writes
+`verdict=deploy`, `skipped` or `held` to the step's output; by hand, its lines say it:
+
+- **deploy:** it exits 0, and ends with "deploy: no launched runs are going." With
+  `--even-with-runs` and runs going, it starts with "Deploying with launched runs going, as asked."
+- **skipped** or **held:** it exits 0, with a line starting `skipped:` or `held:`. Don't deploy.
+- **It can't tell:** it exits 1 and says why. Don't deploy then either.
 
 ### `--even-with-runs`
 
@@ -258,4 +270,9 @@ production's health check, the logs and the stored images. CloudFront's VPC orig
 of its own, and with little traffic CloudFront itself costs cents.
 
 Production's budget is $75, which a whole month awake would pass. It counts only costs tagged
-`project: long-commons`, from when the tag was activated.
+`project: long-commons`, from when the tag was activated. Every resource in the stack has that
+tag, and the services and one-off tasks pass it on to each container they start, so the budget
+sees the containers, the load balancer, the database with its storage and backups, the secrets,
+CloudFront, the health check, alarms and logs. It doesn't see the containers' public IPv4
+addresses, which AWS bills untagged (about $11 a month awake), or the images CDK keeps in its
+bootstrap repository.

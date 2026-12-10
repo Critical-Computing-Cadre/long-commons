@@ -568,6 +568,9 @@ export class CommonsStack extends Stack {
         securityGroups: [tasksFirewall],
         ...deployment,
         circuitBreaker: { rollback: true },
+        // The stack's tags, project=long-commons among them, go on each task, so the budget sees
+        // what the containers cost.
+        propagateTags: ecs.PropagatedTagSource.SERVICE,
       });
     const appService = service("App", "app", appTask, {
       minHealthyPercent: 100,
@@ -651,6 +654,23 @@ export class CommonsStack extends Stack {
       targets: [new eventTargets.LambdaFunction(restop)],
     });
 
+    /**
+     * A one-off task is started with its task definition's tags, so the budget counts it. ECS asks
+     * whoever starts it for leave to tag it, only as it's made, in this cluster.
+     */
+    const tagTasksAsStarted = () =>
+      new iam.PolicyStatement({
+        actions: ["ecs:TagResource"],
+        resources: [
+          this.formatArn({
+            service: "ecs",
+            resource: "task",
+            resourceName: `${cluster.clusterName}/*`,
+          }),
+        ],
+        conditions: { StringEquals: { "ecs:CreateAction": "RunTask" } },
+      });
+
     // Every deploy brings the database up to date before it touches the services. This starts the
     // update's task and waits for it, and each service waits for this, so the old services keep
     // running until the tables are ready. If the update fails, the deploy fails.
@@ -683,6 +703,7 @@ export class CommonsStack extends Stack {
         conditions: { ArnEquals: { "ecs:cluster": cluster.clusterArn } },
       }),
     );
+    runUpdate.addToRolePolicy(tagTasksAsStarted());
     runUpdate.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["ecs:DescribeTasks"],
@@ -771,6 +792,7 @@ export class CommonsStack extends Stack {
           conditions: { ArnEquals: { "ecs:cluster": cluster.clusterArn } },
         }),
       );
+      deployer.addToPolicy(tagTasksAsStarted());
       deployer.addToPolicy(
         new iam.PolicyStatement({
           actions: ["ecs:DescribeTasks"],

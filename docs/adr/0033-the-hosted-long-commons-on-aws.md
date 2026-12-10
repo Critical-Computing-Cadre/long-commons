@@ -56,14 +56,20 @@ host's keys; and a small default price list for the $5 starter budget. The desig
   CloudFormation rights, change sets included, name only `stack/commons-*/*` and
   `stack/CDKToolkit-commons/*`. CDK's own template gives them on every stack in the account, and
   our GitHub deploy role may take on `cdk-commons-*`, so without the change a deploy from this
-  repository could change `truman3-<stage>`. A test checks the change.
+  repository could change `truman3-<stage>`. Its `BootstrapVariant` is our own, so a
+  `cdk bootstrap` without `--template` refuses to overwrite it. A test checks both. The narrowed
+  role keeps a deploy to `commons-*` stacks; it doesn't guard against a hostile template, since
+  CloudFormation still works as CDK's execution role with AdministratorAccess. Against that, a
+  change widening permissions or a firewall stops for a person, and production waits for its
+  reviewers.
 - **Deploys from GitHub,** as in Truman's ADR 88. A merge to main deploys staging, and production
   waits for its environment's reviewers. GitHub holds no AWS keys: the role `commons-<stage>-deploy`
   trusts only this repository, by its numbers, and that stage's GitHub environment. The role
   doesn't know the branch, so each environment allows only `main`, and that rule is what keeps
   another branch from taking the role. The role may take on only
-  `arn:aws:iam::<account>:role/cdk-commons-*`, and run the admin task for the checks below. A change that widens permissions or a firewall
-  fails in CI (`--require-approval broadening`), and a person deploys it.
+  `arn:aws:iam::<account>:role/cdk-commons-*`, and run the admin task for the checks below. A
+  change that widens permissions or a firewall fails in CI (`--require-approval broadening`), and
+  a person deploys it.
 - **Before each deploy, `pnpm --dir infra before-deploy <stage>` decides,** in this order:
   - **asleep, or waking:** the deploy is skipped. The database is stopped, so the update can't run,
     and CloudFormation can't change a stopped RDS instance. A sleeping stage never gets new code
@@ -85,9 +91,9 @@ host's keys; and a small default price list for the $5 starter budget. The desig
   than Sonnet is on it. At these prices the $5 starter budget is enough to try a plan, not to run a
   study, and labs are meant to move to their own keys quickly. Staging has no host keys and no
   price list: every lab there, Dominic's included, uses its own keys.
-- **A budget by tag.** Everything in the stack is tagged `project: long-commons`. Production has a
-  budget of $75 a month that counts only costs with that tag, so Truman's costs in the same account
-  don't count. It alerts at 80% of the forecast and 100% of the actual, to a topic whose email
+- **A budget by tag.** Everything in the stack is tagged `project: long-commons`, and the services
+  and one-off tasks pass the tag on to each container they start. Production has a budget of $75 a
+  month that counts only costs with that tag, so Truman's costs in the same account don't count. It alerts at 80% of the forecast and 100% of the actual, to a topic whose email
   subscribers are added by hand, with the alarms on the app's health from outside and the
   database's storage and connections. The tag has to be turned on once as a cost allocation tag in
   billing, or the budget sees nothing. Truman's account-wide budget still sees everything. Staging
@@ -134,4 +140,5 @@ host's keys; and a small default price list for the $5 starter budget. The desig
 - **Seahaven's domain is still to come.** Until then each stage is reached at its CloudFront
   address. That's fine for checking, not for Drew's lab.
 - **What a month costs** is in the guide, as an estimate.
-- **Costs AWS can't tag,** such as the containers' public IPv4 addresses, may not be in the budget.
+- **The containers' public IPv4 addresses aren't in the budget.** AWS bills them untagged, about
+  $11 a month while awake. Nor are the images CDK keeps in its bootstrap repository.

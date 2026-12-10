@@ -204,6 +204,7 @@ describe("runAdminTask", () => {
         cluster: "commons-staging",
         taskDefinition: "commons-staging-admin",
         launchType: "FARGATE",
+        propagateTags: "TASK_DEFINITION",
         networkConfiguration: {
           awsvpcConfiguration: {
             subnets: ["subnet-a", "subnet-b"],

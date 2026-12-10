@@ -55,6 +55,13 @@ describe("the bootstrap template", () => {
     }
   });
 
+  it("names its own variant, so a plain `cdk bootstrap` won't overwrite it", () => {
+    const template = parseDocument(readFileSync(TEMPLATE, "utf8")).toJS() as {
+      Parameters: { BootstrapVariant: { Default: string } };
+    };
+    expect(template.Parameters.BootstrapVariant.Default).toBe("Long Commons: narrowed deploy role");
+  });
+
   it("still lets the deploy role make, run and remove change sets, and update stacks", () => {
     const allowed = deployRoleStatements().flatMap(actionsOf);
     for (const action of [

@@ -8,8 +8,11 @@
 # with CDK's template a deploy from this repository could change Truman's truman3-<stage> stack.
 # Here the deploy role's CloudFormation statements (DeployPermissions, CliPermissions and
 # Refactor), change sets included, name only stack/commons-*/* and stack/CDKToolkit-commons/*.
-# sts:GetCallerIdentity, which names every resource, moved to a statement of its own. Each change
-# is marked "Changed for the Long Commons". Everything else is as CDK has it. See ADR 33.
+# sts:GetCallerIdentity, which names every resource, moved to a statement of its own. And
+# BootstrapVariant's default is "Long Commons: narrowed deploy role": CDK won't overwrite a
+# bootstrap stack of another variant, so a `cdk bootstrap` without --template refuses rather than
+# putting back CDK's wider deploy role. Each change is marked "Changed for the Long Commons".
+# Everything else is as CDK has it. See ADR 33.
 #
 # When CDK's template changes, copy the new one and make the same changes. The test
 # lib/bootstrap-template.test.ts checks them.
@@ -72,7 +75,9 @@ Parameters:
     AllowedValues: ['true', 'false']
   BootstrapVariant:
     Type: String
-    Default: 'AWS CDK: Default Resources'
+    # Changed for the Long Commons: our own variant, so a plain `cdk bootstrap` refuses to put
+    # CDK's own template back over this one.
+    Default: 'Long Commons: narrowed deploy role'
     Description: Describe the provenance of the resources in this bootstrap
       stack. Change this when you customize the template. To prevent accidents,
       the CDK CLI will not overwrite bootstrap stacks with a different variant.

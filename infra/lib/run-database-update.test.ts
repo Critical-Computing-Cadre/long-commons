@@ -58,6 +58,8 @@ describe("running the database update during a deploy", () => {
         taskDefinition: "arn:task-definition/update:7",
         launchType: "FARGATE",
         startedBy: "deploy",
+        // So the budget, which counts what's tagged project=long-commons, counts the task.
+        propagateTags: "TASK_DEFINITION",
         networkConfiguration: {
           awsvpcConfiguration: {
             subnets: ["subnet-a", "subnet-b"],

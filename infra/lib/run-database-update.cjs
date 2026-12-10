@@ -25,6 +25,8 @@ exports.update = async (event, ecs, { wait = sleep, clock = Date.now } = {}) => 
     taskDefinition,
     launchType: "FARGATE",
     startedBy: "deploy",
+    // With the stack's tags, so the budget, which counts project=long-commons, counts the task.
+    propagateTags: "TASK_DEFINITION",
     networkConfiguration: {
       awsvpcConfiguration: { subnets, securityGroups, assignPublicIp: "ENABLED" },
     },

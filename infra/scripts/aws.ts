@@ -208,6 +208,8 @@ export async function runAdminTask(
       cluster: prefix,
       taskDefinition: `${prefix}-admin`,
       launchType: "FARGATE",
+      // With the stack's tags, so the budget, which counts project=long-commons, counts the task.
+      propagateTags: "TASK_DEFINITION",
       networkConfiguration: {
         awsvpcConfiguration: { subnets, securityGroups, assignPublicIp: "ENABLED" },
       },

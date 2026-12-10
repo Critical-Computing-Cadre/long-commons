@@ -235,6 +235,18 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
       expect(deployment("runs")).toMatchObject({ MinimumHealthyPercent: 0, MaximumPercent: 100 });
     });
 
+    it("passes the stack's tags to each service's tasks, so the budget counts them", () => {
+      for (const service of Object.values(services(template()))) {
+        expect(service.Properties.PropagateTags).toBe("SERVICE");
+        expect(service.Properties.Tags).toContainEqual({ Key: "project", Value: "long-commons" });
+      }
+      // The one-off tasks are started with the task definition's tags (see runAdminTask and
+      // run-database-update.cjs), so those carry the tag too.
+      for (const family of ["admin", "database-update"]) {
+        expect(ofStage(family).task.Tags).toContainEqual({ Key: "project", Value: "long-commons" });
+      }
+    });
+
     it("gives the runs worker two minutes to put its runs down", () => {
       expect(ofStage("runs").container.StopTimeout).toBe(120);
     });
@@ -351,6 +363,41 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
       expect(update.Properties.logGroup).toEqual({
         Ref: expect.stringContaining("DatabaseUpdateLogs"),
       });
+    });
+
+    it("lets its function tag the task it starts, and no other", () => {
+      const code = readFileSync(path.join(import.meta.dirname, "run-database-update.cjs"), "utf8");
+      const found = resources(template(), "AWS::Lambda::Function").filter(
+        ([, each]) => each.Properties.Code.ZipFile === code,
+      );
+      expect(found).toHaveLength(1);
+      const role = (
+        (found[0] as [string, Resource])[1].Properties.Role as {
+          "Fn::GetAtt": [string, string];
+        }
+      )["Fn::GetAtt"][0];
+      const statements = resources(template(), "AWS::IAM::Policy")
+        .filter(([, each]) =>
+          (each.Properties.Roles as { Ref: string }[]).some(({ Ref }) => Ref === role),
+        )
+        .flatMap(
+          ([, each]) =>
+            each.Properties.PolicyDocument.Statement as {
+              Action: string;
+              Resource: unknown;
+              Condition?: unknown;
+            }[],
+        );
+      expect(statements.map(({ Action }) => Action)).toEqual([
+        "ecs:RunTask",
+        "ecs:TagResource",
+        "ecs:DescribeTasks",
+        "iam:PassRole",
+      ]);
+      const tag = statements[1] as (typeof statements)[number];
+      const cluster = (resources(template(), "AWS::ECS::Cluster")[0] as [string, Resource])[0];
+      expect(JSON.stringify(tag.Resource)).toContain(`:task/",{"Ref":"${cluster}"},"/*"`);
+      expect(tag.Condition).toEqual({ StringEquals: { "ecs:CreateAction": "RunTask" } });
     });
 
     it("waits for the database, and every service waits for it", () => {
@@ -490,6 +537,14 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
       expect(JSON.stringify(describeTasks.Resource)).toContain(`:task/",{"Ref":"${cluster}"},"/*"`);
     });
 
+    it("may tag the admin task it starts, and only as it starts it", () => {
+      const tag = allowing("ecs:TagResource");
+      expect(tag.Action).toBe("ecs:TagResource");
+      const cluster = idOf("AWS::ECS::Cluster", () => true);
+      expect(JSON.stringify(tag.Resource)).toContain(`:task/",{"Ref":"${cluster}"},"/*"`);
+      expect(tag.Condition).toEqual({ StringEquals: { "ecs:CreateAction": "RunTask" } });
+    });
+
     it("may read the admin task's log and nothing else's", () => {
       const read = allowing("logs:GetLogEvents");
       expect(read.Action).toBe("logs:GetLogEvents");
@@ -521,6 +576,7 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
       expect(statements().flatMap(({ Action }) => [Action].flat())).toEqual([
         "sts:AssumeRole",
         "ecs:RunTask",
+        "ecs:TagResource",
         "ecs:DescribeTasks",
         "logs:GetLogEvents",
         "ssm:GetParameter",
