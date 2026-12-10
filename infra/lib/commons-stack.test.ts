@@ -417,6 +417,118 @@ describe.each(["staging", "production"] as const)("the %s stack", (name) => {
     });
   });
 
+  describe("deploying from GitHub", () => {
+    const deployRole = () => {
+      const found = resources(template(), "AWS::IAM::Role").filter(
+        ([, each]) => each.Properties.RoleName === `${prefix}-deploy`,
+      );
+      expect(found).toHaveLength(1);
+      return found[0] as [string, Resource];
+    };
+    type Statement = { Action: string | string[]; Resource: unknown; Condition?: unknown };
+    const statements = () => {
+      const [id] = deployRole();
+      const policies = resources(template(), "AWS::IAM::Policy").filter(([, each]) =>
+        (each.Properties.Roles as { Ref: string }[]).some(({ Ref }) => Ref === id),
+      );
+      expect(policies).toHaveLength(1);
+      return (policies[0] as [string, Resource])[1].Properties.PolicyDocument
+        .Statement as Statement[];
+    };
+    const allowing = (action: string) => {
+      const found = statements().filter(({ Action }) => [Action].flat().includes(action));
+      expect(found).toHaveLength(1);
+      return found[0] as Statement;
+    };
+    const idOf = (type: string, matches: (properties: Record<string, Loose>) => boolean) => {
+      const found = resources(template(), type).filter(([, each]) => matches(each.Properties));
+      expect(found).toHaveLength(1);
+      return (found[0] as [string, Resource])[0];
+    };
+
+    it(`is ${prefix}-deploy, taken only from this repository's "${name}" environment`, () => {
+      const [, role] = deployRole();
+      expect(role.Properties.AssumeRolePolicyDocument.Statement).toEqual([
+        {
+          Action: "sts:AssumeRoleWithWebIdentity",
+          Effect: "Allow",
+          Principal: {
+            Federated: `arn:aws:iam::${stage.account}:oidc-provider/token.actions.githubusercontent.com`,
+          },
+          Condition: {
+            StringEquals: {
+              "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+              "token.actions.githubusercontent.com:sub": `repo:Critical-Computing-Cadre@83366217/long-commons@1476220430:environment:${name}`,
+            },
+          },
+        },
+      ]);
+      expect(role.Properties.MaxSessionDuration).toBe(3600);
+    });
+
+    it("uses GitHub's provider, already in the account, and makes none", () => {
+      expect(resources(template(), "AWS::IAM::OIDCProvider")).toHaveLength(0);
+      expect(resources(template(), "Custom::AWSCDKOpenIdConnectProvider")).toHaveLength(0);
+    });
+
+    it("may take on only the roles `cdk bootstrap --qualifier commons` made", () => {
+      expect(allowing("sts:AssumeRole").Resource).toBe(
+        `arn:aws:iam::${stage.account}:role/cdk-commons-*`,
+      );
+    });
+
+    it("may run the admin task in this cluster, and see how it went", () => {
+      const run = allowing("ecs:RunTask");
+      expect(run.Action).toBe("ecs:RunTask");
+      expect(JSON.stringify(run.Resource)).toContain(`:task-definition/${prefix}-admin:*`);
+      const cluster = idOf("AWS::ECS::Cluster", () => true);
+      expect(run.Condition).toEqual({
+        ArnEquals: { "ecs:cluster": { "Fn::GetAtt": [cluster, "Arn"] } },
+      });
+      const describeTasks = allowing("ecs:DescribeTasks");
+      expect(describeTasks.Action).toBe("ecs:DescribeTasks");
+      expect(JSON.stringify(describeTasks.Resource)).toContain(`:task/",{"Ref":"${cluster}"},"/*"`);
+    });
+
+    it("may read the admin task's log and nothing else's", () => {
+      const read = allowing("logs:GetLogEvents");
+      expect(read.Action).toBe("logs:GetLogEvents");
+      const group = idOf("AWS::Logs::LogGroup", (p) => p.LogGroupName === `/${prefix}/admin`);
+      expect(read.Resource).toEqual({ "Fn::GetAtt": [group, "Arn"] });
+    });
+
+    it("may read the asleep parameter and where the admin task runs", () => {
+      const read = allowing("ssm:GetParameter");
+      expect(read.Action).toBe("ssm:GetParameter");
+      const text = JSON.stringify(read.Resource);
+      for (const name of [`/${prefix}/asleep`, `/${prefix}/admin-task`]) {
+        const id = idOf("AWS::SSM::Parameter", (p) => p.Name === name);
+        expect(text).toContain(`"Ref":"${id}"`);
+      }
+      expect((read.Resource as unknown[]).length).toBe(2);
+    });
+
+    it("may hand ECS only the admin task's roles", () => {
+      const pass = allowing("iam:PassRole");
+      const { task } = ofStage("admin");
+      expect(pass.Resource).toEqual([task.TaskRoleArn, task.ExecutionRoleArn]);
+      expect(pass.Condition).toEqual({
+        StringEquals: { "iam:PassedToService": "ecs-tasks.amazonaws.com" },
+      });
+    });
+
+    it("may do nothing else", () => {
+      expect(statements().flatMap(({ Action }) => [Action].flat())).toEqual([
+        "sts:AssumeRole",
+        "ecs:RunTask",
+        "ecs:DescribeTasks",
+        "logs:GetLogEvents",
+        "ssm:GetParameter",
+        "iam:PassRole",
+      ]);
+    });
+  });
+
   describe("the load balancer", () => {
     it("is internal, in the private subnets", () => {
       const [, balancer] = one(template(), "AWS::ElasticLoadBalancingV2::LoadBalancer");

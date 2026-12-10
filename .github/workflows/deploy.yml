@@ -1,0 +1,127 @@
+name: Deploy
+
+# A merge into main deploys staging, then production, which waits for a person to approve it on the
+# run's page. Made on Truman 3's deploys.
+#
+# GitHub holds no AWS keys. Each job proves to AWS which repository and which GitHub environment
+# it's running in, and AWS lets it take that stage's deploy role only if both match. A pull request
+# can't run this, and neither can a fork.
+#
+# A deploy restarts the runs worker. So before it, `before-deploy` asks the stage:
+# - asleep (or waking): the deploy is skipped. Wake it, then re-run the job.
+# - launched runs going: the deploy is held, since people are in those worlds. Re-run the job once
+#   they've ended.
+# Either way the job passes, and the step summary says why nothing was deployed.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "*.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    # The image is built for ARM, which this builds without emulation.
+    runs-on: ubuntu-24.04-arm
+    environment: staging
+    # One deploy of a stage at a time, never cancelled partway.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The pull request ran these. They run again on the merged code.
+      - run: pnpm check
+      - run: pnpm typecheck
+      - run: pnpm test
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::966038456825:role/commons-staging-deploy
+          aws-region: us-east-1
+      - id: before
+        run: pnpm --dir infra before-deploy staging
+      # `run` because `pnpm deploy` is pnpm's own command. With --require-approval broadening, a
+      # change that adds permissions or opens a firewall fails here, since nobody is here to say yes.
+      - if: steps.before.outputs.verdict == 'deploy'
+        run: >-
+          pnpm --dir infra run deploy -c stage=staging --require-approval broadening
+          --outputs-file "$RUNNER_TEMP/outputs.json" </dev/null
+      - if: steps.before.outputs.verdict == 'deploy'
+        name: Check it answers
+        run: |
+          address="$(node -e 'const o = require(process.argv[1]); console.log(Object.values(o)[0].Address)' "$RUNNER_TEMP/outputs.json")"
+          for attempt in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --max-time 15 "https://$address/api/health" >/dev/null; then
+              echo "The Long Commons on staging answers."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error title=It isn't answering::Deployed staging, but /api/health didn't answer in a minute."
+          exit 1
+
+  production:
+    needs: staging
+    runs-on: ubuntu-24.04-arm
+    # This environment has required reviewers, so the job waits here until one of them approves.
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, to see whether main has moved on since this commit.
+          fetch-depth: 0
+      # Each merge waits for its own approval. Approving an older one after a newer one has gone
+      # out would put production back. So only the newest merge deploys: an older run stops here.
+      # A docs-only merge since then doesn't count, since it starts no run of its own.
+      - name: Check nothing newer is waiting to deploy
+        run: |
+          git fetch --quiet origin main
+          bash infra/scripts/check-newest-deploy.sh "${{ github.sha }}" origin/main
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm typecheck
+      - run: pnpm test
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::935902555319:role/commons-production-deploy
+          aws-region: us-east-1
+      - id: before
+        run: pnpm --dir infra before-deploy production
+      - if: steps.before.outputs.verdict == 'deploy'
+        run: >-
+          pnpm --dir infra run deploy -c stage=production --require-approval broadening
+          --outputs-file "$RUNNER_TEMP/outputs.json" </dev/null
+      - if: steps.before.outputs.verdict == 'deploy'
+        name: Check it answers
+        run: |
+          address="$(node -e 'const o = require(process.argv[1]); console.log(Object.values(o)[0].Address)' "$RUNNER_TEMP/outputs.json")"
+          for attempt in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --max-time 15 "https://$address/api/health" >/dev/null; then
+              echo "The Long Commons on production answers."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error title=It isn't answering::Deployed production, but /api/health didn't answer in a minute."
+          exit 1

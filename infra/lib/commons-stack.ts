@@ -424,15 +424,13 @@ export class CommonsStack extends Stack {
     // One-off commands, such as `hosting busy` before sleep and deploys. Its log is kept a day,
     // since making a lab prints its first owner's password.
     const adminTask = taskDefinition("AdminTask", "admin", stage.appCpu, stage.appMemoryMb);
+    const adminLogs = logGroup("AdminLogs", "admin", logs.RetentionDays.ONE_DAY);
     adminTask.addContainer("task", {
       ...asApp,
       command: ["hosting", "busy"],
       environment: { ...settings },
       secrets: appPasswordSecret,
-      logging: ecs.LogDrivers.awsLogs({
-        logGroup: logGroup("AdminLogs", "admin", logs.RetentionDays.ONE_DAY),
-        streamPrefix: "admin",
-      }),
+      logging: ecs.LogDrivers.awsLogs({ logGroup: adminLogs, streamPrefix: "admin" }),
     });
 
     /**
@@ -488,8 +486,8 @@ export class CommonsStack extends Stack {
       });
 
     const subnets = vpc.selectSubnets(publicSubnets).subnetIds;
-    // Where sleep and wake run the admin task.
-    new ssm.StringParameter(this, "AdminTaskNetwork", {
+    // Where sleep, wake and a deploy run the admin task.
+    const adminTaskNetwork = new ssm.StringParameter(this, "AdminTaskNetwork", {
       parameterName: `/${prefix}/admin-task`,
       description: `Where ${adminTask.family} runs: its subnets and firewall.`,
       stringValue: this.toJsonString({
@@ -611,5 +609,92 @@ export class CommonsStack extends Stack {
     // The task needs its roles' permissions and the database to be there.
     databaseUpdate.node.addDependency(updateTask, database, runUpdate);
     for (const each of services) each.node.addDependency(databaseUpdate);
+
+    // Deploys from GitHub Actions, as Truman's are. GitHub holds no AWS keys. Each run proves to
+    // AWS which repository and which GitHub environment it's running in, and AWS lets it take this
+    // role only if both match. Truman's stack made the account's GitHub provider, so this uses it.
+    if (stage.deployFrom) {
+      const { owner, ownerId, name, repositoryId } = stage.deployFrom;
+      // How GitHub names this repository to AWS: by name and by permanent number.
+      const repository = `repo:${owner}@${ownerId}/${name}@${repositoryId}`;
+      const github = iam.OpenIdConnectProvider.fromOpenIdConnectProviderArn(
+        this,
+        "GitHub",
+        `arn:aws:iam::${this.account}:oidc-provider/token.actions.githubusercontent.com`,
+      );
+      const deployer = new iam.Role(this, "Deployer", {
+        roleName: `${prefix}-deploy`,
+        description: `Lets ${owner}/${name}'s Actions deploy ${stage.name}, from its "${stage.name}" environment.`,
+        maxSessionDuration: Duration.hours(1),
+        assumedBy: new iam.FederatedPrincipal(
+          github.openIdConnectProviderArn,
+          {
+            StringEquals: {
+              "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+              "token.actions.githubusercontent.com:sub": `${repository}:environment:${stage.name}`,
+            },
+          },
+          "sts:AssumeRoleWithWebIdentity",
+        ),
+      });
+      // It deploys by taking on the roles `cdk bootstrap --qualifier commons` made, as a person's
+      // deploy does.
+      deployer.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["sts:AssumeRole"],
+          resources: [`arn:aws:iam::${this.account}:role/cdk-commons-*`],
+        }),
+      );
+      // Before it deploys, it reads whether the stage is asleep, and runs `hosting busy` in the
+      // admin task to see whether launched runs are going.
+      deployer.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["ecs:RunTask"],
+          resources: [
+            this.formatArn({
+              service: "ecs",
+              resource: "task-definition",
+              resourceName: `${adminTask.family}:*`,
+            }),
+          ],
+          conditions: { ArnEquals: { "ecs:cluster": cluster.clusterArn } },
+        }),
+      );
+      deployer.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["ecs:DescribeTasks"],
+          resources: [
+            this.formatArn({
+              service: "ecs",
+              resource: "task",
+              resourceName: `${cluster.clusterName}/*`,
+            }),
+          ],
+        }),
+      );
+      deployer.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["logs:GetLogEvents"],
+          resources: [adminLogs.logGroupArn],
+        }),
+      );
+      deployer.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["ssm:GetParameter"],
+          resources: [asleep.parameterArn, adminTaskNetwork.parameterArn],
+        }),
+      );
+      deployer.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["iam:PassRole"],
+          resources: [adminTask.taskRole.roleArn, adminTask.obtainExecutionRole().roleArn],
+          conditions: { StringEquals: { "iam:PassedToService": "ecs-tasks.amazonaws.com" } },
+        }),
+      );
+      new CfnOutput(this, "DeployRole", {
+        value: deployer.roleArn,
+        description: `What GitHub Actions takes on to deploy, from the "${stage.name}" environment.`,
+      });
+    }
   }
 }
