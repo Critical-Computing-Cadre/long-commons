@@ -873,3 +873,113 @@ describe("a stage with its own domains", () => {
     );
   });
 });
+
+describe("alarms and the budget", () => {
+  const alarms = (from: Template) =>
+    Object.fromEntries(
+      resources(from, "AWS::CloudWatch::Alarm").map(([, alarm]) => [
+        alarm.Properties.AlarmName as string,
+        alarm.Properties,
+      ]),
+    );
+
+  it("staging has none of them", () => {
+    for (const type of [
+      "AWS::SNS::Topic",
+      "AWS::CloudWatch::Alarm",
+      "AWS::Route53::HealthCheck",
+      "AWS::Budgets::Budget",
+    ])
+      expect(resources(templates.staging, type)).toEqual([]);
+    expect(templates.staging.toJSON().Outputs).not.toHaveProperty("AlertsTopic");
+  });
+
+  it("production has a topic, and says where it is", () => {
+    const [, topic] = one(templates.production, "AWS::SNS::Topic");
+    expect(topic.Properties.TopicName).toBe("commons-production-alerts");
+    expect(templates.production.toJSON().Outputs.AlertsTopic).toBeDefined();
+  });
+
+  it("production has the three alarms the sleep script switches, each sent to the topic", () => {
+    const found = alarms(templates.production);
+    expect(Object.keys(found).sort()).toEqual([
+      "commons-production-database-connections",
+      "commons-production-database-storage",
+      "commons-production-health",
+    ]);
+    for (const alarm of Object.values(found))
+      expect(JSON.stringify(alarm.AlarmActions)).toContain("Alerts");
+  });
+
+  it("alarms on under 2 GB of free storage and over 150 connections", () => {
+    const found = alarms(templates.production);
+    const storage = found["commons-production-database-storage"];
+    expect(storage).toMatchObject({
+      MetricName: "FreeStorageSpace",
+      Namespace: "AWS/RDS",
+      Threshold: 2 * 1024 ** 3,
+      ComparisonOperator: "LessThanThreshold",
+    });
+    const connections = found["commons-production-database-connections"];
+    expect(connections).toMatchObject({
+      MetricName: "DatabaseConnections",
+      Namespace: "AWS/RDS",
+      Threshold: 150,
+      ComparisonOperator: "GreaterThanThreshold",
+    });
+  });
+
+  it("checks https://<Address>/api/health every 30 seconds, and alarms when it fails", () => {
+    const [id, check] = one(templates.production, "AWS::Route53::HealthCheck");
+    const config = check.Properties.HealthCheckConfig as Record<string, unknown>;
+    expect(config).toMatchObject({
+      Type: "HTTPS",
+      ResourcePath: "/api/health",
+      Port: 443,
+      RequestInterval: 30,
+      EnableSNI: true,
+    });
+    const address = templates.production.toJSON().Outputs.Address.Value;
+    expect(config.FullyQualifiedDomainName).toEqual(address);
+    const health = alarms(templates.production)["commons-production-health"] ?? {};
+    expect(health).toMatchObject({
+      Namespace: "AWS/Route53",
+      MetricName: "HealthCheckStatus",
+      ComparisonOperator: "LessThanThreshold",
+      Threshold: 1,
+    });
+    expect(JSON.stringify(health.Dimensions)).toContain(id);
+  });
+
+  it("has a budget of 75 dollars for the Long Commons alone", () => {
+    const [, budget] = one(templates.production, "AWS::Budgets::Budget");
+    interface Notice {
+      Notification: { NotificationType: string; Threshold: number; ThresholdType: string };
+      Subscribers: unknown;
+    }
+    const { Budget, NotificationsWithSubscribers } = budget.Properties as unknown as {
+      Budget: Record<string, unknown>;
+      NotificationsWithSubscribers: Notice[];
+    };
+    expect(Budget.BudgetLimit).toEqual({ Amount: 75, Unit: "USD" });
+    expect(Budget.TimeUnit).toBe("MONTHLY");
+    expect(Budget.CostFilters).toEqual({ TagKeyValue: ["user:project$long-commons"] });
+    expect(
+      NotificationsWithSubscribers.map((n) => [
+        n.Notification.NotificationType,
+        n.Notification.Threshold,
+        n.Notification.ThresholdType,
+      ]).sort(),
+    ).toEqual([
+      ["ACTUAL", 100, "PERCENTAGE"],
+      ["FORECASTED", 80, "PERCENTAGE"],
+    ]);
+    for (const n of NotificationsWithSubscribers)
+      expect(JSON.stringify(n.Subscribers)).toContain("Alerts");
+  });
+
+  it("lets the budget publish to the topic", () => {
+    const [, policy] = one(templates.production, "AWS::SNS::TopicPolicy");
+    expect(JSON.stringify(policy.Properties.PolicyDocument)).toContain("budgets.amazonaws.com");
+  });
+});

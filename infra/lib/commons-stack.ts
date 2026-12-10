@@ -9,9 +9,12 @@ import {
   type StackProps,
   Tags,
 } from "aws-cdk-lib";
+import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as alarmActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import * as ecs from "aws-cdk-lib/aws-ecs";
@@ -27,6 +30,7 @@ import * as route53Targets from "aws-cdk-lib/aws-route53-targets";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as deploy from "aws-cdk-lib/aws-s3-deployment";
 import * as secrets from "aws-cdk-lib/aws-secretsmanager";
+import * as sns from "aws-cdk-lib/aws-sns";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { IgnoreMode } from "aws-cdk-lib/core";
 import * as cr from "aws-cdk-lib/custom-resources";
@@ -283,10 +287,117 @@ export class CommonsStack extends Stack {
     }
     // The names the app answers on. CloudFront passes on the viewer's Host, which has no port.
     const hostNames = [distribution.distributionDomainName, ...(stage.domains?.names ?? [])];
+    const address = stage.domains?.names[0] ?? distribution.distributionDomainName;
     new CfnOutput(this, "Address", {
-      value: stage.domains?.names[0] ?? distribution.distributionDomainName,
+      value: address,
       description: "Where the Long Commons is, without https://",
     });
+
+    // Alarms and a budget, on the stage that has a monthly budget (production). They go to a topic
+    // whose email subscribers are added by hand. Sleep turns these alarms' actions off and wake turns
+    // them on, by name.
+    if (stage.monthlyBudget !== undefined) {
+      const topic = new sns.Topic(this, "Alerts", {
+        topicName: `${prefix}-alerts`,
+        displayName: `Long Commons ${stage.name}`,
+      });
+      topic.addToResourcePolicy(
+        new iam.PolicyStatement({
+          actions: ["sns:Publish"],
+          principals: [new iam.ServicePrincipal("budgets.amazonaws.com")],
+          resources: [topic.topicArn],
+        }),
+      );
+      const alarm = (
+        name: string,
+        description: string,
+        metric: cloudwatch.IMetric,
+        threshold: number,
+        comparisonOperator: cloudwatch.ComparisonOperator,
+        evaluationPeriods: number,
+      ) => {
+        new cloudwatch.Alarm(this, `Alarm-${name}`, {
+          alarmName: `${prefix}-${name}`,
+          alarmDescription: description,
+          metric,
+          threshold,
+          comparisonOperator,
+          evaluationPeriods,
+          treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        }).addAlarmAction(new alarmActions.SnsAction(topic));
+      };
+      const fiveMinutes = { period: Duration.minutes(5) };
+      alarm(
+        "database-storage",
+        "The database has under 2 GB of space left.",
+        database.metricFreeStorageSpace(fiveMinutes),
+        2 * 1024 ** 3,
+        cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+        1,
+      );
+      alarm(
+        "database-connections",
+        "The database has over 150 connections open. It allows 176.",
+        database.metric("DatabaseConnections", { ...fiveMinutes, statistic: "Maximum" }),
+        150,
+        cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+        1,
+      );
+      // This looks from outside AWS, the way a participant's browser does, so DNS, a certificate or
+      // CloudFront going wrong is noticed too. Route 53's metrics are in us-east-1, as this stack is.
+      const check = new route53.CfnHealthCheck(this, "Reach", {
+        healthCheckConfig: {
+          type: "HTTPS",
+          fullyQualifiedDomainName: address,
+          resourcePath: "/api/health",
+          port: 443,
+          enableSni: true,
+          requestInterval: 30,
+          failureThreshold: 3,
+        },
+        healthCheckTags: [{ key: "Name", value: prefix }],
+      });
+      alarm(
+        "health",
+        `https://${address}/api/health hasn't answered from outside AWS for 2 minutes.`,
+        new cloudwatch.Metric({
+          namespace: "AWS/Route53",
+          metricName: "HealthCheckStatus",
+          dimensionsMap: { HealthCheckId: check.attrHealthCheckId },
+          statistic: "Minimum",
+          period: Duration.minutes(1),
+        }),
+        1,
+        cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+        2,
+      );
+
+      // Only what is tagged project=long-commons counts, so Truman's costs in this account don't.
+      const notify = (notificationType: "ACTUAL" | "FORECASTED", threshold: number) => ({
+        notification: {
+          notificationType,
+          comparisonOperator: "GREATER_THAN",
+          threshold,
+          thresholdType: "PERCENTAGE",
+        },
+        subscribers: [{ subscriptionType: "SNS", address: topic.topicArn }],
+      });
+      new budgets.CfnBudget(this, "Budget", {
+        budget: {
+          budgetName: `${prefix}-monthly`,
+          budgetType: "COST",
+          timeUnit: "MONTHLY",
+          budgetLimit: { amount: stage.monthlyBudget, unit: "USD" },
+          costFilters: { TagKeyValue: ["user:project$long-commons"] },
+        },
+        notificationsWithSubscribers: [notify("FORECASTED", 80), notify("ACTUAL", 100)],
+      });
+      new CfnOutput(this, "AlertsTopic", {
+        value: topic.topicArn,
+        description:
+          "Where alarms and the budget are sent. Subscribe an email with: aws sns subscribe --topic-arn <this> --protocol email --notification-endpoint <email>",
+      });
+    }
 
     // The image, built on this computer and sent to AWS by `cdk deploy`. .dockerignore keeps to a
     // list of what's needed, so .env can't get in.
