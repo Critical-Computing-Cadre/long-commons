@@ -982,6 +982,17 @@ describe("alarms and the budget", () => {
       Namespace: "AWS/RDS",
       Threshold: 150,
       ComparisonOperator: "GreaterThanThreshold",
+      AlarmDescription: "The database has over 150 connections open. It allows 176.",
+    });
+  });
+
+  it("takes the connections alarm from the database's size, 26 under its limit", () => {
+    const micro = alarms(build({ ...production, databaseSize: "micro" }))[
+      "commons-production-database-connections"
+    ];
+    expect(micro).toMatchObject({
+      Threshold: DATABASE_CONNECTION_LIMITS.micro - 26,
+      AlarmDescription: "The database has over 48 connections open. It allows 74.",
     });
   });
 

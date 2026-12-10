@@ -32,6 +32,10 @@ describe("stages", () => {
     expect(STAGES.production.monthlyBudget).toBe(75);
   });
 
+  it("names each stage by its key", () => {
+    for (const [key, stage] of Object.entries(STAGES)) expect(stage.name).toBe(key);
+  });
+
   it("holds real data only in production", () => {
     expect(STAGES.production.holdsRealData).toBe(true);
     expect(STAGES.staging.holdsRealData).toBe(false);

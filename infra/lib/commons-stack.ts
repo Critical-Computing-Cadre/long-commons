@@ -35,7 +35,7 @@ import * as ssm from "aws-cdk-lib/aws-ssm";
 import { IgnoreMode } from "aws-cdk-lib/core";
 import * as cr from "aws-cdk-lib/custom-resources";
 import type { Construct } from "constructs";
-import type { Stage } from "./stages.ts";
+import { DATABASE_CONNECTION_LIMITS, type Stage } from "./stages.ts";
 
 /** These would need escaping in a database address, so the owner's password leaves them out. */
 const NOT_SAFE_IN_ADDRESS = " !\"#$%&'()*+,/:;<=>?@[\\]^`{|}~";
@@ -335,11 +335,14 @@ export class CommonsStack extends Stack {
         cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
         1,
       );
+      // 26 under what the database allows: 150 of 176 on a small one.
+      const connectionLimit = DATABASE_CONNECTION_LIMITS[stage.databaseSize];
+      const tooMany = connectionLimit - 26;
       alarm(
         "database-connections",
-        "The database has over 150 connections open. It allows 176.",
+        `The database has over ${tooMany} connections open. It allows ${connectionLimit}.`,
         database.metric("DatabaseConnections", { ...fiveMinutes, statistic: "Maximum" }),
-        150,
+        tooMany,
         cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
         1,
       );
