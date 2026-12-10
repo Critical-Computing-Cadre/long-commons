@@ -254,6 +254,45 @@ describe("runAdminTask", () => {
     ).resolves.toEqual({ exitCode: 0, lines: [] });
   });
 
+  it("reads the log again every 5 seconds, for up to 30, while it's empty", async () => {
+    let reads = 0;
+    const { clients } = aStage("staging", {
+      busy: {
+        ...adminTask(10, []),
+        GetLogEvents: (input: Record<string, unknown>) => {
+          if (input.nextToken) return { events: [], nextForwardToken: "f/1" };
+          reads += 1;
+          if (reads === 1) {
+            throw Object.assign(new Error("The specified log stream does not exist."), {
+              name: "ResourceNotFoundException",
+            });
+          }
+          const events = reads < 3 ? [] : [{ message: "Launched run alpha (lab-1) is running." }];
+          return { events, nextForwardToken: "f/1" };
+        },
+      },
+    });
+    const { timing, waits } = fakeTime();
+    await expect(runAdminTask(clients, staging, ["hosting", "busy"], timing)).resolves.toEqual({
+      exitCode: 10,
+      lines: ["Launched run alpha (lab-1) is running."],
+    });
+    expect(reads).toBe(3);
+    expect(waits.filter((ms) => ms === 5_000)).toHaveLength(2);
+  });
+
+  it("gives up on an empty log after 30 seconds", async () => {
+    const { clients } = aStage("staging", {
+      busy: { ...adminTask(0, []), GetLogEvents: () => ({ events: [], nextForwardToken: "f/1" }) },
+    });
+    const { timing, waits } = fakeTime();
+    await expect(runAdminTask(clients, staging, ["hosting", "busy"], timing)).resolves.toEqual({
+      exitCode: 0,
+      lines: [],
+    });
+    expect(waits.filter((ms) => ms === 5_000)).toHaveLength(6);
+  });
+
   it("throws when the task stops with no exit code", async () => {
     const { clients } = aStage("staging", {
       busy: adminTask(undefined, [], "CannotPullContainerError"),

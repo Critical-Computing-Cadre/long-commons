@@ -236,7 +236,28 @@ export async function runAdminTask(
     throw new Error(`The admin task didn't start: ${stopped.stoppedReason ?? "no reason given"}.`);
   }
 
-  // The task's log: awslogs names the stream <prefix>/<container>/<task id>.
+  // The task's log: awslogs names the stream <prefix>/<container>/<task id>. CloudWatch can be
+  // a few seconds behind the task, so an empty log is read again, every 5 seconds for 30.
+  const logStreamName = `admin/task/${task.split("/").at(-1)}`;
+  const readLog = () => readAdminLog(c, `/${prefix}/admin`, logStreamName);
+  let lines = await readLog();
+  const until = timing.now() + LOG_LAG_MS;
+  while (lines.length === 0 && timing.now() < until) {
+    await timing.wait(LOG_POLL_MS);
+    lines = await readLog();
+  }
+  return { exitCode, lines };
+}
+
+const LOG_POLL_MS = 5_000;
+const LOG_LAG_MS = 30_000;
+
+/** Every line of one admin task's log. A task that printed nothing (yet) has no stream: no lines. */
+async function readAdminLog(
+  c: Clients,
+  logGroupName: string,
+  logStreamName: string,
+): Promise<string[]> {
   const lines: string[] = [];
   let nextToken: string | undefined;
   for (;;) {
@@ -244,14 +265,13 @@ export async function runAdminTask(
     try {
       page = await c.logs.send(
         new GetLogEventsCommand({
-          logGroupName: `/${prefix}/admin`,
-          logStreamName: `admin/task/${task.split("/").at(-1)}`,
+          logGroupName,
+          logStreamName,
           startFromHead: true,
           ...(nextToken ? { nextToken } : {}),
         }),
       );
     } catch (error) {
-      // The task printed nothing, so there's no stream.
       if ((error as Error).name === "ResourceNotFoundException") break;
       throw error;
     }
@@ -259,5 +279,5 @@ export async function runAdminTask(
     if (!page.nextForwardToken || page.nextForwardToken === nextToken) break;
     nextToken = page.nextForwardToken;
   }
-  return { exitCode, lines };
+  return lines;
 }
