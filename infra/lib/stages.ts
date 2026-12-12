@@ -90,8 +90,8 @@ export const STAGES: Record<"staging" | "production", Stage> = {
     workerMemoryMb: 2048,
     runsCpu: 512,
     runsMemoryMb: 1024,
-    // To fill in from the CloudFront output of the truman3-staging stack.
-    // trumanUrl: "",
+    // The Address output of the truman3-staging stack.
+    trumanUrl: "https://d2p2brl7b5n1g9.cloudfront.net",
     // Seahaven's domain is still to come, so there is no `domains` yet.
     deployFrom: REPOSITORY,
   },

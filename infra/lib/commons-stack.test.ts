@@ -821,9 +821,12 @@ describe("what differs between the stages", () => {
     }
   });
 
-  it("names no Truman on staging until it has one", () => {
-    for (const { container } of Object.values(tasks(templates.staging))) {
-      expect(Object.keys(settings(container))).not.toContain("COMMONS_TRUMAN_URL");
+  it("names staging's own Truman, never production's", () => {
+    const staging = tasks(templates.staging);
+    for (const family of ["commons-staging-app", "commons-staging-runs"]) {
+      expect(settings(staging[family]!.container).COMMONS_TRUMAN_URL).toBe(
+        "https://d2p2brl7b5n1g9.cloudfront.net",
+      );
     }
   });
 });
