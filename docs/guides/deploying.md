@@ -80,10 +80,6 @@ Every command here runs from the repository's root, with that stage's AWS login,
    If a deploy fails at taking on the role, compare it with what
    `gh api repos/Critical-Computing-Cadre/long-commons/actions/oidc/customization/sub` shows.
 
-Staging's `trumanUrl` in `infra/lib/stages.ts` is still to fill in, from the CloudFront address of
-Truman's `truman3-staging` stack. Until it is, a lab on staging gives Truman's address with its
-grant.
-
 ## The first deploy
 
 The first deploy is by hand, since it makes the role GitHub deploys with:
